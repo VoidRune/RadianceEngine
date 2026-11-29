@@ -72,6 +72,7 @@ namespace Game
 		uint8_t FireStage = 0;
 		uint8_t EmoteStage = 0;
 		bool SwordStage = false;
+		uint8_t AshlingStage = 0;
 		float StageTime = -1.0f;
 		bool Steam = true;
 		std::optional<uint64_t> ConnectLobby;

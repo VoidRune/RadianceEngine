@@ -284,14 +284,13 @@ namespace Game
 
 		void EndCombo(PlayerState& state)
 		{
-			state.RecastTimer = 0.0f;
-			state.RecastSlot = -1;
-			state.RecastAbility = UINT8_MAX;
-			state.RecastCharges = 0;
+			state.ComboTimer = 0.0f;
+			state.ComboSlot = -1;
+			state.ComboCharges = 0;
 			state.SwingQueued = false;
 		}
 
-		void Swing(Vec2 origin, PlayerState& state, PlayerActions& actions, const PlayerTraits& traits, uint32_t slot, Vec2 aim)
+		void Swing(PlayerState& state, PlayerActions& actions, const PlayerTraits& traits, uint32_t slot)
 		{
 			const float cost = SwingCost(state, traits, slot, SwingOf(state, traits, slot));
 			actions.ManaBefore = state.Mana;
@@ -300,19 +299,14 @@ namespace Game
 			state.Mana = std::max(state.Mana - cost, 0.0f);
 			state.CastSlot = -1;
 			state.CastTimer = 0.0f;
-			actions.Recast |= uint8_t(1u << slot);
-			actions.RecastAbility = AbilityId::CrystalSword;
-			actions.RecastPoint = origin;
-			actions.RecastAge = state.RecastAge;
-			actions.RecastCharges = state.RecastCharges;
-			state.RecastOrigin = origin;
-			state.RecastAim = aim;
-			state.RecastCharges = uint8_t(state.RecastCharges - 1);
+			actions.Swung |= uint8_t(1u << slot);
+			actions.SwingCharges = state.ComboCharges;
+			state.ComboCharges = uint8_t(state.ComboCharges - 1);
 			state.SwingQueued = false;
-			if (state.RecastCharges > 0)
+			if (state.ComboCharges > 0)
 			{
-				state.RecastTimer = SwordWindow;
-				state.RecastReach = state.RecastAge + SwordGap;
+				state.ComboTimer = SwordWindow;
+				state.ComboReach = state.ComboAge + SwordGap;
 				return;
 			}
 			EndCombo(state);
@@ -362,14 +356,11 @@ namespace Game
 			const AbilityDef& ability = GetAbility(skill.Ability);
 			if (skill.Ability == AbilityId::CrystalSword)
 			{
-				state.RecastSlot = int8_t(slot);
-				state.RecastAbility = uint8_t(skill.Ability);
-				state.RecastAge = 0.0f;
-				state.RecastOrigin = origin;
-				state.RecastAim = aim;
-				state.RecastReach = SwordGap;
-				state.RecastTimer = SwordWindow;
-				state.RecastCharges = SwordFollowUps;
+				state.ComboSlot = int8_t(slot);
+				state.ComboAge = 0.0f;
+				state.ComboReach = SwordGap;
+				state.ComboTimer = SwordWindow;
+				state.ComboCharges = SwordFollowUps;
 				state.SwingQueued = false;
 			}
 			else if (skill.Ability == AbilityId::GlacialNova)
@@ -384,14 +375,12 @@ namespace Game
 			}
 			else if (skill.Ability == AbilityId::EarthSpike && skill.Recasts > 0)
 			{
-				state.RecastSlot = int8_t(slot);
-				state.RecastAbility = uint8_t(skill.Ability);
-				state.RecastAge = 0.0f;
-				state.RecastOrigin = state.CastPoint;
-				state.RecastAim = state.CastAim;
-				state.RecastReach = BarrageGap;
-				state.RecastTimer = BarrageWindow;
-				state.RecastCharges = skill.Recasts;
+				state.BarrageSlot = int8_t(slot);
+				state.BarrageAge = 0.0f;
+				state.BarrageOrigin = state.CastPoint;
+				state.BarrageReach = BarrageGap;
+				state.BarrageTimer = BarrageWindow;
+				state.BarrageCharges = skill.Recasts;
 			}
 			if (ability.Kind == AbilityKind::Dash)
 			{
@@ -406,6 +395,11 @@ namespace Game
 				state.Ward = ability.Ward;
 				state.WardLeft = skill.Durability > 0.0f ? skill.Durability : DiamondWardDurability;
 				state.WardShatter = 0.0f;
+			}
+			else if (ability.Kind == AbilityKind::Summon)
+			{
+				state.BroodSlot = int8_t(slot);
+				state.Brood = AshlingBrood;
 			}
 		}
 
@@ -516,7 +510,12 @@ namespace Game
 
 	bool HoldsCooldown(const PlayerState& state, uint32_t slot)
 	{
-		return AwaitsNovaRecast(state, slot) && !IsNovaBrittle(state.RecastAge);
+		return (AwaitsNovaRecast(state, slot) && !IsNovaBrittle(state.RecastAge)) || CommandsBrood(state, slot);
+	}
+
+	bool CommandsBrood(const PlayerState& state, uint32_t slot)
+	{
+		return state.Brood > 0 && state.BroodSlot == int8_t(slot);
 	}
 
 	float OvercastPrice(const PlayerState& state, const PlayerTraits& traits, uint32_t slot)
@@ -535,7 +534,7 @@ namespace Game
 		const AbilityKind kind = GetAbility(skill.Ability).Kind;
 		if (kind == AbilityKind::Shield || kind == AbilityKind::Ward || kind == AbilityKind::Dash)
 			return false;
-		return state.Cooldowns[slot] > OvercastMinimum && state.RecastSlot != int8_t(slot) && state.Mana + ReadyEpsilon >= OvercastPrice(state, traits, slot);
+		return state.Cooldowns[slot] > OvercastMinimum && state.RecastSlot != int8_t(slot) && state.ComboSlot != int8_t(slot) && state.BarrageSlot != int8_t(slot) && state.Mana + ReadyEpsilon >= OvercastPrice(state, traits, slot);
 	}
 
 	bool IsCharged(const SkillTraits& skill)
@@ -551,7 +550,7 @@ namespace Game
 
 	bool AwaitsSwing(const PlayerState& state, uint32_t slot)
 	{
-		return state.RecastSlot == int8_t(slot) && state.RecastTimer > 0.0f && AbilityId(state.RecastAbility) == AbilityId::CrystalSword && state.RecastCharges > 0;
+		return state.ComboSlot == int8_t(slot) && state.ComboTimer > 0.0f && state.ComboCharges > 0;
 	}
 
 	AbilityId SwingOf(const PlayerState& state, const PlayerTraits& traits, uint32_t slot)
@@ -559,7 +558,7 @@ namespace Game
 		const AbilityId ability = slot < AbilitySlots ? traits.Skills[slot].Ability : AbilityId::Count;
 		if (ability != AbilityId::CrystalSword || !AwaitsSwing(state, slot))
 			return ability;
-		return FollowUpSwing(state.RecastCharges);
+		return FollowUpSwing(state.ComboCharges);
 	}
 
 	float SwingWindup(const SkillTraits& skill, AbilityId swing)
@@ -577,7 +576,7 @@ namespace Game
 	bool InSwordCombo(const PlayerState& state, const PlayerTraits& traits)
 	{
 		const bool swinging = state.CastSlot >= 0 && traits.Skills[size_t(state.CastSlot)].Ability == AbilityId::CrystalSword;
-		return swinging || (state.RecastSlot >= 0 && AbilityId(state.RecastAbility) == AbilityId::CrystalSword && state.RecastTimer > 0.0f);
+		return swinging || (state.ComboSlot >= 0 && state.ComboTimer > 0.0f);
 	}
 
 	void BreakSwordCombo(PlayerState& state, const PlayerTraits& traits)
@@ -587,7 +586,7 @@ namespace Game
 			state.CastSlot = -1;
 			state.CastTimer = 0.0f;
 		}
-		if (state.RecastSlot >= 0 && AbilityId(state.RecastAbility) == AbilityId::CrystalSword)
+		if (state.ComboSlot >= 0)
 			EndCombo(state);
 	}
 
@@ -794,6 +793,25 @@ namespace Game
 		{
 			state.RecastSlot = -1;
 			state.RecastAbility = UINT8_MAX;
+		}
+		if (state.BarrageTimer > 0.0f)
+		{
+			state.BarrageAge += dt;
+			Cool(state.BarrageTimer, dt);
+		}
+		if (state.BarrageTimer <= 0.0f)
+		{
+			state.BarrageSlot = -1;
+			state.BarrageCharges = 0;
+		}
+		if (state.ComboTimer > 0.0f)
+		{
+			state.ComboAge += dt;
+			Cool(state.ComboTimer, dt);
+		}
+		if (state.ComboTimer <= 0.0f)
+		{
+			state.ComboSlot = -1;
 			state.SwingQueued = false;
 		}
 		TendGuard(state, traits, dt);
@@ -867,34 +885,29 @@ namespace Game
 			state.Snap = traits.SnapWindow;
 		}
 
-		const bool barrage = state.RecastSlot >= 0 && AbilityId(state.RecastAbility) == AbilityId::EarthSpike;
-		if (barrage && state.DashDistance <= 0.0f && state.RecastAge >= state.RecastReach && (pressed & uint8_t(SlotButton(uint32_t(state.RecastSlot)))) != 0)
+		if (state.BarrageSlot >= 0 && state.DashDistance <= 0.0f && state.BarrageAge >= state.BarrageReach && (pressed & uint8_t(SlotButton(uint32_t(state.BarrageSlot)))) != 0)
 		{
-			const uint32_t slot = uint32_t(state.RecastSlot);
+			const uint32_t slot = uint32_t(state.BarrageSlot);
 			const AbilityDef& spike = GetAbility(AbilityId::EarthSpike);
-			actions.Recast |= uint8_t(1u << slot);
-			actions.RecastAbility = AbilityId::EarthSpike;
-			actions.RecastPoint = BarragePoint(level, arena, state.RecastOrigin, transform.Position, aim, input.AimDistance, spike.Range * traits.Skills[slot].RangeScale);
-			state.RecastOrigin = actions.RecastPoint;
-			actions.RecastAge = state.RecastAge;
-			actions.RecastCharges = state.RecastCharges;
-			state.RecastCharges = uint8_t(state.RecastCharges - 1);
-			state.RecastReach = state.RecastAge + BarrageGap;
-			if (state.RecastCharges == 0)
+			actions.Barraged |= uint8_t(1u << slot);
+			actions.BarragePoint = BarragePoint(level, arena, state.BarrageOrigin, transform.Position, aim, input.AimDistance, spike.Range * traits.Skills[slot].RangeScale);
+			actions.BarrageCharges = state.BarrageCharges;
+			state.BarrageOrigin = actions.BarragePoint;
+			state.BarrageCharges = uint8_t(state.BarrageCharges - 1);
+			state.BarrageReach = state.BarrageAge + BarrageGap;
+			if (state.BarrageCharges == 0)
 			{
-				state.RecastTimer = 0.0f;
-				state.RecastSlot = -1;
-				state.RecastAbility = UINT8_MAX;
+				state.BarrageTimer = 0.0f;
+				state.BarrageSlot = -1;
 			}
 		}
-		const bool sword = state.RecastSlot >= 0 && AbilityId(state.RecastAbility) == AbilityId::CrystalSword;
-		if (sword)
+		if (state.ComboSlot >= 0)
 		{
-			const uint32_t slot = uint32_t(state.RecastSlot);
+			const uint32_t slot = uint32_t(state.ComboSlot);
 			const uint8_t button = uint8_t(SlotButton(slot));
 			if ((pressed & button) != 0)
 				state.SwingQueued = true;
-			if (state.CastSlot < 0 && state.DashDistance <= 0.0f && state.RecastAge >= state.RecastReach && (state.SwingQueued || input.IsDown(SlotButton(slot))) && traits.Skills[slot].Usable)
+			if (state.CastSlot < 0 && state.DashDistance <= 0.0f && state.ComboAge >= state.ComboReach && (state.SwingQueued || input.IsDown(SlotButton(slot))) && traits.Skills[slot].Usable)
 			{
 				if (state.Mana + ReadyEpsilon < SwingCost(state, traits, slot, SwingOf(state, traits, slot)) && traits.BloodRate <= 0.0f)
 					EndCombo(state);
@@ -905,11 +918,11 @@ namespace Game
 					state.CastTimer = SwingWindup(traits.Skills[slot], SwingOf(state, traits, slot)) / CastPace(state, traits);
 					state.CastAim = aim;
 					state.Charge = 0.0f;
-					state.RecastTimer = std::max(state.RecastTimer, state.CastTimer + dt * 2.0f);
+					state.ComboTimer = std::max(state.ComboTimer, state.CastTimer + dt * 2.0f);
 				}
 			}
 		}
-		else if (!barrage && state.RecastSlot >= 0 && state.DashDistance <= 0.0f && (pressed & uint8_t(SlotButton(uint32_t(state.RecastSlot)))) != 0)
+		if (state.RecastSlot >= 0 && state.DashDistance <= 0.0f && (pressed & uint8_t(SlotButton(uint32_t(state.RecastSlot)))) != 0)
 		{
 			const uint32_t slot = uint32_t(state.RecastSlot);
 			actions.Recast |= uint8_t(1u << slot);
@@ -919,6 +932,14 @@ namespace Game
 			state.RecastTimer = 0.0f;
 			state.RecastSlot = -1;
 			state.RecastAbility = UINT8_MAX;
+		}
+
+		if (state.BroodSlot >= 0 && CommandsBrood(state, uint32_t(state.BroodSlot)) && (pressed & uint8_t(SlotButton(uint32_t(state.BroodSlot)))) != 0)
+		{
+			const uint32_t slot = uint32_t(state.BroodSlot);
+			actions.Command |= uint8_t(1u << slot);
+			actions.CommandPoint = transform.Position + aim * std::clamp(input.AimDistance, 0.0f, GetAbility(AbilityId::Ashlings).Range * traits.Skills[slot].RangeScale);
+			state.Pending = uint8_t(state.Pending & ~uint8_t(SlotButton(slot)));
 		}
 
 		int32_t castingSlot = -1;
@@ -967,7 +988,7 @@ namespace Game
 					if (AimsFromPoint(skill.Ability))
 						state.CastAim = SteerSpike(state.CastPoint, state.CastAim, transform.Position + aim * input.AimDistance);
 					if (state.CastTimer <= ReadyEpsilon && blade && AwaitsSwing(state, uint32_t(castingSlot)))
-						Swing(transform.Position, state, actions, traits, uint32_t(castingSlot), swingAim);
+						Swing(state, actions, traits, uint32_t(castingSlot));
 					else if (state.CastTimer <= ReadyEpsilon)
 						Release(level, transform.Position, state, actions, traits, uint32_t(castingSlot), swingAim, input.AimDistance);
 				}
@@ -976,7 +997,7 @@ namespace Game
 			{
 				for (const uint32_t slot : CastPriority)
 				{
-					if (!input.IsDown(SlotButton(slot)) || AwaitsSwing(state, slot))
+					if (!input.IsDown(SlotButton(slot)) || AwaitsSwing(state, slot) || CommandsBrood(state, slot))
 						continue;
 					if (!CanCast(state, traits, slot))
 					{

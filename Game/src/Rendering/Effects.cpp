@@ -534,6 +534,38 @@ namespace Game
 					{ .Kind = K::Streak, .Count = 18.0f, .Outward = true, .Radius = 0.2f, .Direction = { 0.0f, 0.2f, 0.0f }, .Cone = 1.3f, .Speed = { 9.0f, 15.0f }, .Life = { 0.12f, 0.26f }, .Size = { 0.02f, 0.032f }, .Tint = glassSpark * 0.55f },
 					{ .Kind = K::Smoke, .Count = 8.0f, .Outward = true, .Radius = 0.4f, .Direction = { 0.0f, 0.3f, 0.0f }, .Cone = 1.2f, .Speed = { 0.8f, 2.2f }, .Life = { 0.5f, 0.9f }, .Size = { 0.3f, 0.5f }, .Tint = soot * 0.6f },
 				});
+				set(Fx::AshlingTrail, {
+					{ .Kind = K::Fire, .Count = 16.0f, .Density = 3.5f, .Shape = SpawnShape::Segment, .Radius = 0.08f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.4f, .Speed = { 0.4f, 0.9f }, .Life = { 0.16f, 0.3f }, .Size = { 0.08f, 0.14f }, .Tint = { 0.75f, 0.75f, 0.75f }, .Inherit = -0.08f },
+					{ .Kind = K::Ember, .Count = 7.0f, .Density = 1.6f, .Shape = SpawnShape::Segment, .Radius = 0.12f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.6f, .Speed = { 0.6f, 1.6f }, .Life = { 0.5f, 1.1f }, .Size = { 0.014f, 0.026f } },
+				});
+				set(Fx::AshlingKindle, {
+					{ .Kind = K::Flash, .Count = 1.0f, .Life = { 0.12f, 0.12f }, .Size = { 0.55f, 0.55f }, .Tint = { 0.45f, 0.3f, 0.16f } },
+					{ .Kind = K::Fire, .Count = 9.0f, .Outward = true, .Radius = 0.12f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.6f, .Speed = { 0.6f, 1.6f }, .Life = { 0.18f, 0.36f }, .Size = { 0.12f, 0.22f }, .Tint = { 0.7f, 0.7f, 0.7f } },
+					{ .Kind = K::Ember, .Count = 14.0f, .Outward = true, .Radius = 0.1f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.7f, .Speed = { 1.5f, 3.5f }, .Life = { 0.5f, 1.0f }, .Size = { 0.018f, 0.032f } },
+				});
+				set(Fx::AshlingSnuff, {
+					{ .Kind = K::Flash, .Count = 1.0f, .Life = { 0.1f, 0.1f }, .Size = { 0.7f, 0.7f }, .Tint = { 0.5f, 0.32f, 0.16f } },
+					{ .Kind = K::Fire, .Count = 12.0f, .Outward = true, .Radius = 0.12f, .Cone = FullSphere, .Speed = { 1.2f, 2.8f }, .Life = { 0.14f, 0.28f }, .Size = { 0.12f, 0.2f }, .Tint = { 0.7f, 0.7f, 0.7f } },
+					{ .Kind = K::Ember, .Count = 20.0f, .Outward = true, .Radius = 0.1f, .Direction = { 0.0f, 0.5f, 0.0f }, .Cone = FullSphere, .Speed = { 2.0f, 5.0f }, .Life = { 0.4f, 0.9f }, .Size = { 0.018f, 0.032f } },
+					{ .Kind = K::Smoke, .Count = 4.0f, .Radius = 0.12f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.4f, .Speed = { 0.3f, 0.7f }, .Life = { 0.6f, 1.0f }, .Size = { 0.2f, 0.34f }, .Tint = { 0.5f, 0.5f, 0.5f } },
+				});
+				set(Fx::AshlingFade, {
+					{ .Kind = K::Smoke, .Count = 5.0f, .Radius = 0.12f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.35f, .Speed = { 0.3f, 0.6f }, .Life = { 0.8f, 1.3f }, .Size = { 0.2f, 0.32f }, .Tint = { 0.45f, 0.45f, 0.45f } },
+					{ .Kind = K::Ember, .Count = 10.0f, .Radius = 0.15f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.5f, .Speed = { 0.5f, 1.4f }, .Life = { 0.6f, 1.2f }, .Size = { 0.014f, 0.026f } },
+				});
+				set(Fx::AshlingCall, {
+					{ .Kind = K::Fire, .Count = 16.0f, .Shape = SpawnShape::Ring, .Radius = 0.55f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.25f, .Speed = { 0.6f, 1.6f }, .Life = { 0.2f, 0.4f }, .Size = { 0.12f, 0.2f }, .Tint = { 0.7f, 0.7f, 0.7f } },
+					{ .Kind = K::Ember, .Count = 28.0f, .Shape = SpawnShape::Ring, .Radius = 0.6f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.3f, .Speed = { 1.2f, 3.0f }, .Life = { 0.5f, 1.1f }, .Size = { 0.018f, 0.032f } },
+				});
+				set(Fx::AshlingStrike, {
+					{ .Kind = K::Fire, .Count = 14.0f, .Outward = true, .Radius = 0.2f, .Direction = { 0.0f, 0.8f, 0.0f }, .Cone = 0.6f, .Speed = { 1.0f, 2.6f }, .Life = { 0.2f, 0.4f }, .Size = { 0.16f, 0.28f }, .Tint = { 0.75f, 0.75f, 0.75f } },
+					{ .Kind = K::Ember, .Count = 18.0f, .Outward = true, .Radius = 0.15f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.7f, .Speed = { 2.5f, 5.5f }, .Life = { 0.4f, 0.8f }, .Size = { 0.022f, 0.04f } },
+					{ .Kind = K::Smoke, .Count = 3.0f, .Radius = 0.2f, .Speed = { 0.3f, 0.7f }, .Life = { 0.6f, 1.0f }, .Size = { 0.25f, 0.4f }, .Tint = { 0.6f, 0.6f, 0.6f } },
+				});
+				set(Fx::AshlingLand, {
+					{ .Kind = K::Fire, .Count = 5.0f, .Shape = SpawnShape::Ring, .Outward = true, .Radius = 0.14f, .Direction = { 0.0f, 0.25f, 0.0f }, .Cone = 0.3f, .Speed = { 0.5f, 1.1f }, .Life = { 0.12f, 0.22f }, .Size = { 0.08f, 0.13f }, .Tint = { 0.7f, 0.7f, 0.7f } },
+					{ .Kind = K::Ember, .Count = 6.0f, .Shape = SpawnShape::Ring, .Outward = true, .Radius = 0.12f, .Direction = { 0.0f, 0.5f, 0.0f }, .Cone = 0.5f, .Speed = { 0.8f, 2.0f }, .Life = { 0.3f, 0.6f }, .Size = { 0.012f, 0.022f } },
+				});
 				set(Fx::FireBurst, {
 					{ .Kind = K::Fire, .Count = 22.0f, .Outward = true, .Radius = 0.4f, .Direction = { 0.0f, 0.8f, 0.0f }, .Cone = 0.5f, .Speed = { 1.0f, 3.0f }, .Life = { 0.3f, 0.6f }, .Size = { 0.2f, 0.35f } },
 					{ .Kind = K::Ember, .Count = 16.0f, .Outward = true, .Radius = 0.3f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.6f, .Speed = { 3.0f, 6.0f }, .Life = { 0.5f, 1.0f }, .Size = { 0.03f, 0.05f } },
@@ -975,6 +1007,10 @@ namespace Game
 			return Fx::ArcaneBurst;
 		case AbilityId::SwordShatter:
 			return Fx::SwordShatter;
+		case AbilityId::Ashlings:
+			return Fx::AshlingCall;
+		case AbilityId::AshlingDive:
+			return Fx::AshlingStrike;
 		case AbilityId::Aftershock:
 		case AbilityId::ShelfCrush:
 		case AbilityId::Eruption:
@@ -1431,6 +1467,7 @@ namespace Game
 		};
 		switch (ability)
 		{
+		case AbilityId::AshlingBlast:
 		case AbilityId::Firebomb:
 		case AbilityId::FirebombSkip:
 		case AbilityId::FirebombSkip2:
@@ -1450,6 +1487,16 @@ namespace Game
 		}
 		case AbilityId::FirebombFlame:
 			scorch(ground, radius * 0.5f, 2.5f, 1.0f);
+			break;
+		case AbilityId::Ashlings:
+		{
+			GroundDecal pool = decal(DecalShape::Glow, ground, glm::vec2(1.15f));
+			pool.Color = glm::vec4(0.5f, 0.18f, 0.04f, 1.0f);
+			Mark(pool, 0.75f, 0.05f, 0.35f, 1.0f, 0.3f);
+			break;
+		}
+		case AbilityId::AshlingDive:
+			scorch(ground, 0.32f, 2.2f, 0.9f);
 			break;
 		case AbilityId::RuneBlast:
 			scorch(ground, radius * 0.45f, 3.0f, 0.8f);

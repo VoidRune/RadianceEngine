@@ -73,6 +73,9 @@ namespace Game
 		StoneBarrage,
 		Riposte,
 		HurledEdge,
+		Brood,
+		Stoked,
+		Cinderfuse,
 		Count,
 	};
 
@@ -207,11 +210,32 @@ namespace Game
 		{ CardId::StoneBarrage, CardKind::Upgrade, CardRarity::Legendary, AbilityId::EarthSpike, "Stone Barrage", "For 1.4 s after Earth Spike, press it again to burst up to three more spikes at your cursor, each smaller than the last. Earth Spike recharges 30% slower.", nullptr, TagGuard },
 		{ CardId::Riposte, CardKind::Upgrade, CardRarity::Rare, AbilityId::CrystalSword, "Riposte", "In the last moment before each Crystal Sword strike lands, the blade shatters rival projectiles that fly into its arc in front of you.", nullptr, TagGuard },
 		{ CardId::HurledEdge, CardKind::Upgrade, CardRarity::Rare, AbilityId::CrystalSword, "Hurled Edge", "Your third strike hurls the Crystal Sword instead: it spins through every rival in a long line and shatters where it stops.", nullptr, TagBlood },
+		{ CardId::Brood, CardKind::Upgrade, CardRarity::Rare, AbilityId::Ashlings, "Ember Brood", "You kindle five ashlings instead of three.", nullptr, TagFire },
+		{ CardId::Stoked, CardKind::Upgrade, CardRarity::Common, AbilityId::Ashlings, "Stoked Embers", "Your ashlings burn bigger and take 75% more punishment before they go out.", nullptr, TagFire | TagGuard },
+		{ CardId::Cinderfuse, CardKind::Upgrade, CardRarity::Rare, AbilityId::Ashlings, "Cinderfuse", "Your ashlings explode when they pounce, shoving 60% harder and hurling everyone around the target. Each explosion spends the ashling.", "Your ashlings explode when they pounce, dealing 50% more damage to everyone around the target. Each explosion spends the ashling.", TagFire },
 	};
 	static_assert(std::size(Cards) == size_t(CardId::Count));
 
-	using CardMask = uint64_t;
-	static_assert(size_t(CardId::Count) <= 64);
+	struct CardMask
+	{
+		uint64_t Low = 0;
+		uint64_t High = 0;
+
+		constexpr CardMask() = default;
+		constexpr CardMask(uint64_t low) : Low(low) {}
+		constexpr CardMask(uint64_t low, uint64_t high) : Low(low), High(high) {}
+
+		constexpr explicit operator bool() const { return (Low | High) != 0; }
+		constexpr CardMask operator~() const { return { ~Low, ~High }; }
+		constexpr CardMask& operator|=(const CardMask& other) { Low |= other.Low; High |= other.High; return *this; }
+		constexpr CardMask& operator&=(const CardMask& other) { Low &= other.Low; High &= other.High; return *this; }
+		constexpr CardMask& operator^=(const CardMask& other) { Low ^= other.Low; High ^= other.High; return *this; }
+		friend constexpr CardMask operator|(CardMask a, const CardMask& b) { return a |= b; }
+		friend constexpr CardMask operator&(CardMask a, const CardMask& b) { return a &= b; }
+		friend constexpr CardMask operator^(CardMask a, const CardMask& b) { return a ^= b; }
+		friend constexpr bool operator==(const CardMask& a, const CardMask& b) { return a.Low == b.Low && a.High == b.High; }
+	};
+	static_assert(size_t(CardId::Count) <= 128);
 
 	inline const CardDef& GetCard(CardId id)
 	{
@@ -220,17 +244,23 @@ namespace Game
 
 	inline constexpr CardMask CardBit(CardId id)
 	{
-		return CardMask(1) << uint32_t(id);
+		const uint32_t bit = uint32_t(id);
+		return bit < 64 ? CardMask(uint64_t(1) << bit, 0) : CardMask(0, uint64_t(1) << (bit - 64));
 	}
 
 	inline constexpr bool HasCard(CardMask mask, CardId id)
 	{
-		return (mask & CardBit(id)) != 0;
+		return bool(mask & CardBit(id));
 	}
 
 	inline uint32_t CountCards(CardMask mask)
 	{
-		return uint32_t(std::popcount(mask));
+		return uint32_t(std::popcount(mask.Low) + std::popcount(mask.High));
+	}
+
+	inline uint32_t LowestCard(CardMask mask)
+	{
+		return mask.Low != 0 ? uint32_t(std::countr_zero(mask.Low)) : 64u + uint32_t(std::countr_zero(mask.High));
 	}
 
 	inline TagMask CardTags(CardMask mask)
@@ -259,7 +289,7 @@ namespace Game
 	inline CardId HeldApex(CardMask mask)
 	{
 		const CardMask held = mask & ApexMask;
-		return held != 0 ? CardId(std::countr_zero(held)) : CardId::Count;
+		return held ? CardId(LowestCard(held)) : CardId::Count;
 	}
 
 	inline constexpr size_t CardChoices = 3;

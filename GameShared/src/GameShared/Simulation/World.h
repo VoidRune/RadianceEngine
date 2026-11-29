@@ -106,6 +106,7 @@ namespace Game
 		void NoteBlow(uint32_t victim, uint32_t attacker, uint8_t ability, uint32_t returned) { m_Match.NoteBlow(victim, attacker, ability, returned); }
 		void NoteFling(uint32_t victim, uint32_t attacker, uint8_t ability) { m_Match.NoteFling(*this, victim, attacker, ability); }
 		CardMask GetCards(uint32_t playerId) const { return IsShardfall() ? m_Run.GetCards(playerId) : m_Match.GetCards(playerId); }
+		Entity SpawnAshling(const Ashling& ashling, Vec2 position, float facing, int32_t health, float size);
 		Entity SpawnLoot(LootKind kind, Vec2 position);
 		bool ApplyLoot(Entity player, const Loot& loot);
 		void Spectate(Entity player, int32_t direction);

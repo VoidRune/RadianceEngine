@@ -349,6 +349,15 @@ namespace Game
 		return !m_Session.Rules.Teams || team == NoTeam || team != GetTeam(entity.Owner);
 	}
 
+	bool GameClient::IsRivalAshling(const EntityState& entity) const
+	{
+		if (entity.Kind != EntityKind::Ashling || entity.Has(EntityFlags::Dead))
+			return false;
+		EntityState owner = entity;
+		owner.Kind = EntityKind::Player;
+		return IsHostile(owner);
+	}
+
 	void GameClient::ReturnToHub()
 	{
 		SendAction(ActionType::ReturnToHub, 0);
@@ -698,8 +707,14 @@ namespace Game
 					effect.Facing = AngleOf(SteerSpike(effect.Position, FromAngle(effect.Facing), cursor));
 			const uint16_t tag = uint16_t(input.Sequence);
 			for (uint32_t slot = 0; slot < AbilitySlots; slot++)
+			{
 				if (actions.HasRecast(slot))
 					PredictRecast(actions.RecastAbility, actions, tag, slot);
+				if (actions.HasSwung(slot))
+					PredictRecast(AbilityId::CrystalSword, actions, tag, slot);
+				if (actions.HasBarraged(slot))
+					PredictRecast(AbilityId::EarthSpike, actions, tag, slot);
+			}
 			for (uint32_t slot = 0; slot < AbilitySlots; slot++)
 				if (actions.HasReleased(slot))
 					PredictAbility(traits.Skills[slot], tag, actions, traits);
@@ -712,9 +727,9 @@ namespace Game
 		if (ability == AbilityId::EarthSpike)
 		{
 			const SkillTraits& skill = GetTraits().Skills[slot];
-			const size_t index = std::min<size_t>(size_t(std::max(int32_t(skill.Recasts) - int32_t(actions.RecastCharges), 0)), std::size(BarrageAreas) - 1);
+			const size_t index = std::min<size_t>(size_t(std::max(int32_t(skill.Recasts) - int32_t(actions.BarrageCharges), 0)), std::size(BarrageAreas) - 1);
 			const uint8_t scale = uint8_t(std::clamp(std::lround(GetTraits().AreaScale * skill.AreaScale * BarrageAreas[index] * 16.0f), 1l, 255l));
-			m_PredictedEffects.push_back({ .Tag = recastTag, .Ability = ability, .Position = actions.RecastPoint, .Facing = AngleOf(actions.Direction), .Remaining = GetAbility(ability).EffectDuration, .Scale = scale });
+			m_PredictedEffects.push_back({ .Tag = recastTag, .Ability = ability, .Position = actions.BarragePoint, .Facing = AngleOf(actions.Direction), .Remaining = GetAbility(ability).EffectDuration, .Scale = scale });
 			RememberTag(recastTag);
 			return;
 		}
@@ -737,7 +752,7 @@ namespace Game
 		}
 		if (ability != AbilityId::CrystalSword)
 			return;
-		const AbilityId swing = FollowUpSwing(actions.RecastCharges);
+		const AbilityId swing = FollowUpSwing(actions.SwingCharges);
 		if (swing == AbilityId::SwordCleave && HasCard(m_LocalPlayer.Brawl.Cards, CardId::HurledEdge))
 		{
 			SkillTraits thrown = GetTraits().Skills[slot];
@@ -833,6 +848,7 @@ namespace Game
 		case AbilityKind::Nova:
 		case AbilityKind::Heal:
 		case AbilityKind::Dash:
+		case AbilityKind::Summon:
 			m_PredictedEffects.push_back({ .Tag = tag, .Ability = ability.Id, .Position = origin, .Facing = AngleOf(actions.Direction), .Remaining = ability.EffectDuration, .Scale = scale });
 			break;
 		}
@@ -858,9 +874,10 @@ namespace Game
 			{
 				const EnemyDef* def = FindEnemyDef(entity.Kind);
 				const bool dummy = entity.Kind == EntityKind::Dummy;
-				if ((!def && !dummy && (!IsHostile(entity) || entity.Has(EntityFlags::Dashing))) || entity.Has(EntityFlags::Falling))
+				const bool ashling = IsRivalAshling(entity);
+				if ((!def && !dummy && !ashling && (!IsHostile(entity) || entity.Has(EntityFlags::Dashing))) || entity.Has(EntityFlags::Falling))
 					continue;
-				const float radius = def ? def->Radius * entity.GetScale() : dummy ? DummyRadius : PlayerRadius;
+				const float radius = def ? def->Radius * entity.GetScale() : dummy ? DummyRadius : ashling ? AshlingRadius : PlayerRadius;
 				float parameter = 0.0f;
 				const bool warded = entity.Warded();
 				const bool guarded = !warded && entity.Guarding() && entity.NetId != projectile.LastHit && GuardContact(projectile.Previous, projectile.Position, entity.Position, entity.Facing, projectile.Radius, parameter);

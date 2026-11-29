@@ -159,6 +159,8 @@ namespace Game
 		case AbilityId::EarthSpike: return UiIcon::EarthCrack;
 		case AbilityId::PurpleFireball: return UiIcon::FireSpellCast;
 		case AbilityId::HexShield: return UiIcon::HexShield;
+		case AbilityId::Ashlings: return UiIcon::Ashling;
+		case AbilityId::AshlingDive: return UiIcon::Ashling;
 		default: return UiIcon::Gems;
 		}
 	}
@@ -183,6 +185,9 @@ namespace Game
 		case CardId::ColossusBlade: return UiIcon::SwordSlice;
 		case CardId::Riposte: return UiIcon::CheckedShield;
 		case CardId::HurledEdge: return UiIcon::CurvyKnife;
+		case CardId::Brood: return UiIcon::Ashling;
+		case CardId::Stoked: return UiIcon::Heartburn;
+		case CardId::Cinderfuse: return UiIcon::FireRing;
 		case CardId::ShatteringFinale: return UiIcon::Shard;
 		case CardId::ClusterBomb: return UiIcon::ArrowCluster;
 		case CardId::StickyFire: return UiIcon::Fireball;

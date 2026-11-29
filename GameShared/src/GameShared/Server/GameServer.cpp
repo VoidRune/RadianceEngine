@@ -893,6 +893,24 @@ namespace Game
 				if (dummy->Fall > 0.0f)
 					state.Flags |= uint16_t(EntityFlags::Falling);
 			}
+			if (const Ashling* ashling = entities.TryGet<Ashling>(entity))
+			{
+				if (ashling->Mode == AshlingMode::Dying)
+					state.Flags |= uint16_t(EntityFlags::Dead);
+				if (ashling->Mode == AshlingMode::Windup || ashling->Mode == AshlingMode::Pounce)
+					state.Flags |= uint16_t(EntityFlags::Attacking);
+				if (ashling->Mode == AshlingMode::Pounce)
+					state.Flags |= uint16_t(EntityFlags::Dashing);
+				if (ashling->Life < AshlingSputter && ashling->Mode != AshlingMode::Dying)
+					state.Flags |= uint16_t(EntityFlags::Burning);
+				if (ashling->Killed)
+					state.Flags |= uint32_t(EntityFlags::Shattered);
+				if (ashling->Rest > 0.0f && ashling->Mode != AshlingMode::Dying)
+					state.Flags |= uint16_t(EntityFlags::Pending);
+				const bool hunting = ashling->Mode == AshlingMode::Hunt || ashling->Mode == AshlingMode::Windup || ashling->Mode == AshlingMode::Pounce;
+				if (const Transform* prey = hunting && ashling->Prey.IsValid() ? entities.TryGet<Transform>(ashling->Prey) : nullptr)
+					state.CastPoint = prey->Position;
+			}
 			if (const Enemy* enemy = entities.TryGet<Enemy>(entity))
 			{
 				if (enemy->Windup > 0.0f)

@@ -6,6 +6,18 @@ namespace Game
 {
 	namespace
 	{
+		void WriteCards(ByteWriter& writer, const CardMask& cards)
+		{
+			writer.Write(cards.Low);
+			writer.Write(cards.High);
+		}
+
+		CardMask ReadCards(ByteReader& reader)
+		{
+			const uint64_t low = reader.Read<uint64_t>();
+			return { low, reader.Read<uint64_t>() };
+		}
+
 		template<typename T, size_t Size>
 		void WriteBytes(ByteWriter& writer, const std::array<T, Size>& values)
 		{
@@ -215,7 +227,7 @@ namespace Game
 		void WriteLoadout(ByteWriter& writer, const BrawlLoadout& loadout)
 		{
 			WriteBytes(writer, loadout.Spells);
-			writer.Write(loadout.Cards);
+			WriteCards(writer, loadout.Cards);
 			WriteBytes(writer, loadout.Offer);
 			writer.Write(uint8_t((loadout.OfferPending ? 1u : 0u) | (loadout.Ready ? 2u : 0u)));
 		}
@@ -223,7 +235,7 @@ namespace Game
 		bool ReadLoadout(ByteReader& reader, BrawlLoadout& loadout)
 		{
 			ReadBytes(reader, loadout.Spells);
-			loadout.Cards = reader.Read<CardMask>();
+			loadout.Cards = ReadCards(reader);
 			ReadBytes(reader, loadout.Offer);
 			const uint8_t flags = reader.Read<uint8_t>();
 			loadout.OfferPending = (flags & 1u) != 0;
@@ -250,9 +262,9 @@ namespace Game
 		{
 			WriteBytes(writer, loadout.Spells);
 			WriteBytes(writer, loadout.Ranks);
-			writer.Write(loadout.Cards);
-			writer.Write(loadout.Second);
-			writer.Write(loadout.Third);
+			WriteCards(writer, loadout.Cards);
+			WriteCards(writer, loadout.Second);
+			WriteCards(writer, loadout.Third);
 			for (const RunCard& card : loadout.Offer)
 				WriteRunCard(writer, card);
 			writer.Write(loadout.Offers);
@@ -279,9 +291,9 @@ namespace Game
 		{
 			ReadBytes(reader, loadout.Spells);
 			ReadBytes(reader, loadout.Ranks);
-			loadout.Cards = reader.Read<CardMask>();
-			loadout.Second = reader.Read<CardMask>();
-			loadout.Third = reader.Read<CardMask>();
+			loadout.Cards = ReadCards(reader);
+			loadout.Second = ReadCards(reader);
+			loadout.Third = ReadCards(reader);
 			for (RunCard& card : loadout.Offer)
 				if (!ReadRunCard(reader, card))
 					return false;
@@ -354,7 +366,17 @@ namespace Game
 			writer.Write(state.Static);
 			writer.Write(state.Overload);
 			writer.Write(state.RecastAbility);
-			writer.Write(state.RecastCharges);
+			writer.Write(state.BarrageSlot);
+			writer.Write(state.BarrageCharges);
+			writer.Write(state.BarrageTimer);
+			writer.Write(state.BarrageAge);
+			writer.Write(state.BarrageReach);
+			writer.Write(state.BarrageOrigin);
+			writer.Write(state.ComboSlot);
+			writer.Write(state.ComboCharges);
+			writer.Write(state.ComboTimer);
+			writer.Write(state.ComboAge);
+			writer.Write(state.ComboReach);
 			writer.Write(state.ManaStall);
 			writer.Write(state.Weave);
 			writer.Write(state.WeaveSpell);
@@ -365,6 +387,8 @@ namespace Game
 			writer.Write(state.Surge);
 			writer.Write(state.GuardLost);
 			writer.Write(state.GuardIdle);
+			writer.Write(state.BroodSlot);
+			writer.Write(state.Brood);
 			writer.Write(uint8_t((state.Alive ? 1 : 0) | (state.Airborne ? 2 : 0) | (state.GuardUp ? 4 : 0) | (state.SwingQueued ? 8 : 0)));
 		}
 
@@ -405,7 +429,17 @@ namespace Game
 			state.Static = reader.Read<float>();
 			state.Overload = reader.Read<uint8_t>();
 			state.RecastAbility = reader.Read<uint8_t>();
-			state.RecastCharges = reader.Read<uint8_t>();
+			state.BarrageSlot = reader.Read<int8_t>();
+			state.BarrageCharges = reader.Read<uint8_t>();
+			state.BarrageTimer = reader.Read<float>();
+			state.BarrageAge = reader.Read<float>();
+			state.BarrageReach = reader.Read<float>();
+			state.BarrageOrigin = reader.ReadVec2();
+			state.ComboSlot = reader.Read<int8_t>();
+			state.ComboCharges = reader.Read<uint8_t>();
+			state.ComboTimer = reader.Read<float>();
+			state.ComboAge = reader.Read<float>();
+			state.ComboReach = reader.Read<float>();
 			state.ManaStall = reader.Read<float>();
 			state.Weave = reader.Read<uint8_t>();
 			state.WeaveSpell = reader.Read<uint8_t>();
@@ -416,12 +450,14 @@ namespace Game
 			state.Surge = reader.Read<uint8_t>();
 			state.GuardLost = reader.Read<float>();
 			state.GuardIdle = reader.Read<float>();
+			state.BroodSlot = reader.Read<int8_t>();
+			state.Brood = reader.Read<uint8_t>();
 			const uint8_t life = reader.Read<uint8_t>();
 			state.Alive = (life & 1u) != 0;
 			state.Airborne = (life & 2u) != 0;
 			state.GuardUp = (life & 4u) != 0;
 			state.SwingQueued = (life & 8u) != 0;
-			return !reader.Failed() && state.CastSlot >= -1 && state.CastSlot < int8_t(AbilitySlots) && state.RecastSlot >= -1 && state.RecastSlot < int8_t(AbilitySlots) && (state.RecastAbility == UINT8_MAX || state.RecastAbility < uint8_t(AbilityId::Count));
+			return !reader.Failed() && state.CastSlot >= -1 && state.CastSlot < int8_t(AbilitySlots) && state.RecastSlot >= -1 && state.RecastSlot < int8_t(AbilitySlots) && state.ComboSlot >= -1 && state.ComboSlot < int8_t(AbilitySlots) && state.BarrageSlot >= -1 && state.BarrageSlot < int8_t(AbilitySlots) && state.BroodSlot >= -1 && state.BroodSlot < int8_t(AbilitySlots) && (state.RecastAbility == UINT8_MAX || state.RecastAbility < uint8_t(AbilityId::Count));
 		}
 	}
 
@@ -826,7 +862,7 @@ namespace Game
 			writer.Write(player.Score);
 			writer.Write(player.Rounds);
 			writer.Write(player.Honors);
-			writer.Write(player.Cards);
+			WriteCards(writer, player.Cards);
 		}
 	}
 
@@ -854,7 +890,7 @@ namespace Game
 			player.Score = reader.Read<uint16_t>();
 			player.Rounds = reader.Read<uint8_t>();
 			player.Honors = reader.Read<uint8_t>();
-			player.Cards = reader.Read<CardMask>();
+			player.Cards = ReadCards(reader);
 		}
 		return !reader.Failed();
 	}

@@ -52,7 +52,13 @@ namespace Game
 		AbilityId RecastAbility = AbilityId::Count;
 		Vec2 RecastPoint;
 		float RecastAge = 0.0f;
-		uint8_t RecastCharges = 0;
+		uint8_t Barraged = 0;
+		Vec2 BarragePoint;
+		uint8_t BarrageCharges = 0;
+		uint8_t Swung = 0;
+		uint8_t SwingCharges = 0;
+		uint8_t Command = 0;
+		Vec2 CommandPoint;
 		Vec2 Direction;
 		float AimDistance = 0.0f;
 		Vec2 CastPoint;
@@ -65,6 +71,9 @@ namespace Game
 
 		bool HasReleased(uint32_t slot) const { return (Released & (1u << slot)) != 0; }
 		bool HasRecast(uint32_t slot) const { return (Recast & (1u << slot)) != 0; }
+		bool HasSwung(uint32_t slot) const { return (Swung & (1u << slot)) != 0; }
+		bool HasBarraged(uint32_t slot) const { return (Barraged & (1u << slot)) != 0; }
+		bool HasCommand(uint32_t slot) const { return (Command & (1u << slot)) != 0; }
 		bool Teleported() const { return Portal >= 0; }
 	};
 
@@ -75,6 +84,7 @@ namespace Game
 	bool IsOverloaded(const PlayerState& state, const PlayerTraits& traits, uint32_t slot);
 	bool AwaitsNovaRecast(const PlayerState& state, uint32_t slot);
 	bool HoldsCooldown(const PlayerState& state, uint32_t slot);
+	bool CommandsBrood(const PlayerState& state, uint32_t slot);
 	float OvercastPrice(const PlayerState& state, const PlayerTraits& traits, uint32_t slot);
 	bool CanOvercast(const PlayerState& state, const PlayerTraits& traits, uint32_t slot);
 	bool IsCharged(const SkillTraits& skill);

@@ -38,6 +38,10 @@ namespace Game
 		constexpr float ComboLate = 0.3f;
 		constexpr float SwordComboWorth = 1.8f;
 		constexpr float SwordFooting = 0.6f;
+		constexpr float BotDiveReach = 6.0f;
+		constexpr float BotDiveRest = 2.7f;
+		constexpr float AshlingCastWorth = 0.5f;
+		constexpr float AshlingCastReach = 7.5f;
 		constexpr float HarmScale = 30.0f;
 		constexpr float FinishBonus = 0.35f;
 		constexpr float ManaPrice = 0.2f;
@@ -103,6 +107,7 @@ namespace Game
 			{ AbilityId::EarthSpike, AbilityId::Comet, AbilityId::Warp },
 			{ AbilityId::PurpleFireball, AbilityId::GlacialNova, AbilityId::Warp },
 			{ AbilityId::HexShield, AbilityId::FrostSpear, AbilityId::Warp },
+			{ AbilityId::Ashlings, AbilityId::ArcLightning, AbilityId::Comet },
 		};
 		constexpr BrawlSpells BruiserSets[] = {
 			{ AbilityId::ObsidianBlades, AbilityId::GlacialNova, AbilityId::Warp },
@@ -129,6 +134,7 @@ namespace Game
 			{ AbilityId::GravityWell, AbilityId::FrostSpear, AbilityId::Firebomb },
 			{ AbilityId::FrostSpear, AbilityId::Firebomb, AbilityId::Warp },
 			{ AbilityId::ObsidianBlades, AbilityId::GravityWell, AbilityId::Firebomb },
+			{ AbilityId::Ashlings, AbilityId::GravityWell, AbilityId::Warp },
 		};
 
 		constexpr const char* BotNames[] = {
@@ -163,6 +169,8 @@ namespace Game
 			case AbilityId::EarthSpike:
 			case AbilityId::PurpleFireball:
 				return 0.13f;
+			case AbilityId::Ashlings:
+				return 0.12f;
 			default:
 				return 1e9f;
 			}
@@ -1145,8 +1153,8 @@ namespace Game
 
 	bool BotBrain::Slash(const BotArena& arena, PlayerInput& input)
 	{
-		const int32_t slot = m_State->RecastSlot;
-		if (slot < 0 || !AwaitsSwing(*m_State, uint32_t(slot)) || m_State->CastSlot >= 0 || m_State->RecastAge < m_State->RecastReach + ParamsOf(m_Profile.Skill).Reaction * 0.25f)
+		const int32_t slot = m_State->ComboSlot;
+		if (slot < 0 || !AwaitsSwing(*m_State, uint32_t(slot)) || m_State->CastSlot >= 0 || m_State->ComboAge < m_State->ComboReach + ParamsOf(m_Profile.Skill).Reaction * 0.25f)
 			return false;
 		const AbilityId swing = SwingOf(*m_State, *m_Traits, uint32_t(slot));
 		const AbilityDef& def = GetAbility(swing);
@@ -1188,8 +1196,8 @@ namespace Game
 
 	bool BotBrain::Barrage(PlayerInput& input)
 	{
-		const int32_t slot = m_State->RecastSlot;
-		if (slot < 0 || AbilityId(m_State->RecastAbility) != AbilityId::EarthSpike || m_State->RecastAge < m_State->RecastReach + 0.1f)
+		const int32_t slot = m_State->BarrageSlot;
+		if (slot < 0 || m_State->BarrageAge < m_State->BarrageReach + 0.1f)
 			return false;
 		const float range = GetAbility(AbilityId::EarthSpike).Range + 0.5f;
 		const Rival* target = FindRival(m_Target);
@@ -1204,6 +1212,29 @@ namespace Game
 		input.Aim = AngleOf(aim);
 		input.AimDistance = Length(aim);
 		input.Buttons |= uint8_t(SlotButton(uint32_t(slot)));
+		return true;
+	}
+
+	bool BotBrain::Command(PlayerInput& input)
+	{
+		const int32_t slot = m_State->BroodSlot;
+		if (slot < 0 || !CommandsBrood(*m_State, uint32_t(slot)) || m_Time < m_CommandAt || (m_State->HeldButtons & uint8_t(SlotButton(uint32_t(slot)))) != 0)
+			return false;
+		const Rival* best = nullptr;
+		float nearest = BotDiveReach * BotDiveReach;
+		for (const Rival& rival : m_Rivals)
+			if (const float gap = LengthSquared(rival.Position - m_Position); !rival.Warded && gap < nearest)
+			{
+				nearest = gap;
+				best = &rival;
+			}
+		if (!best)
+			return false;
+		const Vec2 aim = best->Position + best->Velocity * (AshlingWindup + 0.2f) - m_Position;
+		input.Aim = AngleOf(aim) + Noise(ParamsOf(m_Profile.Skill).AimNoise);
+		input.AimDistance = Length(aim);
+		input.Buttons |= uint8_t(SlotButton(uint32_t(slot)));
+		m_CommandAt = m_Time + BotDiveRest * (0.7f + 0.6f * m_Random.Float());
 		return true;
 	}
 
@@ -1582,6 +1613,24 @@ namespace Game
 			}
 			break;
 		}
+		case AbilityKind::Summon:
+		{
+			if (m_State->Brood > 0)
+				break;
+			const Rival* closest = nullptr;
+			float nearest = AshlingCastReach * AshlingCastReach;
+			for (const Rival& rival : m_Rivals)
+				if (const float gap = LengthSquared(rival.Position - m_Position); gap < nearest)
+				{
+					nearest = gap;
+					closest = &rival;
+				}
+			if (!closest)
+				break;
+			const float dive = float(GetAbility(AbilityId::AshlingDive).BrawlDamage * AshlingBrood) * 0.4f;
+			consider((AshlingCastWorth + Harm(dive, *closest, spell)) * weight - threshold, AngleOf(closest->Position - m_Position), std::sqrt(nearest), NoPlayer, m_Position);
+			break;
+		}
 		default:
 			break;
 		}
@@ -1797,6 +1846,8 @@ namespace Game
 			const bool urgent = Escape(world, arena, input) || Recover(arena, input) || Evade(world, arena, input);
 			if (!urgent)
 				Slash(arena, input);
+			if (!urgent)
+				Command(input);
 			const bool holding = !urgent && FollowUp(arena, input, tally);
 			m_Think -= dt;
 			if (m_Think <= 0.0f || !m_HasGoal)

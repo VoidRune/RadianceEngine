@@ -156,6 +156,12 @@ namespace Game
 			float SwordHistoryStep = 0.016f;
 			glm::vec3 DeathColor{ 0.0f };
 			Element HitElement = Element::Physical;
+			Vec2 AshVelocity;
+			float AshFierce = 0.0f;
+			float HopPhase = -1.0f;
+			float HopClock = -1.0f;
+			float HopLength = 0.0f;
+			float Landed = 1.0f;
 			AbilityId Cast = AbilityId::Count;
 			EntityState Last;
 			CharacterAnimator Animator;
@@ -448,6 +454,10 @@ namespace Game
 		uint32_t FormingBlades(const EntityState& caster, float age, std::array<ObsidianLook, ObsidianVolley>& blades) const;
 		void ObsidianMoments(EntityFx& fx, const EntityState& entity, float dt);
 		void SwordMoments(EntityFx& fx, const EntityState& entity, float dt);
+		void AshlingMoments(EntityFx& fx, const EntityState& entity, bool inserted, float dt);
+		AshlingLook SummonLook(const EntityState& entity, const EntityFx& fx) const;
+		void DrawSummon(WorldRenderer& renderer, const EntityState& entity) const;
+		void DrawPreyMark(WorldRenderer& renderer, const EntityState& prey, const glm::vec3& base) const;
 		void SwordStruck(const EntityState& strike);
 		void SwordHit(const HitEvent& hit);
 		void ShatterSword(EntityFx& fx, const EntityState& entity, float area);
@@ -586,6 +596,7 @@ namespace Game
 		void DrawDistortionStage(WorldRenderer& renderer) const;
 		std::vector<LevelFire> StageFires() const;
 		void DrawFireStage(WorldRenderer& renderer) const;
+		void DrawAshlingStage(WorldRenderer& renderer) const;
 		glm::vec3 StageSpot(float across, float along) const;
 		bool StageBolt(int index, glm::vec3& center, float& facing) const;
 		int StageBlastCount() const;
@@ -808,6 +819,7 @@ namespace Game
 		Emote m_EmoteChoice = Emote::None;
 		float m_EmoteStageClock = 0.0f;
 		float m_SwordStageClock = 0.0f;
+		float m_AshlingStageClock = 0.0f;
 		Vec2 m_LastMove;
 		bool m_ActMapOpen = false;
 		bool m_MerchantOpen = false;

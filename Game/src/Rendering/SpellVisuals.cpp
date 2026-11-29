@@ -1605,6 +1605,60 @@ namespace Game
 		renderer.DrawLight({ .Position = look.Ground + Up * (0.4f * R + 0.3f), .Radius = R * 2.8f, .Color = CometLight * (CometBlastLight * (0.35f + 2.0f * flash) * fade) });
 	}
 
+	glm::vec3 AshlingCenter(const AshlingLook& look)
+	{
+		return look.Ground + Up * (look.Lift + AshlingHover * look.Size * AshlingBodyScale * look.Squash);
+	}
+
+	void DrawAshling(WorldRenderer& renderer, const AshlingLook& look, float time, uint32_t seed)
+	{
+		const float shown = std::clamp(1.0f - look.Fade, 0.0f, 1.0f);
+		if (shown <= 0.0f || look.Size <= 0.0f)
+			return;
+		const float cycle = std::fmod(time * 0.23f + Unit(seed) * 7.0f, 1.0f);
+		const float blink = std::max(cycle < 0.045f ? std::sin(cycle / 0.045f * 3.14159265f) : 0.0f, 0.45f * look.Weary);
+		renderer.GetAshlings().Draw({
+			.Base = look.Ground + Up * look.Lift,
+			.Scale = look.Size * AshlingBodyScale,
+			.Facing = look.Facing,
+			.Squash = look.Squash,
+			.Lean = look.Lean,
+			.Sweep = look.Sweep,
+			.Bend = look.Bend,
+			.Fierce = look.Fierce,
+			.Blink = blink,
+			.Fade = look.Fade,
+			.Glow = look.Glow,
+			.Seed = seed,
+		});
+		const float glow = look.Glow * shown;
+		const float scale = look.Size * AshlingBodyScale;
+		DrawGlow(renderer, look.Ground + Up * (look.Lift + 0.38f * scale * look.Squash), 0.95f * scale, AshlingLight * (0.11f * glow), 0.5f);
+		const float high = std::clamp(look.Lift / 0.5f, 0.0f, 1.0f);
+		DrawContactShadow(renderer, look.Ground + Up * 0.02f, 0.26f * look.Size * (1.0f + 0.5f * high), 0.45f * shown * (1.0f - 0.6f * high));
+		DrawGroundGlow(renderer, look.Ground + Up * 0.02f, 0.75f * look.Size, AshlingLight, 0.16f * glow * (1.0f - 0.5f * high));
+		renderer.DrawLight({ .Position = AshlingCenter(look) + Up * 0.1f, .Radius = 2.4f * look.Size, .Color = AshlingLight * (0.4f * glow) });
+	}
+
+	TrailStyle AshlingTrail(float strength)
+	{
+		TrailStyle style;
+		style.Look = TrailLook::Blaze;
+		style.Head = glm::vec3(1.2f, 0.52f, 0.13f) * strength;
+		style.Tail = glm::vec3(0.8f, 0.26f, 0.05f) * strength;
+		style.Additive = 0.35f;
+		style.Width = 0.3f;
+		style.WidthCurve = { 1.0f, 0.7f, 0.4f, 0.08f };
+		style.AlphaCurve = { 1.0f, 0.8f, 0.45f, 0.0f };
+		style.Life = 0.22f;
+		style.Emission = 0.45f;
+		style.Tiling = 1.3f;
+		style.Scroll = 4.0f;
+		style.Taper = 0.3f;
+		style.Spacing = 0.1f;
+		return style;
+	}
+
 	namespace
 	{
 		struct ShieldFrame

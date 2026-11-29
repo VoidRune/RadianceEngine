@@ -518,6 +518,8 @@ namespace Game
 			return { Anim::CastPush };
 		case AbilityId::DiamondWard:
 			return { Anim::CastEncase };
+		case AbilityId::Ashlings:
+			return { Anim::CastHeave };
 		default:
 			return {};
 		}

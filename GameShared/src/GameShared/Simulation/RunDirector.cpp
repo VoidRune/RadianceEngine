@@ -1041,7 +1041,7 @@ namespace Game
 			for (const AbilityId spell : BrawlSpellPool)
 			{
 				const RunCard card{ RunCardKind::Spell, uint8_t(spell) };
-				if (FindRunSlot(loadout, spell) < 0 && (seat.BannedSpells & SpellBit(spell)) == 0 && !offered(card) && (!offTag || (SpellTags(spell) & owned) == 0))
+				if (FindRunSpell(spell) && FindRunSlot(loadout, spell) < 0 && (seat.BannedSpells & SpellBit(spell)) == 0 && !offered(card) && (!offTag || (SpellTags(spell) & owned) == 0))
 					spells.push_back({ card, 1.0f });
 			}
 		for (uint32_t i = 0; i < AbilitySlots; i++)

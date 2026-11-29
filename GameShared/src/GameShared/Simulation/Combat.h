@@ -36,6 +36,7 @@ namespace Game
 		float PushReach = 0.0f;
 		bool Slick = false;
 		bool Static = false;
+		bool Area = false;
 		uint32_t Returned = NoPlayer;
 		Vec2 GuardPoint;
 		bool AtGuard = false;
@@ -68,4 +69,8 @@ namespace Game
 	void UpdateLoot(World& world, float dt);
 	void UpdateRespawns(World& world, float dt);
 	void UpdateRegeneration(World& world, float dt);
+	void SpawnAshlings(World& world, const AbilityContext& context, int32_t damage);
+	void CommandAshlings(World& world, uint32_t owner, Vec2 point);
+	void DismissAshlings(World& world, uint32_t owner);
+	void UpdateAshlings(World& world, float dt);
 }

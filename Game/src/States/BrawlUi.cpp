@@ -367,6 +367,8 @@ namespace Game
 				return Format("%d, %d, then %d on the cleave", base, scaled(float(GetAbility(AbilityId::SwordSweep).BrawlDamage)), scaled(float(GetAbility(AbilityId::SwordCleave).BrawlDamage)));
 			case AbilityId::ObsidianBlades:
 				return Format("%d per blade, %d if all %u land", base, base * int(ObsidianVolley), unsigned(ObsidianVolley));
+			case AbilityId::Ashlings:
+				return Format("%d per pounce, %d if all %u land", scaled(float(GetAbility(AbilityId::AshlingDive).BrawlDamage)), scaled(float(GetAbility(AbilityId::AshlingDive).BrawlDamage * AshlingBrood)), unsigned(AshlingBrood));
 			case AbilityId::FrostSpear:
 				return Format("%d tapped, up to %d charged, %d burst", base, scaled(float(SpearFullDamage)), scaled(float(SpearBurstDamage)));
 			case AbilityId::PurpleFireball:
@@ -384,7 +386,7 @@ namespace Game
 			if (mode == BrawlMode::Damage)
 			{
 				const std::string cost = def.BrawlMana > 0.0f ? Format("%.0f mana", double(def.BrawlMana)) : std::string("free");
-				const std::string effect = id == AbilityId::ObsidianBlades ? Format("%d dmg x%u", int(def.BrawlDamage), unsigned(ObsidianVolley)) : def.ChargeTime > 0.0f ? Format("%d-%d dmg", int(def.BrawlDamage), int(ChargedShotOf(def, 1.0f).DamageScale * float(def.BrawlDamage) + 0.5f)) : def.BrawlDamage > 0 ? Format("%d dmg", int(def.BrawlDamage)) : def.Ward > 0.0f ? Format("Holds %.0f", double(DiamondWardDurability)) : std::string("Teleports");
+				const std::string effect = id == AbilityId::Ashlings ? Format("%u ashlings, %d dmg pounces", unsigned(AshlingBrood), int(GetAbility(AbilityId::AshlingDive).BrawlDamage)) : id == AbilityId::ObsidianBlades ? Format("%d dmg x%u", int(def.BrawlDamage), unsigned(ObsidianVolley)) : def.ChargeTime > 0.0f ? Format("%d-%d dmg", int(def.BrawlDamage), int(ChargedShotOf(def, 1.0f).DamageScale * float(def.BrawlDamage) + 0.5f)) : def.BrawlDamage > 0 ? Format("%d dmg", int(def.BrawlDamage)) : def.Ward > 0.0f ? Format("Holds %.0f", double(DiamondWardDurability)) : std::string("Teleports");
 				return Format("%s, %s   %g s", effect.c_str(), cost.c_str(), double(def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown));
 			}
 			switch (id)
@@ -395,6 +397,8 @@ namespace Game
 				return Format("Shove %.0f twice   %.1f s", double(def.Push), double(def.Cooldown));
 			case AbilityId::ObsidianBlades:
 				return Format("Shove %.1f x%u   %.1f s", double(def.Push), unsigned(ObsidianVolley), double(def.Cooldown));
+			case AbilityId::Ashlings:
+				return Format("%u ashlings, shove %.0f per pounce   %.0f s", unsigned(AshlingBrood), double(GetAbility(AbilityId::AshlingDive).Push), double(def.Cooldown));
 			case AbilityId::FrostSpear:
 			case AbilityId::PurpleFireball:
 				return Format("Shove %.0f-%.0f, charge   %.0f s", double(def.Push), double(ChargedShotOf(def, 1.0f).Push), double(def.Cooldown));
@@ -488,6 +492,8 @@ namespace Game
 				return "Blast";
 			case AbilityId::HexShield:
 				return "Shield";
+			case AbilityId::Ashlings:
+				return "Summon";
 			default:
 				return "";
 			}
@@ -626,6 +632,19 @@ namespace Game
 				tooltip.Pair("Skips", Format(damage ? "%.1f further, shove %.1f" : "%.1f further, shove %.0f", double(FirebombSkipDistance), double(GetAbility(AbilityId::FirebombSkip).Push * shove)));
 			else if (id == AbilityId::StormStrike)
 				tooltip.Pair("Jumps", Format("once, up to %.1f", double(GetAbility(AbilityId::StormJump).Range)));
+			else if (id == AbilityId::Ashlings)
+			{
+				const AbilityDef& dive = GetAbility(AbilityId::AshlingDive);
+				if (damage)
+					tooltip.Pair("Damage", SpellDamage(id, run ? run->DamageScale : 1.0f));
+				tooltip.Pair("Ashlings", Format("%u, any hit snuffs one out", unsigned(AshlingBrood)));
+				tooltip.Pair("Press again", "they hop after the rival nearest your cursor and pounce, or guard that spot");
+				tooltip.Pair("Shove", Format(damage ? "%.1f per pounce" : "%.0f per pounce", double(dive.Push * shove)));
+				tooltip.Pair("Command range", Format("%.1f", double(def.Range)));
+				tooltip.Pair("Burn for", Format("%.0f s", double(AshlingLife)));
+				tooltip.Pair("Rekindle", Format("%.1f s after a pounce before it can pounce again", double(AshlingRekindle)));
+				tooltip.Pair("Recharge", "starts once the last one is gone");
+			}
 			else if (id == AbilityId::EarthSpike)
 			{
 				tooltip.Pair("Steer", Format("%.1f s after you pick the spot", double(def.CastTime)));
@@ -2887,6 +2906,7 @@ namespace Game
 		if (golden)
 			DrawGlow(renderer, base + glm::vec3(0.0f, 1.3f, 0.0f), 0.9f, glm::vec3(1.0f, 0.7f, 0.2f) * (0.25f + 0.1f * std::sin(m_Time * 4.0f)));
 		DrawBrawlPlayer(renderer, entity, Ground(entity.Position));
+		DrawPreyMark(renderer, entity, Ground(entity.Position));
 	}
 
 	namespace

@@ -45,6 +45,7 @@ namespace Game
 		AbilityId::EarthSpike,
 		AbilityId::PurpleFireball,
 		AbilityId::HexShield,
+		AbilityId::Ashlings,
 	};
 	inline constexpr BrawlSpells DefaultBrawlSpells = { AbilityId::ArcLightning, AbilityId::Comet, AbilityId::GlacialNova };
 
@@ -176,6 +177,56 @@ namespace Game
 	{
 		return SwordSwings[SwordFollowUps + 1u - std::clamp<uint8_t>(charges, 1, SwordFollowUps)];
 	}
+
+	inline constexpr uint8_t AshlingBrood = 3;
+	inline constexpr float AshlingRadius = 0.3f;
+	inline constexpr int32_t AshlingHealth = 8;
+	inline constexpr uint8_t AshlingSwarm = 5;
+	inline constexpr int32_t AshlingStokedHealth = 14;
+	inline constexpr float AshlingStokedSize = 1.2f;
+
+	inline uint8_t AshlingCount(CardMask cards)
+	{
+		return HasCard(cards, CardId::Brood) ? AshlingSwarm : AshlingBrood;
+	}
+	inline constexpr float AshlingAreaTaken = 1.0f / 3.0f;
+	inline constexpr float AshlingLife = 18.0f;
+	inline constexpr float AshlingRiseSeconds = 0.4f;
+	inline constexpr float AshlingHopSeconds = 0.34f;
+	inline constexpr float AshlingHopReach = 1.3f;
+	inline constexpr float AshlingRushSeconds = 0.28f;
+	inline constexpr float AshlingRushReach = 1.9f;
+	inline constexpr float AshlingRushRest = 0.06f;
+	inline constexpr float AshlingIdleRest = 0.45f;
+	inline constexpr float AshlingIdleRestSpread = 1.1f;
+	inline constexpr float AshlingNear = 1.0f;
+	inline constexpr float AshlingFar = 2.4f;
+	inline constexpr float AshlingLeash = 3.4f;
+	inline constexpr float AshlingWindup = 0.24f;
+	inline constexpr float AshlingWindupStagger = 0.08f;
+	inline constexpr float AshlingPounceRange = 2.6f;
+	inline constexpr float AshlingPounceReach = 3.2f;
+	inline constexpr float AshlingPounceSeconds = 0.3f;
+	inline constexpr float AshlingBounceSeconds = 0.24f;
+	inline constexpr float AshlingHuntSeconds = 5.0f;
+	inline constexpr float AshlingFocusSeconds = 4.0f;
+	inline constexpr float AshlingAggroRange = 9.0f;
+	inline constexpr float AshlingChaseLeash = 11.0f;
+	inline constexpr float AshlingAmbushRange = 3.0f;
+	inline constexpr float AshlingCircleNear = 1.3f;
+	inline constexpr float AshlingCircleFar = 2.1f;
+	inline constexpr float AshlingBlinkRange = 8.0f;
+	inline constexpr float AshlingStuckSeconds = 0.8f;
+	inline constexpr float AshlingFeedReach = 2.0f;
+	inline constexpr int32_t AshlingFeedHeal = 3;
+	inline constexpr float AshlingSeekRadius = 3.0f;
+	inline constexpr float AshlingCallScale = 0.75f;
+	inline constexpr float AshlingPingScale = 0.5f;
+	inline constexpr float AshlingPostSeconds = 4.0f;
+	inline constexpr float AshlingPostRadius = 1.0f;
+	inline constexpr float AshlingDyingSeconds = 0.4f;
+	inline constexpr float AshlingRekindle = 1.5f;
+	inline constexpr float AshlingSputter = 1.6f;
 
 	inline constexpr float FrostNovaWindow = 1.2f;
 	static_assert(FrostNovaWindow < Abilities[size_t(AbilityId::GlacialNova)].EffectDuration);

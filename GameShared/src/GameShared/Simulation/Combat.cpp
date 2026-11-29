@@ -2,6 +2,7 @@
 #include "GameShared/Content/Brawl.h"
 #include "GameShared/Content/Pvp.h"
 #include "GameShared/Simulation/FighterAI.h"
+#include "GameShared/Simulation/PlayerSimulation.h"
 #include "GameShared/Simulation/World.h"
 #include "GameShared/World/Collision.h"
 #include <algorithm>
@@ -20,6 +21,8 @@ namespace Game
 		{
 			if (health.IsDead())
 				return false;
+			if (const Ashling* ashling = entities.TryGet<Ashling>(entity))
+				return ashling->Mode != AshlingMode::Dying;
 			if (const Boss* boss = entities.TryGet<Boss>(entity))
 				return !boss->Burrowed;
 			if (const Dummy* dummy = entities.TryGet<Dummy>(entity))
@@ -94,7 +97,8 @@ namespace Game
 			if (!transform || !collider || !(IsVulnerable(entities, entity, health) || (evasion && IsEvading(entities, entity, health))))
 				return false;
 			const Enemy* enemy = controller ? nullptr : entities.TryGet<Enemy>(entity);
-			target = { entity, transform->Position, collider->Radius, health.Side, controller ? controller->PlayerId : NoPlayer, transform->Facing, controller ? IsGuarding(controller->State, controller->Traits) : enemy && enemy->GuardUp, controller && IsWarded(controller->State) && !controller->State.IsFalling(), enemy && IsMirrored(*enemy) };
+			const Ashling* ashling = controller || enemy ? nullptr : entities.TryGet<Ashling>(entity);
+			target = { entity, transform->Position, collider->Radius, health.Side, controller ? controller->PlayerId : ashling ? ashling->Owner : NoPlayer, transform->Facing, controller ? IsGuarding(controller->State, controller->Traits) : enemy && enemy->GuardUp, controller && IsWarded(controller->State) && !controller->State.IsFalling(), enemy && IsMirrored(*enemy) };
 			return true;
 		}
 
@@ -743,6 +747,110 @@ namespace Game
 			projectile.HitCount = 0;
 			return true;
 		}
+
+		bool SnuffAshling(World& world, Entity target, Ashling& ashling, uint32_t attacker, uint8_t ability, bool killed)
+		{
+			if (ashling.Mode == AshlingMode::Dying)
+				return false;
+			EntityRegistry& entities = world.GetEntities();
+			ashling.Mode = AshlingMode::Dying;
+			ashling.Timer = AshlingDyingSeconds;
+			ashling.Killed = killed;
+			if (Health* health = entities.TryGet<Health>(target))
+				health->Current = 0;
+			if (Replicated* replicated = entities.TryGet<Replicated>(target))
+			{
+				replicated->Variant = uint8_t(AshlingMode::Dying);
+				if (const Transform* transform = entities.TryGet<Transform>(target); transform && killed)
+					world.RecordHit({ .Target = replicated->NetId, .Position = transform->Position, .Damages = Element::Fire, .Attacker = attacker, .Ability = ability, .Killed = true });
+			}
+			world.MarkTargetsMoved();
+			return true;
+		}
+
+		bool HurtAshling(World& world, Entity target, Ashling& ashling, int32_t amount, bool area, uint32_t attacker, uint8_t ability)
+		{
+			if (ashling.Mode == AshlingMode::Dying)
+				return false;
+			if (!world.UsesBrawlDamage())
+				amount = ability < uint8_t(AbilityId::Count) ? GetAbility(AbilityId(ability)).BrawlDamage : AshlingHealth;
+			amount = std::max(amount, 1);
+			if (area)
+				amount = std::max(1, int32_t(std::lround(float(amount) * AshlingAreaTaken)));
+			Health* health = world.GetEntities().TryGet<Health>(target);
+			if (!health || health->Current <= amount)
+				return SnuffAshling(world, target, ashling, attacker, ability, true);
+			health->Current -= amount;
+			return true;
+		}
+
+		void FeedAshlings(World& world, const HitInfo& hit, Vec2 center, float radius)
+		{
+			if (hit.Damages != Element::Fire || hit.Attacker >= MaxPlayers || CreditOf(AbilityId(hit.Ability)) == AbilityId::Ashlings)
+				return;
+			EntityRegistry& entities = world.GetEntities();
+			const float reach = std::max(radius + AshlingRadius, AshlingFeedReach);
+			entities.Each<Ashling>([&](Entity entity, Ashling& ashling)
+			{
+				if (ashling.Owner != hit.Attacker || ashling.Mode == AshlingMode::Dying)
+					return;
+				const Transform* transform = entities.TryGet<Transform>(entity);
+				Health* health = entities.TryGet<Health>(entity);
+				if (!transform || !health || LengthSquared(transform->Position - center) > reach * reach)
+					return;
+				health->Current = std::min(health->Max, health->Current + AshlingFeedHeal);
+				ashling.Rest = 0.0f;
+			});
+		}
+
+		void RallyAshlings(World& world, uint32_t owner, Entity prey, Vec2 from, bool retaliate)
+		{
+			EntityRegistry& entities = world.GetEntities();
+			const Transform* body = entities.TryGet<Transform>(prey);
+			if (owner >= MaxPlayers || !body || LengthSquared(body->Position - from) > AshlingAggroRange * AshlingAggroRange)
+				return;
+			uint32_t rank = 0;
+			entities.Each<Ashling>([&](Entity, Ashling& ashling)
+			{
+				if (ashling.Owner != owner || ashling.Mode == AshlingMode::Dying)
+					return;
+				const bool hunting = ashling.Mode == AshlingMode::Hunt || ashling.Mode == AshlingMode::Windup || ashling.Mode == AshlingMode::Pounce;
+				if (hunting && ashling.Prey == prey)
+				{
+					ashling.Chase = std::max(ashling.Chase, AshlingFocusSeconds);
+					return;
+				}
+				if (ashling.Ordered || (retaliate && hunting))
+					return;
+				ashling.Prey = prey;
+				ashling.Chase = AshlingFocusSeconds;
+				if (ashling.Mode == AshlingMode::Pounce)
+				{
+					ashling.Queued = AshlingMode::Hunt;
+					return;
+				}
+				if (ashling.Mode == AshlingMode::Rise)
+					return;
+				ashling.Mode = AshlingMode::Hunt;
+				ashling.Wait = std::min(ashling.Wait, 0.06f * float(rank++));
+				ashling.Stuck = 0.0f;
+			});
+		}
+
+		void RouseAshlings(World& world, Entity target, const HitInfo& hit)
+		{
+			EntityRegistry& entities = world.GetEntities();
+			if (hit.Attacker >= MaxPlayers || entities.Has<Ashling>(target) || !hit.Source.IsValid() || hit.Source == target)
+				return;
+			const Transform* victim = entities.TryGet<Transform>(target);
+			const Transform* caster = entities.TryGet<Transform>(hit.Source);
+			if (!victim || !caster)
+				return;
+			if (CreditOf(AbilityId(hit.Ability)) != AbilityId::Ashlings)
+				RallyAshlings(world, hit.Attacker, target, caster->Position, false);
+			if (const PlayerController* struck = entities.TryGet<PlayerController>(target); struck && struck->PlayerId != hit.Attacker && entities.Has<PlayerController>(hit.Source))
+				RallyAshlings(world, struck->PlayerId, hit.Source, victim->Position, true);
+		}
 	}
 
 	bool ApplyDamage(World& world, Entity target, const DamageEvent& damage)
@@ -752,6 +860,8 @@ namespace Game
 		PlayerController* controller = entities.TryGet<PlayerController>(target);
 		if (!health || damage.Amount <= 0)
 			return false;
+		if (Ashling* ashling = entities.TryGet<Ashling>(target))
+			return HurtAshling(world, target, *ashling, damage.Amount, true, damage.Attacker, damage.Ability);
 		if (damage.Unmitigated && controller ? !controller->State.Alive || health->IsDead() : !IsVulnerable(entities, target, *health))
 			return false;
 		int32_t amount = damage.Amount;
@@ -855,6 +965,9 @@ namespace Game
 	bool DealDamage(World& world, Entity target, const HitInfo& struck)
 	{
 		EntityRegistry& entities = world.GetEntities();
+		if (Ashling* ashling = entities.TryGet<Ashling>(target))
+			return HurtAshling(world, target, *ashling, struck.Damage, struck.Area, struck.Attacker, struck.Ability);
+		RouseAshlings(world, target, struck);
 		if (const PlayerController* dodger = entities.TryGet<PlayerController>(target); dodger && dodger->State.Invulnerable > 0.0f && world.IsShardfall())
 		{
 			world.NotePerfectDodge(target, dodger->PlayerId);
@@ -931,8 +1044,10 @@ namespace Game
 		return true;
 	}
 
-	void StrikeCircle(World& world, Vec2 center, float radius, const HitInfo& hit, Team side, float rewind, std::span<const Entity> spared)
+	void StrikeCircle(World& world, Vec2 center, float radius, const HitInfo& struck, Team side, float rewind, std::span<const Entity> spared)
 	{
+		HitInfo hit = struck;
+		hit.Area = true;
 		for (const Target& target : CollectTargets(world, center, radius))
 		{
 			Vec2 position;
@@ -943,6 +1058,7 @@ namespace Game
 			if (HasLineOfFire(world.GetLevel(), center, position))
 				DealDamage(world, target.Handle, hit);
 		}
+		FeedAshlings(world, hit, center, radius);
 	}
 
 	void StrikeArea(World& world, const AbilityDef& ability, int32_t damage, const AbilityContext& context)
@@ -953,7 +1069,8 @@ namespace Game
 		const Vec2 axis = FromAngle(facing);
 		const float reach = ability.Reach * context.AreaScale;
 		const float halfWidth = ability.Width * context.AreaScale * 0.5f;
-		const HitInfo hit = MakeHit(damage, ability, context);
+		HitInfo hit = MakeHit(damage, ability, context);
+		hit.Area = ability.Kind != AbilityKind::Melee;
 		const bool sword = CreditOf(ability.Id) == AbilityId::CrystalSword;
 		bool blocked = false;
 		for (const Target& target : CollectTargets(world, context.Origin, reach))
@@ -979,6 +1096,8 @@ namespace Game
 				blocked = blocked || IsWarded(victim->State) || (IsGuarding(victim->State, victim->Traits) && std::abs(AngleBetween(target.Facing, AngleOf(context.Origin - position))) <= GetAbility(AbilityId::HexShield).HalfArc);
 			DealDamage(world, target.Handle, hit);
 		}
+		if (hit.Area)
+			FeedAshlings(world, hit, context.Origin, reach);
 		if (blocked)
 			if (PlayerController* caster = world.GetEntities().TryGet<PlayerController>(context.Source))
 				BreakSwordCombo(caster->State, caster->Traits);
@@ -1242,6 +1361,7 @@ namespace Game
 				hit.Static = (landed.Perks & PerkStatic) != 0;
 				hit.Runes = landed.Runes;
 				hit.Depth = landed.Depth;
+				hit.Area = true;
 				const std::vector<Target> targets = CollectTargets(world, center, StrikeExtent(landed));
 				std::vector<Entity> struck;
 				for (const Target& target : targets)
@@ -1251,6 +1371,7 @@ namespace Game
 						if (DealDamage(world, target.Handle, hit))
 							struck.push_back(target.Handle);
 				}
+				FeedAshlings(world, hit, center, StrikeExtent(landed));
 				if (landed.Ability == uint8_t(AbilityId::StormStrike))
 					StormJumps(world, targets, landed, center, hit, struck);
 				const AbilityDef& ability = GetAbility(AbilityId(landed.Ability));
@@ -1337,6 +1458,472 @@ namespace Game
 				return;
 			controller.RegenBank -= float(heal);
 			health->Current = std::min(health->Max, health->Current + heal);
+		});
+	}
+
+	namespace
+	{
+		struct BroodOwner
+		{
+			Entity Handle;
+			Vec2 Position;
+			bool Valid = false;
+		};
+
+		struct PounceHit
+		{
+			Entity Target;
+			Entity Self;
+			Vec2 Point;
+			Vec2 Heading;
+			Ashling Source;
+		};
+
+		const Transform* LivePrey(EntityRegistry& entities, Entity prey)
+		{
+			const Health* health = prey.IsValid() ? entities.TryGet<Health>(prey) : nullptr;
+			if (!health || health->IsDead())
+				return nullptr;
+			if (const PlayerController* controller = entities.TryGet<PlayerController>(prey); controller && (!controller->State.Alive || controller->State.IsFalling()))
+				return nullptr;
+			return entities.TryGet<Transform>(prey);
+		}
+
+		void StartHop(const Level& level, Ashling& ashling, Vec2 from, Vec2 goal, float reach, float seconds)
+		{
+			Vec2 step = goal - from;
+			const float length = Length(step);
+			if (length > reach)
+				step *= reach / length;
+			const float open = CastSegment(level, from, from + step, Block::Movement);
+			ashling.From = from;
+			ashling.To = from + step * (open >= 1.0f ? 1.0f : std::max(open - 0.05f, 0.0f));
+			ashling.Hop = 0.0f;
+			ashling.HopSeconds = seconds;
+			if (LengthSquared(step) > 1e-4f)
+				ashling.Heading = Normalize(step);
+		}
+
+		void StartTravelHop(const Level& level, Ashling& ashling, Vec2 from, Vec2 goal, float reach, float seconds)
+		{
+			const float length = Length(goal - from);
+			if (length < 1e-3f)
+			{
+				StartHop(level, ashling, from, goal, reach, seconds);
+				return;
+			}
+			const float hop = std::min(length, reach);
+			const float toward = AngleOf(goal - from);
+			Vec2 best = from;
+			float progress = -1e9f;
+			for (const float turn : { 0.0f, 0.6f, -0.6f, 1.2f, -1.2f, 1.9f, -1.9f })
+			{
+				const Vec2 step = FromAngle(toward + turn) * hop;
+				const float open = CastSegment(level, from, from + step, Block::Movement);
+				const Vec2 land = from + step * (open >= 1.0f ? 1.0f : std::max(open - 0.05f, 0.0f));
+				const float gained = length - Length(goal - land);
+				if (gained > progress + 1e-3f)
+				{
+					progress = gained;
+					best = land;
+				}
+				if (open >= 1.0f && gained > 0.3f * hop)
+					break;
+			}
+			ashling.Stuck = progress < 0.1f * hop ? ashling.Stuck + seconds : 0.0f;
+			StartHop(level, ashling, from, best, reach, seconds);
+		}
+
+		Vec2 WanderSpot(World& world, const Ashling& ashling, Vec2 center, float near, float far)
+		{
+			Random& random = world.GetRandom();
+			const Level& level = world.GetLevel();
+			const ArenaState arena = world.GetArena();
+			const float base = 2.0f * Pi * float(ashling.Index) / float(ashling.Count);
+			for (int32_t attempt = 0; attempt < 5; attempt++)
+			{
+				const Vec2 spot = center + FromAngle(base + (random.Float() - 0.5f) * 2.4f) * (near + (far - near) * random.Float());
+				if (IsSpellGround(level, arena, spot) && level.Map.IsWalkableAt(spot))
+					return spot;
+			}
+			return center + FromAngle(base) * near;
+		}
+	}
+
+	void SpawnAshlings(World& world, const AbilityContext& context, int32_t damage)
+	{
+		EntityRegistry& entities = world.GetEntities();
+		uint32_t taken = 0;
+		entities.Each<Ashling>([&](Entity, Ashling& ashling)
+		{
+			if (ashling.Owner == context.Owner && ashling.Mode != AshlingMode::Dying)
+				taken |= 1u << ashling.Index;
+		});
+		const AbilityDef& dive = GetAbility(AbilityId::AshlingDive);
+		const AbilityDef& blast = GetAbility(AbilityId::AshlingBlast);
+		const uint8_t count = AshlingCount(context.Cards);
+		const bool stoked = HasCard(context.Cards, CardId::Stoked);
+		const bool fused = HasCard(context.Cards, CardId::Cinderfuse);
+		const float turn = AngleOf(context.Direction);
+		for (uint32_t index = 0; index < count; index++)
+		{
+			if (taken & (1u << index))
+				continue;
+			const float angle = turn + 2.0f * Pi * (float(index) + 0.5f) / float(count);
+			Vec2 spot = context.Origin + FromAngle(angle) * (0.9f + 0.25f * world.GetRandom().Float());
+			if (CastSegment(world.GetLevel(), context.Origin, spot, Block::Movement) < 1.0f)
+				spot = context.Origin + FromAngle(angle) * 0.4f;
+			Ashling ashling;
+			ashling.Owner = context.Owner;
+			ashling.Caster = context.Source;
+			ashling.Index = uint8_t(index);
+			ashling.Life = AshlingLife;
+			ashling.Count = count;
+			ashling.Volatile = fused;
+			ashling.Damage = fused && dive.BrawlDamage > 0 ? ScaleDamage(damage, float(blast.BrawlDamage) / float(dive.BrawlDamage)) : damage;
+			ashling.Push = (fused ? blast.Push : dive.Push) * context.PushScale;
+			ashling.PvpScale = context.PvpScale;
+			ashling.Side = context.Side;
+			ashling.Heading = FromAngle(angle);
+			ashling.Wait = 0.1f * float(index);
+			world.SpawnAshling(ashling, spot, angle, stoked ? AshlingStokedHealth : AshlingHealth, stoked ? AshlingStokedSize : 1.0f);
+		}
+	}
+
+	void CommandAshlings(World& world, uint32_t owner, Vec2 point)
+	{
+		EntityRegistry& entities = world.GetEntities();
+		Entity prey;
+		float nearest = 1e9f;
+		for (const Target& target : CollectTargets(world, point, AshlingSeekRadius + WideBodyRadius))
+		{
+			if (entities.Has<Ashling>(target.Handle) || !IsHostile(world, Team::Players, owner, target))
+				continue;
+			const float gap = Length(target.Position - point) - target.Radius;
+			if (gap < AshlingSeekRadius && gap < nearest)
+			{
+				nearest = gap;
+				prey = target.Handle;
+			}
+		}
+		uint32_t rank = 0;
+		entities.Each<Ashling>([&](Entity, Ashling& ashling)
+		{
+			if (ashling.Owner != owner || ashling.Mode == AshlingMode::Dying)
+				return;
+			ashling.Ordered = true;
+			ashling.Stuck = 0.0f;
+			ashling.Prey = prey;
+			ashling.Chase = prey.IsValid() ? AshlingHuntSeconds : 0.0f;
+			ashling.Post = point;
+			const AshlingMode order = prey.IsValid() ? AshlingMode::Hunt : AshlingMode::Post;
+			if (ashling.Mode == AshlingMode::Pounce || ashling.Mode == AshlingMode::Rise)
+			{
+				ashling.Queued = order;
+				return;
+			}
+			ashling.Mode = order;
+			if (order == AshlingMode::Post)
+				ashling.Timer = AshlingPostSeconds;
+			ashling.Wait = 0.06f * float(rank++);
+		});
+		const Transform* marked = prey.IsValid() ? entities.TryGet<Transform>(prey) : nullptr;
+		world.SpawnEffect(AbilityId::Ashlings, marked ? marked->Position : point, 0.0f, owner, 0, AshlingPingScale);
+	}
+
+	void DismissAshlings(World& world, uint32_t owner)
+	{
+		world.GetEntities().Each<Ashling>([&](Entity entity, Ashling& ashling)
+		{
+			if (ashling.Owner == owner)
+				SnuffAshling(world, entity, ashling, NoPlayer, uint8_t(AbilityId::Count), false);
+		});
+	}
+
+	void UpdateAshlings(World& world, float dt)
+	{
+		EntityRegistry& entities = world.GetEntities();
+		std::array<BroodOwner, MaxPlayers> owners{};
+		bool any = false;
+		entities.Each<Ashling>([&](Entity, Ashling&) { any = true; });
+		if (any)
+			entities.Each<PlayerController>([&](Entity entity, PlayerController& controller)
+			{
+				const Transform* transform = entities.TryGet<Transform>(entity);
+				if (controller.PlayerId >= MaxPlayers || !transform)
+					return;
+				const int8_t slot = controller.State.BroodSlot;
+				const bool keeps = slot >= 0 && slot < int8_t(AbilitySlots) && controller.Traits.Skills[size_t(slot)].Ability == AbilityId::Ashlings;
+				owners[controller.PlayerId] = { entity, transform->Position, controller.State.Alive && !controller.State.IsFalling() && keeps };
+			});
+		const Level& level = world.GetLevel();
+		Random& random = world.GetRandom();
+		const Vec2 low(0.5f, 0.5f);
+		const Vec2 high(float(level.Map.GetWidth()) - 0.5f, float(level.Map.GetHeight()) - 0.5f);
+		std::array<uint8_t, MaxPlayers> brood{};
+		std::vector<PounceHit> strikes;
+		const auto settle = [&](Ashling& ashling)
+		{
+			const AshlingMode queued = ashling.Queued;
+			ashling.Queued = AshlingMode::Rise;
+			if (queued == AshlingMode::Post)
+			{
+				ashling.Mode = AshlingMode::Post;
+				ashling.Timer = AshlingPostSeconds;
+				return;
+			}
+			if (ashling.Chase > 0.0f && LivePrey(entities, ashling.Prey))
+			{
+				ashling.Mode = AshlingMode::Hunt;
+				return;
+			}
+			ashling.Mode = AshlingMode::Idle;
+			ashling.Ordered = false;
+			ashling.Prey = {};
+		};
+		entities.Each<Ashling>([&](Entity entity, Ashling& ashling)
+		{
+			Transform* transform = entities.TryGet<Transform>(entity);
+			Replicated* replicated = entities.TryGet<Replicated>(entity);
+			if (!transform || !replicated)
+			{
+				world.QueueDestroy(entity);
+				return;
+			}
+			const BroodOwner* owner = ashling.Owner < MaxPlayers ? &owners[ashling.Owner] : nullptr;
+			const bool tethered = owner && owner->Valid && owner->Handle == ashling.Caster;
+			if (ashling.Mode != AshlingMode::Dying)
+			{
+				ashling.Life -= dt;
+				ashling.Rest = std::max(ashling.Rest - dt, 0.0f);
+				if (!tethered || ashling.Life <= 0.0f)
+					SnuffAshling(world, entity, ashling, NoPlayer, uint8_t(AbilityId::Count), false);
+			}
+			const Vec2 position = transform->Position;
+			const Vec2 home = tethered ? owner->Position : position;
+			Vec2 next = position;
+			if (ashling.Hop >= 0.0f)
+			{
+				ashling.Hop += dt;
+				const float t = std::min(ashling.Hop / ashling.HopSeconds, 1.0f);
+				next = Lerp(ashling.From, ashling.To, t);
+				Entity struck;
+				float first = 2.0f;
+				if (ashling.Mode == AshlingMode::Pounce && !ashling.Struck)
+					for (const Target& target : CollectTargets(world, Lerp(position, next, 0.5f), Length(next - position) + AshlingRadius + WideBodyRadius))
+					{
+						float parameter = 0.0f;
+						const float radius = (target.Warded ? std::max(target.Radius, DiamondWardReach) : target.Radius) + AshlingRadius;
+						if (IsHostile(world, ashling.Side, ashling.Owner, target) && SegmentTouchesCircle(position, next, target.Position, radius, parameter) && parameter < first)
+						{
+							first = parameter;
+							struck = target.Handle;
+						}
+					}
+				if (struck.IsValid())
+				{
+					const Vec2 point = Lerp(position, next, first);
+					const Vec2 aim = ashling.Heading;
+					strikes.push_back({ struck, entity, point, aim, ashling });
+					ashling.Struck = true;
+					if (ashling.Volatile)
+						ashling.Hop = -1.0f;
+					else
+						StartHop(level, ashling, point, point - aim * 0.9f, 0.9f, AshlingBounceSeconds);
+					ashling.Heading = aim;
+					next = point;
+				}
+				else if (t >= 1.0f)
+				{
+					ashling.Hop = -1.0f;
+					if (ashling.Mode == AshlingMode::Pounce)
+					{
+						ashling.Rest = AshlingRekindle;
+						ashling.Wait = 0.2f;
+						settle(ashling);
+					}
+					else if (ashling.Mode == AshlingMode::Idle)
+						ashling.Wait = AshlingIdleRest + AshlingIdleRestSpread * random.Float();
+					else if (ashling.Mode == AshlingMode::Post)
+						ashling.Wait = Length(next - ashling.Post) > AshlingPostRadius + 0.3f ? AshlingRushRest : 0.25f + 0.55f * random.Float();
+					else if (ashling.Mode == AshlingMode::Hunt && ashling.Rest > 0.0f)
+						ashling.Wait = 0.1f + 0.25f * random.Float();
+					else
+						ashling.Wait = AshlingRushRest;
+				}
+			}
+			if (ashling.Mode == AshlingMode::Post)
+			{
+				ashling.Timer -= dt;
+				if (ashling.Timer <= 0.0f)
+					settle(ashling);
+			}
+			if (ashling.Mode == AshlingMode::Hunt || ashling.Mode == AshlingMode::Windup || ashling.Mode == AshlingMode::Pounce)
+				ashling.Chase = std::max(ashling.Chase - dt, 0.0f);
+			if (ashling.Mode == AshlingMode::Dying)
+			{
+				ashling.Timer -= dt;
+				if (ashling.Timer <= 0.0f)
+					world.QueueDestroy(entity);
+			}
+			else if (ashling.Hop < 0.0f)
+			{
+				ashling.Wait -= dt;
+				const bool roams = ashling.Mode == AshlingMode::Idle || ashling.Mode == AshlingMode::Post || ashling.Mode == AshlingMode::Hunt;
+				if (tethered && roams && (ashling.Stuck >= AshlingStuckSeconds || (ashling.Mode == AshlingMode::Idle && Length(next - home) > AshlingBlinkRange)))
+				{
+					const Vec2 spot = WanderSpot(world, ashling, home, AshlingNear, AshlingNear + 0.6f);
+					next = CastSegment(level, home, spot, Block::Movement) >= 1.0f ? spot : home;
+					ashling.Stuck = 0.0f;
+					if (ashling.Mode == AshlingMode::Post)
+					{
+						ashling.Ordered = false;
+						ashling.Prey = {};
+						ashling.Chase = 0.0f;
+					}
+					ashling.Mode = AshlingMode::Rise;
+					ashling.Timer = 0.0f;
+				}
+				if (ashling.Mode == AshlingMode::Post && ashling.Rest <= 0.0f)
+				{
+					Entity ambush;
+					float nearest = AshlingAmbushRange;
+					for (const Target& target : CollectTargets(world, next, AshlingAmbushRange + WideBodyRadius))
+					{
+						if (entities.Has<Ashling>(target.Handle) || !IsHostile(world, ashling.Side, ashling.Owner, target) || !LivePrey(entities, target.Handle))
+							continue;
+						const float gap = Length(target.Position - next) - target.Radius;
+						if (gap < nearest)
+						{
+							nearest = gap;
+							ambush = target.Handle;
+						}
+					}
+					if (ambush.IsValid())
+					{
+						ashling.Mode = AshlingMode::Hunt;
+						ashling.Prey = ambush;
+						ashling.Chase = AshlingFocusSeconds;
+					}
+				}
+				switch (ashling.Mode)
+				{
+				case AshlingMode::Rise:
+					ashling.Timer += dt;
+					if (ashling.Timer >= AshlingRiseSeconds)
+						settle(ashling);
+					break;
+				case AshlingMode::Idle:
+					if (Length(next - home) > AshlingLeash)
+						ashling.Wait = std::min(ashling.Wait, AshlingRushRest);
+					if (ashling.Wait > 0.0f)
+						break;
+					if (Length(next - home) > AshlingLeash)
+						StartTravelHop(level, ashling, next, WanderSpot(world, ashling, home, AshlingNear, AshlingNear + 0.6f), AshlingRushReach, AshlingRushSeconds);
+					else
+						StartHop(level, ashling, next, WanderSpot(world, ashling, home, AshlingNear, AshlingFar), AshlingHopReach, AshlingHopSeconds);
+					break;
+				case AshlingMode::Post:
+					if (ashling.Wait > 0.0f)
+						break;
+					if (Length(next - ashling.Post) > AshlingPostRadius + 0.3f)
+						StartTravelHop(level, ashling, next, ashling.Post + FromAngle(2.0f * Pi * float(ashling.Index) / float(ashling.Count)) * 0.5f, AshlingRushReach, AshlingRushSeconds);
+					else
+						StartHop(level, ashling, next, WanderSpot(world, ashling, ashling.Post, 0.3f, AshlingPostRadius), 0.9f, AshlingHopSeconds);
+					break;
+				case AshlingMode::Hunt:
+				{
+					const Transform* prey = LivePrey(entities, ashling.Prey);
+					if (!prey || ashling.Chase <= 0.0f || (tethered && Length(prey->Position - home) > AshlingChaseLeash))
+					{
+						ashling.Chase = 0.0f;
+						settle(ashling);
+						break;
+					}
+					const Vec2 toward = prey->Position - next;
+					const float distance = Length(toward);
+					if (distance <= AshlingPounceRange && ashling.Rest <= 0.0f)
+					{
+						ashling.Mode = AshlingMode::Windup;
+						ashling.Timer = AshlingWindup + AshlingWindupStagger * float(ashling.Index);
+						if (distance > 1e-3f)
+							ashling.Heading = toward / distance;
+						break;
+					}
+					if (ashling.Wait > 0.0f)
+						break;
+					if (distance <= AshlingPounceRange)
+						StartHop(level, ashling, next, WanderSpot(world, ashling, prey->Position, AshlingCircleNear, AshlingCircleFar), AshlingHopReach, AshlingHopSeconds);
+					else
+						StartTravelHop(level, ashling, next, prey->Position - toward / distance * (AshlingPounceRange * 0.7f), AshlingRushReach, AshlingRushSeconds);
+					break;
+				}
+				case AshlingMode::Windup:
+				{
+					ashling.Timer -= dt;
+					const Transform* prey = LivePrey(entities, ashling.Prey);
+					if (prey && LengthSquared(prey->Position - next) > 1e-4f)
+						ashling.Heading = Normalize(prey->Position - next);
+					if (ashling.Timer > 0.0f)
+						break;
+					if (!prey)
+					{
+						settle(ashling);
+						break;
+					}
+					const float reach = std::min(Length(prey->Position - next) + 0.5f, AshlingPounceReach);
+					ashling.Mode = AshlingMode::Pounce;
+					ashling.Struck = false;
+					StartHop(level, ashling, next, next + ashling.Heading * reach, reach, AshlingPounceSeconds);
+					break;
+				}
+				default:
+					break;
+				}
+			}
+			next = { std::clamp(next.x, low.x, high.x), std::clamp(next.y, low.y, high.y) };
+			transform->Position = next;
+			if (LengthSquared(ashling.Heading) > 1e-4f)
+				transform->Facing = AngleOf(ashling.Heading);
+			replicated->Variant = uint8_t(ashling.Mode);
+			replicated->Charge = ashling.Hop >= 0.0f ? uint8_t(1 + std::lround(std::clamp(ashling.Hop / ashling.HopSeconds, 0.0f, 1.0f) * 254.0f)) : uint8_t(0);
+			if (ashling.Mode != AshlingMode::Dying && ashling.Owner < MaxPlayers)
+				brood[ashling.Owner]++;
+		});
+		if (any)
+			world.MarkTargetsMoved();
+		for (const PounceHit& strike : strikes)
+		{
+			if (!entities.Has<Health>(strike.Target))
+				continue;
+			const Ashling& source = strike.Source;
+			if (source.Volatile)
+			{
+				const AbilityDef& blast = GetAbility(AbilityId::AshlingBlast);
+				HitInfo burst{ source.Damage, source.Owner, source.Caster, 0.0f, 1.5f, 0.0f, Element::Fire, 0.0f, 0.0f, source.PvpScale, uint8_t(AbilityId::AshlingBlast) };
+				burst.Push = source.Push;
+				burst.Mode = PushMode::Radial;
+				burst.PushOrigin = strike.Point - strike.Heading * 0.4f;
+				burst.PushDirection = strike.Heading;
+				burst.PushReach = blast.ImpactRadius;
+				StrikeCircle(world, strike.Point, blast.ImpactRadius, burst, source.Side, 0.0f, { &strike.Self, 1 });
+				world.SpawnEffect(AbilityId::AshlingBlast, strike.Point, AngleOf(strike.Heading), source.Owner, 0, 1.0f);
+				if (Ashling* spent = entities.TryGet<Ashling>(strike.Self))
+					SnuffAshling(world, strike.Self, *spent, source.Owner, uint8_t(AbilityId::AshlingBlast), true);
+				continue;
+			}
+			HitInfo hit{ source.Damage, source.Owner, source.Caster, 0.0f, 1.5f, 0.0f, Element::Fire, 0.0f, 0.0f, source.PvpScale, uint8_t(AbilityId::AshlingDive) };
+			hit.Push = source.Push;
+			hit.Mode = PushMode::Along;
+			hit.PushOrigin = strike.Point;
+			hit.PushDirection = strike.Heading;
+			DealDamage(world, strike.Target, hit);
+			world.SpawnEffect(AbilityId::AshlingDive, strike.Point, AngleOf(strike.Heading), source.Owner, 0, 1.0f);
+		}
+		entities.Each<PlayerController>([&](Entity, PlayerController& controller)
+		{
+			if (controller.PlayerId < MaxPlayers)
+				controller.State.Brood = brood[controller.PlayerId];
 		});
 	}
 }

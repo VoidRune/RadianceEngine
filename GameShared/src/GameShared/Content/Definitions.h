@@ -18,6 +18,7 @@ namespace Game
 		Heal,
 		Ward,
 		Shield,
+		Summon,
 	};
 
 	enum class AbilityId : uint8_t
@@ -96,6 +97,9 @@ namespace Game
 		RuneZone,
 		RuneBlast,
 		SwordThrow,
+		Ashlings,
+		AshlingDive,
+		AshlingBlast,
 		Count,
 	};
 
@@ -221,6 +225,9 @@ namespace Game
 		{ .Id = AbilityId::RuneZone, .Name = "Lingering Zone", .Kind = AbilityKind::Ground, .EffectDuration = 0.45f, .ImpactRadius = 1.0f },
 		{ .Id = AbilityId::RuneBlast, .Name = "Combustion", .Kind = AbilityKind::Nova, .Damages = Element::Fire, .Reach = 2.4f, .EffectDuration = 0.35f, .ImpactRadius = 2.4f },
 		{ .Id = AbilityId::SwordThrow, .Name = "Crystal Sword", .ProjectileSpeed = 15.0f, .ProjectileRadius = 0.38f, .ProjectileRange = 7.0f, .Pierce = 3, .SpawnOffset = 0.8f, .EffectDuration = 0.3f, .Push = 11.0f, .Parent = AbilityId::CrystalSword, .BrawlDamage = 12 },
+		{ .Id = AbilityId::Ashlings, .Name = "Ashlings", .Description = "Kindles three ashlings, little spirits of living flame that hop around near you and get in the way of rival spells. They pounce on whoever you damage and on whoever damages you. Press again while they burn to send them after the rival nearest your cursor, or to guard the spot itself if no one is there. Area blasts only scorch them for a third, and your own fire blasts feed them back to strength. They burn out on their own after a while, and the cooldown starts once the last one is gone.", .Kind = AbilityKind::Summon, .Damages = Element::Fire, .Spell = true, .CastTime = 0.3f, .CastMove = 0.5f, .Cooldown = 4.0f, .EffectDuration = 0.5f, .Range = 9.0f, .BrawlDamage = 0, .BrawlMana = 30.0f },
+		{ .Id = AbilityId::AshlingDive, .Name = "Ashlings", .Kind = AbilityKind::Melee, .Damages = Element::Fire, .EffectDuration = 0.35f, .Push = 6.0f, .Parent = AbilityId::Ashlings, .BrawlDamage = 5 },
+		{ .Id = AbilityId::AshlingBlast, .Name = "Ashlings", .Kind = AbilityKind::Ground, .Damages = Element::Fire, .EffectDuration = 0.5f, .ImpactRadius = 1.6f, .Push = 9.5f, .Parent = AbilityId::Ashlings, .BrawlDamage = 8 },
 	};
 
 	constexpr bool AbilitiesMatchIds()

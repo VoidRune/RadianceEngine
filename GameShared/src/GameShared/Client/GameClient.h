@@ -105,6 +105,7 @@ namespace Game
 		bool IsRelayed() const { return m_Relayed; }
 		std::vector<KillRecord> TakeKills() { return std::exchange(m_Kills, {}); }
 		bool IsHostile(const EntityState& entity) const;
+		bool IsRivalAshling(const EntityState& entity) const;
 		uint8_t GetTeam(uint32_t playerId) const;
 		const std::vector<HitEvent>& GetNewHits() const { return m_NewHits; }
 		const CharacterProfile& GetProfile() const { return m_Profile; }

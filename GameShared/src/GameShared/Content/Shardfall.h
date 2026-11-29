@@ -763,7 +763,7 @@ namespace Game
 	{
 		RunLoadout loadout;
 		for (uint32_t i = 0; i < RunStartSpells && i < chosen.size(); i++)
-			if (IsBrawlSpell(chosen[i]))
+			if (IsBrawlSpell(chosen[i]) && FindRunSpell(chosen[i]))
 				loadout.Spells[i] = chosen[i];
 		return loadout;
 	}

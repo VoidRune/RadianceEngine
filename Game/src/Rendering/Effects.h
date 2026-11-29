@@ -186,6 +186,13 @@ namespace Game
 		SwordFade,
 		SwordAura,
 		SwordDust,
+		AshlingTrail,
+		AshlingKindle,
+		AshlingSnuff,
+		AshlingFade,
+		AshlingCall,
+		AshlingStrike,
+		AshlingLand,
 		Count,
 	};
 

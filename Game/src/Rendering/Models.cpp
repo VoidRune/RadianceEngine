@@ -48,6 +48,8 @@ namespace Game
 			return { 0.42f, 1.0f, 0.86f };
 		case AbilityId::ObsidianBlades:
 			return { 0.7f, 0.45f, 0.92f };
+		case AbilityId::Ashlings:
+			return { 1.0f, 0.52f, 0.18f };
 		case AbilityId::Firebomb:
 			return { 1.0f, 0.44f, 0.16f };
 		case AbilityId::Gust:

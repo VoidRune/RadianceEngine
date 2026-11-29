@@ -143,6 +143,7 @@ namespace Game
 		HexShield,
 		ObsidianBlades,
 		Prism,
+		Ashling,
 		Count,
 	};
 

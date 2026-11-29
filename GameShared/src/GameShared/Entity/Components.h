@@ -44,6 +44,7 @@ namespace Game
 		MirrorMoth,
 		LensWisp,
 		ShardObelisk,
+		Ashling,
 		Count,
 	};
 
@@ -143,7 +144,17 @@ namespace Game
 		float Static = 0.0f;
 		uint8_t Overload = 0;
 		uint8_t RecastAbility = UINT8_MAX;
-		uint8_t RecastCharges = 0;
+		int8_t BarrageSlot = -1;
+		uint8_t BarrageCharges = 0;
+		float BarrageTimer = 0.0f;
+		float BarrageAge = 0.0f;
+		float BarrageReach = 0.0f;
+		Vec2 BarrageOrigin;
+		int8_t ComboSlot = -1;
+		uint8_t ComboCharges = 0;
+		float ComboTimer = 0.0f;
+		float ComboAge = 0.0f;
+		float ComboReach = 0.0f;
 		float ManaStall = 0.0f;
 		uint8_t Weave = 0;
 		uint8_t WeaveSpell = UINT8_MAX;
@@ -158,6 +169,8 @@ namespace Game
 		bool SwingQueued = false;
 		bool Alive = true;
 		bool Airborne = false;
+		int8_t BroodSlot = -1;
+		uint8_t Brood = 0;
 
 		bool IsCasting() const { return CastSlot >= 0; }
 		bool IsStunned() const { return Stun > 0.0f; }
@@ -265,6 +278,48 @@ namespace Game
 		float Fall = 0.0f;
 		bool Burning = false;
 		uint32_t LastAttacker = NoPlayer;
+	};
+
+	enum class AshlingMode : uint8_t
+	{
+		Rise,
+		Idle,
+		Post,
+		Hunt,
+		Windup,
+		Pounce,
+		Dying,
+	};
+
+	struct Ashling
+	{
+		uint32_t Owner = NoPlayer;
+		Entity Caster;
+		uint8_t Index = 0;
+		uint8_t Count = 3;
+		bool Volatile = false;
+		AshlingMode Mode = AshlingMode::Rise;
+		float Timer = 0.0f;
+		float Life = 0.0f;
+		float Rest = 0.0f;
+		float Wait = 0.0f;
+		float Hop = -1.0f;
+		float HopSeconds = 0.34f;
+		Vec2 From;
+		Vec2 To;
+		Vec2 Post;
+		Vec2 Heading;
+		Entity Prey;
+		float Chase = 0.0f;
+		float Stuck = 0.0f;
+		AshlingMode Queued = AshlingMode::Rise;
+		int32_t Damage = 0;
+		float Push = 0.0f;
+		float PvpScale = 1.0f;
+		Team Side = Team::Players;
+		bool Killed = false;
+		bool Struck = false;
+		bool Ordered = false;
 	};
 
 	struct Projectile

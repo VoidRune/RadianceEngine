@@ -112,6 +112,7 @@ namespace Game
 		MarkTargetsMoved();
 		UpdateEchoes(dt);
 		UpdateBlooms(dt);
+		UpdateAshlings(*this, dt);
 		UpdateProjectiles(*this, dt);
 		UpdateStrikes(*this, dt);
 		UpdateEffects(*this, dt);
@@ -211,9 +212,11 @@ namespace Game
 		}
 		if (actions.Raised)
 			m_Match.NoteCast(controller->PlayerId);
+		if (actions.Command != 0)
+			CommandAshlings(*this, controller->PlayerId, actions.CommandPoint);
 		const bool erupts = actions.Recast != 0 && actions.RecastAbility == AbilityId::GlacialNova;
-		const bool barrage = actions.Recast != 0 && actions.RecastAbility == AbilityId::EarthSpike;
-		const bool swung = actions.Recast != 0 && actions.RecastAbility == AbilityId::CrystalSword;
+		const bool barrage = actions.Barraged != 0;
+		const bool swung = actions.Swung != 0;
 		if (actions.Released == 0 && !erupts && !barrage && !swung)
 			return actions;
 		if (actions.Released != 0)
@@ -256,23 +259,23 @@ namespace Game
 		}
 		for (uint32_t slot = 0; slot < AbilitySlots && barrage; slot++)
 		{
-			if (!actions.HasRecast(slot))
+			if (!actions.HasBarraged(slot))
 				continue;
 			const SkillTraits& skill = traits.Skills[slot];
-			const size_t index = std::min<size_t>(size_t(std::max(int32_t(skill.Recasts) - int32_t(actions.RecastCharges), 0)), std::size(BarrageShares) - 1);
+			const size_t index = std::min<size_t>(size_t(std::max(int32_t(skill.Recasts) - int32_t(actions.BarrageCharges), 0)), std::size(BarrageShares) - 1);
 			AbilityContext burst = context;
 			burst.DamageScale = skill.DamageScale * CastScale(controller->PlayerId, healthFraction, controller->State.Mana, traits.MaxMana, false, float(controller->State.Weave)) * BarrageShares[index];
 			burst.PushScale = skill.PushScale * BarrageShares[index];
 			burst.AreaScale = traits.AreaScale * skill.AreaScale * BarrageAreas[index];
 			burst.PvpScale = skill.PvpScale;
 			burst.Cards = FollowUpCards(context.Cards);
-			burst.Target = actions.RecastPoint;
+			burst.Target = actions.BarragePoint;
 			burst.Direction = actions.Direction;
 			ExecuteAbility(*this, AbilityId::EarthSpike, burst);
 		}
 		for (uint32_t slot = 0; slot < AbilitySlots && swung; slot++)
 		{
-			if (!actions.HasRecast(slot))
+			if (!actions.HasSwung(slot))
 				continue;
 			const SkillTraits& skill = traits.Skills[slot];
 			AbilityContext strike = context;
@@ -282,7 +285,7 @@ namespace Game
 			strike.PvpScale = skill.PvpScale;
 			if (IsShardfall())
 				strike.Runes = SlotRunes(m_Run.GetLoadout(controller->PlayerId), slot);
-			const AbilityId swing = FollowUpSwing(actions.RecastCharges);
+			const AbilityId swing = FollowUpSwing(actions.SwingCharges);
 			ExecuteAbility(*this, swing == AbilityId::SwordCleave && HasCard(strike.Cards, CardId::HurledEdge) ? AbilityId::SwordThrow : swing, strike);
 		}
 		const bool damage = UsesBrawlDamage();
@@ -331,7 +334,7 @@ namespace Game
 				m_Run.AfterCast(*this, player, *controller, slot, skill.Ability, context);
 			if ((refraction && Refracts(skill.Ability)) || surge == ArcanaSurge::Copies)
 				CastCopies(skill.Ability, context);
-			if (slot > 0 && ability.Kind != AbilityKind::Dash && ability.Kind != AbilityKind::Ward && (IsShardfall() ? m_Run.ConsumeEcho(controller->PlayerId) : m_Match.ConsumeEcho(controller->PlayerId)))
+			if (slot > 0 && ability.Kind != AbilityKind::Dash && ability.Kind != AbilityKind::Ward && ability.Kind != AbilityKind::Summon && (IsShardfall() ? m_Run.ConsumeEcho(controller->PlayerId) : m_Match.ConsumeEcho(controller->PlayerId)))
 				m_Echoes.push_back({ player, skill.Ability, context, EchoDelay });
 			if (!guard && HasCard(context.Cards, CardId::Rewind) && m_Random.Float() < RewindChance)
 			{
@@ -567,6 +570,7 @@ namespace Game
 			position = teammate ? FindFreeSpotNear(*teammate, PlayerRadius) : FindSpawnPosition(controller->PlayerId);
 		}
 		MarkTargetsMoved();
+		DismissAshlings(*this, controller->PlayerId);
 		transform->Position = position;
 		controller->State = PlayerState{};
 		controller->State.Mana = controller->Traits.MaxMana;
@@ -607,6 +611,7 @@ namespace Game
 			killer = NoPlayer;
 		if (IsDamageBrawl())
 			m_Match.NoteDeath(victim);
+		DismissAshlings(*this, victim);
 		controller->State.Alive = false;
 		controller->State.DashDistance = 0.0f;
 		controller->State.CastSlot = -1;
@@ -634,7 +639,10 @@ namespace Game
 		if (const PlayerController* controller = m_Entities.TryGet<PlayerController>(player); controller && IsShardfall())
 			m_Run.OnPlayerRemoved(controller->PlayerId);
 		if (const PlayerController* controller = m_Entities.TryGet<PlayerController>(player))
+		{
 			LeaveChess(controller->PlayerId);
+			DismissAshlings(*this, controller->PlayerId);
+		}
 		m_Entities.Destroy(player);
 		MarkTargetsMoved();
 	}
@@ -1345,6 +1353,22 @@ namespace Game
 	{
 		const PlayerController* controller = m_Entities.TryGet<PlayerController>(player);
 		return controller && IsShardfall() && m_Run.Unsocket(*this, controller->PlayerId, RuneId(rune));
+	}
+
+	Entity World::SpawnAshling(const Ashling& ashling, Vec2 position, float facing, int32_t health, float size)
+	{
+		MarkTargetsMoved();
+		const Entity entity = m_Entities.Create();
+		m_Entities.Add<Transform>(entity, position, facing);
+		m_Entities.Add<Collider>(entity, AshlingRadius);
+		m_Entities.Add<Replicated>(entity, Replicated{ .NetId = AllocateNetId(), .Kind = EntityKind::Ashling, .Owner = ashling.Owner, .Tag = ashling.Index, .Variant = uint8_t(ashling.Mode), .Scale = ScaleByte(size), .Charge = 255 });
+		m_Entities.Add<Health>(entity, health, health, ashling.Side);
+		m_Entities.Add<Ashling>(entity, ashling);
+		MotionHistory history;
+		history.Positions.fill(position);
+		history.FirstTick = m_Tick + 1;
+		m_Entities.Add<MotionHistory>(entity, history);
+		return entity;
 	}
 
 	Entity World::SpawnLoot(LootKind kind, Vec2 position)

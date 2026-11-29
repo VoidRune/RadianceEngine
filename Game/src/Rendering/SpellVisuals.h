@@ -298,6 +298,26 @@ namespace Game
 		float Age = 0.0f;
 	};
 
+	inline constexpr float AshlingBodyScale = 1.05f;
+	inline constexpr float AshlingHover = 0.38f;
+	inline constexpr glm::vec3 AshlingLight{ 1.0f, 0.42f, 0.12f };
+
+	struct AshlingLook
+	{
+		glm::vec3 Ground{ 0.0f };
+		float Lift = 0.0f;
+		float Facing = 0.0f;
+		float Size = 1.0f;
+		float Squash = 1.0f;
+		float Lean = 0.0f;
+		float Sweep = 0.0f;
+		float Bend = 0.0f;
+		float Fierce = 0.0f;
+		float Fade = 0.0f;
+		float Glow = 1.0f;
+		float Weary = 0.0f;
+	};
+
 	struct HexShieldImpact
 	{
 		glm::vec2 Point{ 0.0f };
@@ -483,6 +503,9 @@ namespace Game
 	void DrawFireballBlast(WorldRenderer& renderer, const FireballBlastLook& look, uint32_t seed);
 	void DrawComet(WorldRenderer& renderer, const CometLook& look, float time, uint32_t seed);
 	void DrawCometBlast(WorldRenderer& renderer, const CometBlastLook& look, uint32_t seed);
+	glm::vec3 AshlingCenter(const AshlingLook& look);
+	void DrawAshling(WorldRenderer& renderer, const AshlingLook& look, float time, uint32_t seed);
+	TrailStyle AshlingTrail(float strength);
 	std::span<const HexShieldCell> HexShieldCells();
 	glm::vec3 HexShieldPoint(const glm::vec3& base, float facing, const glm::vec2& point, glm::vec3* normal = nullptr);
 	glm::vec2 HexShieldLocal(const glm::vec3& base, float facing, const glm::vec3& world);

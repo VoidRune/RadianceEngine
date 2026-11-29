@@ -668,6 +668,28 @@ namespace Game
 				PlayAt(Cue::WhooshLight, entity.Position, 0.6f, 0.8f);
 			return;
 		}
+		if (entity.Kind == EntityKind::Ashling)
+		{
+			const float loud = 0.9f;
+			if (Rose(before.Flags, entity.Flags, EntityFlags::Dead))
+			{
+				if (entity.Has(EntityFlags::Shattered))
+				{
+					PlayAt(Cue::FireImpact, entity.Position, 0.45f * loud, 1.7f + 0.2f * m_Random.Float());
+					PlayAt(Cue::Soft, entity.Position, 0.3f * loud, 1.4f, 0.02f);
+				}
+				else
+					PlayAt(Cue::Soft, entity.Position, 0.25f * loud, 1.5f);
+			}
+			else if (Rose(before.Flags, entity.Flags, EntityFlags::Dashing))
+			{
+				PlayAt(Cue::WhooshLight, entity.Position, 0.42f * loud, 1.45f + 0.15f * m_Random.Float());
+				PlayAt(Cue::FireLaunch, entity.Position, 0.22f * loud, 1.7f);
+			}
+			else if (Rose(before.Flags, entity.Flags, EntityFlags::Attacking))
+				PlayAt(Cue::FireBuildup, entity.Position, 0.16f * loud, 2.0f);
+			return;
+		}
 		if (!IsEnemyKind(entity.Kind))
 			return;
 		if (Rose(before.Flags, entity.Flags, EntityFlags::Attacking))
@@ -866,6 +888,26 @@ namespace Game
 		};
 		switch (ability)
 		{
+		case AbilityId::Ashlings:
+			if (scale < AshlingCallScale)
+			{
+				PlayAt(Cue::FireImpact, at, 0.2f, 2.1f);
+				PlayAt(Cue::Soft, at, 0.22f, 1.8f, 0.02f);
+				break;
+			}
+			PlayAt(Cue::FireLaunch, at, 0.55f, 0.95f);
+			PlayAt(Cue::Soft, at, 0.3f, 0.9f, 0.03f);
+			for (uint32_t k = 0; k < AshlingBrood; k++)
+				PlayAt(Cue::FireImpact, at, 0.22f, 1.65f + 0.18f * float(k), 0.08f + 0.07f * float(k));
+			break;
+		case AbilityId::AshlingBlast:
+			PlayAt(Cue::Explosion, at, 0.55f, 1.35f);
+			PlayAt(Cue::FireImpact, at, 0.5f, 1.1f, 0.01f);
+			break;
+		case AbilityId::AshlingDive:
+			PlayAt(Cue::FireImpact, at, 0.6f, 1.25f + 0.15f * m_Random.Float());
+			PlayAt(Cue::Soft, at, 0.35f, 1.1f, 0.01f);
+			break;
 		case AbilityId::Ascension:
 			PlayAt(Cue::Bell, at, 0.55f, 1.35f);
 			PlayAt(Cue::GlassLight, at, 0.45f, 1.1f, 0.05f);
@@ -1201,6 +1243,9 @@ namespace Game
 			break;
 		case AbilityId::GravityWell:
 			tracked.Loop = PlayAt(Cue::ManaStart, at, 0.8f * loud, 0.75f);
+			break;
+		case AbilityId::Ashlings:
+			tracked.Loop = PlayAt(Cue::FireBuildup, at, 0.55f * loud, 1.1f);
 			break;
 		case AbilityId::CrystalSword:
 			if (m_Time - m_LastSwing[entity.Owner] > 1.0f)

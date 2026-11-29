@@ -177,6 +177,13 @@ namespace Game
 			break;
 		case AbilityKind::Shield:
 			break;
+		case AbilityKind::Summon:
+		{
+			const AbilityDef& dive = GetAbility(AbilityId::AshlingDive);
+			SpawnAshlings(world, context, ScaleDamage(brawlDamage ? dive.BrawlDamage : dive.Damage, context.DamageScale));
+			world.SpawnEffect(ability, context, context.Origin, context.Tag);
+			break;
+		}
 		}
 	}
 

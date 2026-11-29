@@ -174,6 +174,7 @@ namespace Game
 		bool Slash(const BotArena& arena, PlayerInput& input);
 		bool Erupt(const BotArena& arena, PlayerInput& input);
 		bool Barrage(PlayerInput& input);
+		bool Command(PlayerInput& input);
 		void Think(const World& world, const BotArena& arena);
 		void ChooseTarget(const BotArena& arena);
 		void ChooseGoal(const World& world, const BotArena& arena);
@@ -239,6 +240,7 @@ namespace Game
 		float m_ChargeUntil = 0.0f;
 		float m_ChargeSpeed = 0.0f;
 		float m_GuardUntil = 0.0f;
+		float m_CommandAt = 0.0f;
 		float m_GuardAim = 0.0f;
 		float m_Aim = 0.0f;
 		float m_AimDistance = 0.0f;
