@@ -8,7 +8,6 @@
 
 namespace Game
 {
-	inline constexpr float PvpCritScale = 0.5f;
 	inline constexpr float PvpLifeStealScale = 0.5f;
 	inline constexpr float PvpMaxHitFraction = 0.5f;
 	inline constexpr float PvpMaxArmorReduction = 0.5f;
@@ -48,16 +47,6 @@ namespace Game
 		Ended,
 	};
 
-	enum class BrawlMode : uint8_t
-	{
-		Damage,
-		Knockback,
-		Count,
-	};
-
-	inline constexpr const char* BrawlModeNames[] = { "damage", "knockback" };
-	static_assert(std::size(BrawlModeNames) == size_t(BrawlMode::Count));
-
 	inline constexpr uint8_t MaxTeams = 4;
 	inline constexpr uint8_t SpectatorSeat = 254;
 	using MatchSeats = std::array<uint8_t, MaxPlayers>;
@@ -77,7 +66,6 @@ namespace Game
 		uint8_t Rounds = 8;
 		uint8_t Bots = 0;
 		uint8_t BotLevel = 1;
-		BrawlMode Mode = BrawlMode::Damage;
 		uint16_t Health = 100;
 		uint16_t Mana = 100;
 		uint16_t Damage = 100;
@@ -127,8 +115,6 @@ namespace Game
 		rules.Rounds = std::clamp(rules.Rounds, MinBrawlRounds, MaxBrawlRounds);
 		rules.Bots = std::min(rules.Bots, MaxBots);
 		rules.BotLevel = std::min<uint8_t>(rules.BotLevel, BotLevels - 1);
-		if (rules.Mode >= BrawlMode::Count)
-			rules.Mode = BrawlMode::Damage;
 		rules.Health = std::clamp(rules.Health, MinBrawlHealth, MaxBrawlHealth);
 		rules.Mana = std::clamp(rules.Mana, MinBrawlMana, MaxBrawlMana);
 		rules.Damage = std::clamp(rules.Damage, MinDamagePercent, MaxDamagePercent);

@@ -70,12 +70,11 @@ namespace Game
 		const BrawlStatus& GetBrawl() const { return m_Brawl; }
 		const BrawlLoadout& GetLoadout(uint32_t playerId) const { return m_Brawlers[playerId < MaxPlayers ? playerId : 0].Loadout; }
 		PlayerTraits GetBrawlTraits(uint32_t playerId) const;
-		BrawlMode GetBrawlMode() const { return m_Rules.Mode; }
-		bool IsDamageMode() const { return m_Mode == GameMode::Brawl && m_Rules.Mode == BrawlMode::Damage; }
+		bool IsBrawl() const { return m_Mode == GameMode::Brawl; }
 		CardMask GetCards(uint32_t playerId) const;
 		bool HasPlayerCard(uint32_t playerId, CardId id) const { return HasCard(GetCards(playerId), id); }
 		uint32_t GetCardRevision() const { return m_CardRevision; }
-		float GetKnockbackScale(uint32_t attacker, uint32_t victim, float healthFraction, bool pull = false) const;
+		float GetKnockbackScale(bool pull = false) const;
 		void RecordDamage(uint32_t victim, uint32_t attacker, int32_t amount, uint8_t ability);
 		uint32_t CreditKill(uint32_t victim, uint8_t& ability) const;
 		bool IsBurning(uint32_t playerId) const { return playerId < MaxPlayers && m_Brawlers[playerId].Burning; }
@@ -189,7 +188,7 @@ namespace Game
 		uint32_t CountTeams(bool aliveOnly) const;
 		bool TeamClinched() const;
 		bool WonRound(uint32_t playerId) const;
-		bool IsApexDraft() const { return IsDamageMode() && m_Rules.Apex && m_Rules.ApexDraft; }
+		bool IsApexDraft() const { return IsBrawl() && m_Rules.Apex && m_Rules.ApexDraft; }
 		void OfferApexPick(World& world, uint32_t playerId);
 		bool TracksFeats() const { return m_Mode == GameMode::Brawl && m_Brawl.Phase == BrawlPhase::Fight; }
 		void NoteRoundWin(World& world, uint32_t playerId);

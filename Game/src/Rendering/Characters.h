@@ -31,7 +31,6 @@ namespace Game
 		IdleNod,
 		IdleThink,
 		IdleAround,
-		IdleAlert,
 		Walk,
 		Jog,
 		Run,

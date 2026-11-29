@@ -33,9 +33,7 @@ namespace Game
 
 	bool SessionState::BrawlRanksAbove(const PlayerInfo& a, const PlayerInfo& b) const
 	{
-		if (m_Client.GetSession().Rules.Mode == BrawlMode::Damage)
-			return std::tuple(a.Score, a.Assists, a.Rounds, a.Damage) > std::tuple(b.Score, b.Assists, b.Rounds, b.Damage);
-		return std::tuple(a.Score, a.Rounds, a.Kills) > std::tuple(b.Score, b.Rounds, b.Kills);
+		return std::tuple(a.Score, a.Assists, a.Rounds, a.Damage) > std::tuple(b.Score, b.Assists, b.Rounds, b.Damage);
 	}
 
 	bool SessionState::DescribeOutcome(std::string& title, std::string& text) const
@@ -85,15 +83,13 @@ namespace Game
 		std::erase_if(m_Feed, [](const FeedEntry& entry) { return entry.Age >= FeedSeconds; });
 		GameAudio& audio = m_App.GetGameAudio();
 		const uint32_t self = m_Client.GetPlayerId();
-		const bool brawl = m_Client.GetSession().Mode == GameMode::Brawl;
 		for (const KillRecord& kill : m_Client.TakeKills())
 		{
 			m_Feed.push_back({ kill });
 			if (kill.Killer == self && kill.Victim != self)
 			{
 				audio.PlayEvent(AudioEvent::Kill);
-				const bool shoved = brawl && m_Client.GetSession().Rules.Mode == BrawlMode::Knockback;
-				m_Notices.push_back({ (shoved ? "You knocked " + PlayerName(kill.Victim) + " into the " + TermsFor(m_Client.GetSession().Map).Hazard : "You slew " + PlayerName(kill.Victim)), Theme::AccentLight });
+				m_Notices.push_back({ "You slew " + PlayerName(kill.Victim), Theme::AccentLight });
 			}
 		}
 		if (m_Feed.size() > FeedLines)
@@ -178,7 +174,6 @@ namespace Game
 			return;
 		Ui& ui = m_App.GetUi();
 		UiDrawList& draw = ui.Draw();
-		const bool damage = m_Client.GetSession().Rules.Mode == BrawlMode::Damage;
 		std::vector<PlayerInfo> players;
 		for (const PlayerInfo& player : m_Client.GetPlayers())
 			if (!player.Spectator)
@@ -191,7 +186,7 @@ namespace Game
 				const auto place = [&](uint8_t team) { return size_t(std::find(teams.begin(), teams.end(), team) - teams.begin()); };
 				return place(a.Team) < place(b.Team);
 			});
-		const std::vector<const char*> labels = damage ? std::vector<const char*>{ "Points", "Rounds", "Kills", "Assists", "Damage" } : std::vector<const char*>{ "Points", "Rounds", "Kills" };
+		const std::vector<const char*> labels = std::vector<const char*>{ "Points", "Rounds", "Kills", "Assists", "Damage" };
 		const auto cells = [&](const PlayerInfo& player)
 		{
 			std::vector<std::string> values = { std::to_string(player.Score), std::to_string(player.Rounds), std::to_string(player.Kills), std::to_string(player.Assists), std::to_string(player.Damage) };

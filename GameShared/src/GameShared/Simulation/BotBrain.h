@@ -213,7 +213,6 @@ namespace Game
 		float m_Reserve = 0.0f;
 		bool m_Alive = false;
 		bool m_Burning = false;
-		bool m_DamageMode = false;
 		float m_Knockback = 1.0f;
 		const PlayerState* m_State = nullptr;
 		const PlayerTraits* m_Traits = nullptr;
@@ -285,6 +284,6 @@ namespace Game
 	};
 
 	BrawlSpells PickBotSpells(BotStyle style, Random& random, bool uniform);
-	uint32_t PickBotCard(const BrawlLoadout& loadout, BotStyle style, Random& random, BrawlMode mode);
+	uint32_t PickBotCard(const BrawlLoadout& loadout, BotStyle style, Random& random);
 	const char* PickBotName(uint32_t index);
 }

@@ -288,9 +288,8 @@ namespace Game
 			const AbilityId swing = FollowUpSwing(actions.SwingCharges);
 			ExecuteAbility(*this, swing == AbilityId::SwordCleave && HasCard(strike.Cards, CardId::HurledEdge) ? AbilityId::SwordThrow : swing, strike);
 		}
-		const bool damage = UsesBrawlDamage();
-		const bool refraction = damage && HasCard(context.Cards, CardId::Refraction);
-		const bool arcana = damage && HasCard(context.Cards, CardId::UnstableArcana);
+		const bool refraction = HasCard(context.Cards, CardId::Refraction);
+		const bool arcana = HasCard(context.Cards, CardId::UnstableArcana);
 		for (uint32_t slot = 0; slot < AbilitySlots; slot++)
 		{
 			if (!actions.HasReleased(slot))
@@ -594,7 +593,7 @@ namespace Game
 		if (!controller || !controller->State.Alive)
 			return;
 		const bool hazard = killer == NoPlayer;
-		if (IsDamageBrawl())
+		if (IsPvp())
 		{
 			uint8_t credited = ability;
 			killer = m_Match.CreditKill(controller->PlayerId, credited);
@@ -609,7 +608,7 @@ namespace Game
 		const uint32_t victim = controller->PlayerId;
 		if (killer == victim || (IsPvp() && !m_Match.IsPresent(killer)))
 			killer = NoPlayer;
-		if (IsDamageBrawl())
+		if (IsPvp())
 			m_Match.NoteDeath(victim);
 		DismissAshlings(*this, victim);
 		controller->State.Alive = false;
@@ -692,7 +691,7 @@ namespace Game
 			return m_Match.GetBrawlTraits(playerId);
 		if (IsShardfall())
 			return MakeRunTraits(m_Run.GetLoadout(playerId));
-		return MakeBrawlTraits({ .Spells = chosen }, BrawlMode::Damage);
+		return MakeBrawlTraits({ .Spells = chosen });
 	}
 
 	void World::SpawnDummy(uint32_t spot, DummyKind kind)
@@ -1154,7 +1153,7 @@ namespace Game
 		const bool charged = IsChargedShot(ability.Id);
 		const ChargedShot shot = ChargedShotOf(ability, context.Charge);
 		const float push = shot.Push * boost;
-		if (boost != 1.0f && UsesBrawlDamage())
+		if (boost != 1.0f)
 			damage = ScaleDamage(damage, boost);
 		const float lifetime = (pattern.Speed > 0.0f ? ChargedRange(ability, context.Charge) / pattern.Speed : 0.0f) * context.RangeScale;
 		const uint8_t power = charged ? uint8_t(std::lround(std::clamp(context.Charge, 0.0f, 1.0f) * 255.0f)) : uint8_t(0);
@@ -1175,7 +1174,7 @@ namespace Game
 			.CritMultiplier = context.CritMultiplier,
 			.LifeSteal = context.LifeSteal,
 			.ImpactRadius = shot.Blast * context.AreaScale,
-			.Chill = shot.Chill + (frozen && UsesBrawlDamage() ? BlackIceChill : 0.0f),
+			.Chill = shot.Chill + (frozen ? BlackIceChill : 0.0f),
 			.Stun = frozen ? BlackIceFreeze / PvpStunScale : ability.Stun,
 			.PvpScale = context.PvpScale,
 			.Push = push * context.PushScale * (seeking ? SeekerPush : 1.0f),
@@ -1268,7 +1267,7 @@ namespace Game
 			.Remaining = delay,
 			.Radius = radius,
 			.Shape = StrikeShape::Circle,
-			.Damage = UsesBrawlDamage() ? damage : 0,
+			.Damage = damage,
 			.Side = context.Side,
 			.Owner = context.Owner,
 			.Source = context.Source,
@@ -1298,7 +1297,7 @@ namespace Game
 			.Remaining = delay,
 			.Radius = radius,
 			.Shape = StrikeShape::Circle,
-			.Damage = UsesBrawlDamage() ? int32_t(std::lround(float(ability.BrawlDamage) * share * context.DamageScale)) : 0,
+			.Damage = int32_t(std::lround(float(ability.BrawlDamage) * share * context.DamageScale)),
 			.Side = context.Side,
 			.Owner = context.Owner,
 			.Source = context.Source,

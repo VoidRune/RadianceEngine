@@ -206,8 +206,6 @@ namespace Game
 		bool IsHub() const { return m_Settings.Mode == GameMode::Hub; }
 		bool IsPvp() const { return IsPvpMode(m_Settings.Mode); }
 		bool IsShardfall() const { return m_Settings.Mode == GameMode::Shardfall; }
-		bool IsDamageBrawl() const { return m_Settings.Mode == GameMode::Brawl && m_Settings.Rules.Mode == BrawlMode::Damage; }
-		bool UsesBrawlDamage() const { return IsDamageBrawl() || IsHub() || IsShardfall(); }
 		bool AreRivals(uint32_t a, uint32_t b) const;
 		ArenaState GetArena() const;
 		uint8_t GetTeam(uint32_t playerId) const { return IsPvp() ? m_Match.GetTeam(playerId) : NoTeam; }

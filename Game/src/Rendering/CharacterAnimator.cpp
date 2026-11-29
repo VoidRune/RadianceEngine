@@ -144,7 +144,7 @@ namespace Game
 			}
 		}
 
-		Anim IdleOf(Stance stance, bool alert)
+		Anim IdleOf(Stance stance)
 		{
 			switch (stance)
 			{
@@ -156,7 +156,7 @@ namespace Game
 			case Stance::Shambling:
 				return Anim::SkeletonIdle;
 			default:
-				return alert ? Anim::IdleAlert : Anim::Idle;
+				return Anim::Idle;
 			}
 		}
 	}
@@ -213,9 +213,7 @@ namespace Game
 			const float stride = clip ? models.GetStrideSpeed(*clip) * input.Scale : 0.0f;
 			return stride > 0.1f ? speed / stride : 1.0f;
 		};
-		Anim anim = IdleOf(input.Pose, input.Alert);
-		if (!library.Clip(anim, m_Skeleton))
-			anim = IdleOf(input.Pose, false);
+		Anim anim = IdleOf(input.Pose);
 		float rate = 1.0f;
 		float stride = 1.0f;
 		if (striding && !m_Free)

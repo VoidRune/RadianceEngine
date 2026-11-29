@@ -15,7 +15,7 @@ namespace Game
 	{
 		constexpr const char* AnimNames[] = {
 			"Idle_A", "Skeletons_Idle", "Melee_2H_Idle", "Ranged_Bow_Idle",
-			"Hero_Idle_Look", "Hero_Idle_LookRight", "Hero_Idle_Scan", "Hero_Idle_Wand", "Hero_Idle_Stretch", "Hero_Idle_Rub", "Hero_Idle_Nod", "Hero_Idle_Think", "Hero_Idle_Around", "Hero_Idle_Alert",
+			"Hero_Idle_Look", "Hero_Idle_LookRight", "Hero_Idle_Scan", "Hero_Idle_Wand", "Hero_Idle_Stretch", "Hero_Idle_Rub", "Hero_Idle_Nod", "Hero_Idle_Think", "Hero_Idle_Around",
 			"Walking_A", "Hero_Jog",
 			"Running_A", "Running_HoldingBow", "Running_HoldingRifle", "Skeletons_Walking",
 			"Walking_Backwards", "Running_Strafe_Left", "Running_Strafe_Right", "Hero_Strafe_Walk_Left", "Hero_Strafe_Walk_Right",
@@ -75,7 +75,7 @@ namespace Game
 
 		bool HeroOnly(Anim anim)
 		{
-			return std::find(IdleFidgets.begin(), IdleFidgets.end(), anim) != IdleFidgets.end() || anim == Anim::IdleAlert || (anim >= Anim::EmoteWave && anim <= Anim::EmoteSit);
+			return std::find(IdleFidgets.begin(), IdleFidgets.end(), anim) != IdleFidgets.end() || (anim >= Anim::EmoteWave && anim <= Anim::EmoteSit);
 		}
 
 		struct OutfitModel

@@ -84,7 +84,6 @@ namespace Game
 		constexpr float SigilScale = 1.05f;
 		constexpr const char* BotLevelNames[] = { "Easy", "Normal", "Hard" };
 		constexpr const char* ArenaNames[] = { "Random", "Molten Heart", "Frozen Lake", "Sky Observatory", "Storm Peak" };
-		constexpr const char* ModeNames[] = { "Damage", "Knockback" };
 		constexpr const char* GateTabs[] = { "Match", "Custom", "Teams" };
 		constexpr const char* RunOnlyNames[] = { "Every kind", "Quartz", "Jade", "Sapphire", "Ruby", "Amethyst", "Prismatic", "Duelist", "Archer", "Prism Mage", "Geode Brute", "Mirror Moth", "Lens Wisp", "Obelisk" };
 		static_assert(std::size(RunOnlyNames) == std::size(RunOnlyKinds) + 1);
@@ -173,7 +172,6 @@ namespace Game
 		static_assert(std::size(RunAffixNames) == size_t(RandomAffix) + 1);
 		constexpr const char* TeamChoices[] = { "Off", "2 teams", "3 teams", "4 teams" };
 		static_assert(std::size(BotLevelNames) == BotLevels);
-		static_assert(std::size(ModeNames) == size_t(BrawlMode::Count));
 		static_assert(std::size(TeamChoices) == MaxTeams);
 
 		struct Sigil
@@ -223,11 +221,6 @@ namespace Game
 			char text[192];
 			std::snprintf(text, sizeof(text), format, arguments...);
 			return text;
-		}
-
-		uint16_t WinPoints(BrawlMode mode)
-		{
-			return mode == BrawlMode::Damage ? PlacementPoints[0] : RoundWinPoints;
 		}
 
 		struct Stepper
@@ -299,15 +292,14 @@ namespace Game
 		std::string CustomSummary(const MatchRules& rules)
 		{
 			const MatchRules defaults;
-			const bool damage = rules.Mode == BrawlMode::Damage;
 			std::vector<std::string> parts;
 			if (rules.Health != defaults.Health)
 				parts.push_back(std::to_string(rules.Health) + " life");
-			if (damage && rules.Mana != defaults.Mana)
+			if (rules.Mana != defaults.Mana)
 				parts.push_back(std::to_string(rules.Mana) + " mana");
-			if (damage && rules.ManaRegen != defaults.ManaRegen)
+			if (rules.ManaRegen != defaults.ManaRegen)
 				parts.push_back(std::to_string(rules.ManaRegen) + "% mana regen");
-			if (damage && rules.Damage != defaults.Damage)
+			if (rules.Damage != defaults.Damage)
 				parts.push_back(std::to_string(rules.Damage) + "% damage");
 			if (rules.CastSpeed != defaults.CastSpeed)
 				parts.push_back(std::to_string(rules.CastSpeed) + "% cast speed");
@@ -319,9 +311,9 @@ namespace Game
 				parts.push_back(std::to_string(rules.Knockback) + "% knockback");
 			if (rules.RandomSpells)
 				parts.push_back("random spells every round");
-			if (damage && !rules.Apex)
+			if (!rules.Apex)
 				parts.push_back("no apex cards");
-			else if (damage && rules.ApexDraft)
+			else if (rules.ApexDraft)
 				parts.push_back("an apex pick at the start");
 			if (!rules.Crumble)
 				parts.push_back("no crumbling");
@@ -378,42 +370,14 @@ namespace Game
 			}
 		}
 
-		std::string SpellSummary(AbilityId id, BrawlMode mode)
+		std::string SpellSummary(AbilityId id)
 		{
 			const AbilityDef& def = GetAbility(id);
 			if (def.Kind == AbilityKind::Shield)
-				return mode == BrawlMode::Damage ? Format("Absorbs %.0f, %.0f mana   %.0f s if broken", double(HexShieldDurability), double(def.BrawlMana), double(HexShieldBreakCooldown)) : Format("Blocks shoves   %.0f s if broken", double(HexShieldBreakCooldown));
-			if (mode == BrawlMode::Damage)
-			{
-				const std::string cost = def.BrawlMana > 0.0f ? Format("%.0f mana", double(def.BrawlMana)) : std::string("free");
-				const std::string effect = id == AbilityId::Ashlings ? Format("%u ashlings, %d dmg pounces", unsigned(AshlingBrood), int(GetAbility(AbilityId::AshlingDive).BrawlDamage)) : id == AbilityId::ObsidianBlades ? Format("%d dmg x%u", int(def.BrawlDamage), unsigned(ObsidianVolley)) : def.ChargeTime > 0.0f ? Format("%d-%d dmg", int(def.BrawlDamage), int(ChargedShotOf(def, 1.0f).DamageScale * float(def.BrawlDamage) + 0.5f)) : def.BrawlDamage > 0 ? Format("%d dmg", int(def.BrawlDamage)) : def.Ward > 0.0f ? Format("Holds %.0f", double(DiamondWardDurability)) : std::string("Teleports");
-				return Format("%s, %s   %g s", effect.c_str(), cost.c_str(), double(def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown));
-			}
-			switch (id)
-			{
-			case AbilityId::CrystalSword:
-				return Format("3 strikes, shove %.1f to %.0f   %.2g s", double(def.Push), double(GetAbility(AbilityId::SwordCleave).Push), double(def.Cooldown));
-			case AbilityId::Firebomb:
-				return Format("Shove %.0f twice   %.1f s", double(def.Push), double(def.Cooldown));
-			case AbilityId::ObsidianBlades:
-				return Format("Shove %.1f x%u   %.1f s", double(def.Push), unsigned(ObsidianVolley), double(def.Cooldown));
-			case AbilityId::Ashlings:
-				return Format("%u ashlings, shove %.0f per pounce   %.0f s", unsigned(AshlingBrood), double(GetAbility(AbilityId::AshlingDive).Push), double(def.Cooldown));
-			case AbilityId::FrostSpear:
-			case AbilityId::PurpleFireball:
-				return Format("Shove %.0f-%.0f, charge   %.0f s", double(def.Push), double(ChargedShotOf(def, 1.0f).Push), double(def.Cooldown));
-			case AbilityId::StormStrike:
-				return Format("Shove %.0f, jumps   %.1f s", double(def.Push), double(def.Cooldown));
-			default:
-				break;
-			}
-			if (def.Ward > 0.0f)
-				return Format("Reflects for %.1f s   %.0f s", double(def.Ward), double(def.Cooldown));
-			if (def.Push < 0.0f)
-				return Format("Pulls inward   %.0f s", double(def.Cooldown));
-			if (def.Kind == AbilityKind::Dash)
-				return Format("Teleport %.1f   %.0f s", double(def.Range), double(def.Cooldown));
-			return Format("Shove %.0f   %.1f s", double(def.Push), double(def.Cooldown));
+				return Format("Absorbs %.0f, %.0f mana   %.0f s if broken", double(HexShieldDurability), double(def.BrawlMana), double(HexShieldBreakCooldown));
+			const std::string cost = def.BrawlMana > 0.0f ? Format("%.0f mana", double(def.BrawlMana)) : std::string("free");
+			const std::string effect = id == AbilityId::Ashlings ? Format("%u ashlings, %d dmg pounces", unsigned(AshlingBrood), int(GetAbility(AbilityId::AshlingDive).BrawlDamage)) : id == AbilityId::ObsidianBlades ? Format("%d dmg x%u", int(def.BrawlDamage), unsigned(ObsidianVolley)) : def.ChargeTime > 0.0f ? Format("%d-%d dmg", int(def.BrawlDamage), int(ChargedShotOf(def, 1.0f).DamageScale * float(def.BrawlDamage) + 0.5f)) : def.BrawlDamage > 0 ? Format("%d dmg", int(def.BrawlDamage)) : def.Ward > 0.0f ? Format("Holds %.0f", double(DiamondWardDurability)) : std::string("Teleports");
+			return Format("%s, %s   %g s", effect.c_str(), cost.c_str(), double(def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown));
 		}
 
 		std::string Upper(std::string text)
@@ -515,19 +479,19 @@ namespace Game
 			return names;
 		}
 
-		void DescribeCard(UiTooltip& tooltip, CardId id, BrawlMode mode)
+		void DescribeCard(UiTooltip& tooltip, CardId id)
 		{
 			const CardDef& card = GetCard(id);
 			const UiColor color = RarityColor(card.Rarity);
 			tooltip.Accent = WithAlpha(color, 0.85f);
 			tooltip.Header(card.Name, color, std::nullopt, IconFor(id));
-			tooltip.Space(2.0f).Text(CardText(card, mode), Theme::Text, 15.0f).Space(4.0f);
+			tooltip.Space(2.0f).Text(card.Description, Theme::Text, 15.0f).Space(4.0f);
 			if (card.Tags != 0)
 				tooltip.Pair("Tags", TagNames(card.Tags));
 			tooltip.Muted(card.Kind == CardKind::Upgrade ? std::string(RarityName(card.Rarity)) + " upgrade for " + GetAbility(card.Spell).Name : card.Rarity == CardRarity::Apex ? std::string("Apex card, one per player and announced to everyone") : std::string(RarityName(card.Rarity)) + " wild card");
 		}
 
-		void DescribeSpell(UiTooltip& tooltip, AbilityId id, BrawlMode mode, const SkillTraits* run = nullptr)
+		void DescribeSpell(UiTooltip& tooltip, AbilityId id, const SkillTraits* run = nullptr)
 		{
 			const AbilityDef& def = GetAbility(id);
 			const UiColor color = WithAlpha(SkillColor(id));
@@ -535,17 +499,11 @@ namespace Game
 			tooltip.Header(def.Name, color, std::nullopt, IconFor(id));
 			tooltip.Space(2.0f).Text(def.Description, Theme::Text, 15.0f).Space(4.0f);
 			tooltip.Pair("Role", ActionWord(id));
-			const bool damage = mode == BrawlMode::Damage;
 			if (def.Kind == AbilityKind::Shield)
 			{
-				if (damage)
-				{
-					if (!run)
-						tooltip.Pair("Mana", Format("%.0f to raise, %.1f per point it soaks up", double(def.BrawlMana), double(HexShieldManaPerPoint)));
-					tooltip.Pair("Holds", Format("%.0f damage, then it shatters", double(run ? run->Durability : HexShieldDurability)));
-				}
-				else
-					tooltip.Pair("Holds", "a few hard shoves, then it shatters");
+				if (!run)
+					tooltip.Pair("Mana", Format("%.0f to raise, %.1f per point it soaks up", double(def.BrawlMana), double(HexShieldManaPerPoint)));
+				tooltip.Pair("Holds", Format("%.0f damage, then it shatters", double(run ? run->Durability : HexShieldDurability)));
 				tooltip.Pair("Covers", Format("%.0f degrees in front of you", double(2.0f * def.HalfArc * 57.2958f)));
 				tooltip.Pair("Overflow", "a blow it can't hold gets through in part");
 				tooltip.Pair("Mends", Format("%.0f%% a second, %.0f s after you lower it", double(HexShieldMendRate * 100.0f), double(HexShieldMendDelay)));
@@ -556,15 +514,10 @@ namespace Game
 			}
 			if (def.Kind == AbilityKind::Ward)
 			{
-				const float cooldown = run ? run->Cooldown : damage && def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown;
-				if (damage)
-				{
-					if (!run)
-						tooltip.Pair("Mana", Format("%.0f", double(def.BrawlMana)));
-					tooltip.Pair("Holds", Format("%.0f damage, from every side", double(run ? run->Durability : DiamondWardDurability)));
-				}
-				else
-					tooltip.Pair("Holds", "a few hard shoves, from every side");
+				const float cooldown = run ? run->Cooldown : def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown;
+				if (!run)
+					tooltip.Pair("Mana", Format("%.0f", double(def.BrawlMana)));
+				tooltip.Pair("Holds", Format("%.0f damage, from every side", double(run ? run->Durability : DiamondWardDurability)));
 				tooltip.Pair("Lasts", Format("%.1f s, or until it shatters", double(def.Ward)));
 				tooltip.Pair("Reflects", "spells it can hold fly back at their caster");
 				tooltip.Pair("Overflow", "a blow it can't hold shatters it and the rest gets through");
@@ -574,17 +527,14 @@ namespace Game
 				tooltip.Space(2.0f).Muted("Cast it on the move");
 				return;
 			}
-			if (damage)
-			{
-				if (def.BrawlDamage > 0)
-					tooltip.Pair("Damage", SpellDamage(id, run ? run->DamageScale : 1.0f));
-				if (!run)
-					tooltip.Pair("Mana", def.BrawlMana > 0.0f ? Format("%.0f", double(def.BrawlMana)) : std::string("free"));
-			}
-			const float shove = damage ? DamagePushScale : 1.0f;
+			if (def.BrawlDamage > 0)
+				tooltip.Pair("Damage", SpellDamage(id, run ? run->DamageScale : 1.0f));
+			if (!run)
+				tooltip.Pair("Mana", def.BrawlMana > 0.0f ? Format("%.0f", double(def.BrawlMana)) : std::string("free"));
+			const float shove = DamagePushScale;
 			if (id == AbilityId::PurpleFireball)
 			{
-				tooltip.Pair("Shove", Format(damage ? "%.1f to %.1f, outward" : "%.0f to %.0f, outward", double(def.Push * shove), double(FireballFullPush * shove)));
+				tooltip.Pair("Shove", Format("%.1f to %.1f, outward", double(def.Push * shove), double(FireballFullPush * shove)));
 				tooltip.Pair("Range", Format("%.1f to %.1f", double(def.ProjectileRange), double(FireballFullRange)));
 				tooltip.Pair("Blast", Format("%.1f to %.1f across", double(2.0f * def.ImpactRadius), double(2.0f * FireballFullBlast)));
 				tooltip.Pair("Full charge", Format("%.1f s", double(def.ChargeTime)));
@@ -599,25 +549,22 @@ namespace Game
 			}
 			else if (def.ChargeTime > 0.0f)
 			{
-				tooltip.Pair("Shove", Format(damage ? "%.1f to %.1f" : "%.0f to %.0f", double(def.Push * shove), double(SpearFullPush * shove)));
+				tooltip.Pair("Shove", Format("%.1f to %.1f", double(def.Push * shove), double(SpearFullPush * shove)));
 				tooltip.Pair("Range", Format("%.1f to %.1f", double(def.ProjectileRange), double(SpearFullRange)));
 				tooltip.Pair("Full charge", Format("%.1f s, pierces %u rivals", double(def.ChargeTime), unsigned(SpearFullPierce)));
 				tooltip.Pair("Hold longer", Format("it flies at full power after %.0f s", double(ChargeHoldSeconds)));
-				tooltip.Pair("Burst", Format(damage ? "%.1f around where it stops, shove %.1f" : "%.1f around where it stops, shove %.0f", double(SpearBurstRadius), double(SpearBurstPush * shove)));
+				tooltip.Pair("Burst", Format("%.1f around where it stops, shove %.1f", double(SpearBurstRadius), double(SpearBurstPush * shove)));
 			}
 			else if (id == AbilityId::GlacialNova)
 			{
 				const AbilityDef& eruption = GetAbility(AbilityId::GlacialEruption);
 				tooltip.Pair("Slows", Format("rivals in the frost for %.1f s", double(PvpChillDuration(def.Chill))));
-				if (damage)
-					tooltip.Pair("Press again", Format("within %.1f s: the spikes erupt for %d, shove %.1f", double(FrostNovaWindow), int(std::lround(float(eruption.BrawlDamage) * (run ? run->DamageScale : 1.0f))), double(eruption.Push * shove)));
-				else
-					tooltip.Pair("Press again", Format("within %.1f s: the spikes erupt, shove %.0f", double(FrostNovaWindow), double(eruption.Push * shove)));
+				tooltip.Pair("Press again", Format("within %.1f s: the spikes erupt for %d, shove %.1f", double(FrostNovaWindow), int(std::lround(float(eruption.BrawlDamage) * (run ? run->DamageScale : 1.0f))), double(eruption.Push * shove)));
 				tooltip.Pair("Unripe", Format("before %.1f s: %.0f%% strength", double(FrostNovaUnripe), double(FrostNovaUnripeScale * 100.0f)));
 				tooltip.Pair("Brittle", Format("after %.1f s: shove +%.0f%%", double(FrostNovaRipe), double((FrostNovaBrittlePush - 1.0f) * 100.0f)));
 			}
 			else if (def.Push > 0.0f)
-				tooltip.Pair("Shove", Format(damage ? "%.1f" : "%.0f", double(def.Push * shove)));
+				tooltip.Pair("Shove", Format("%.1f", double(def.Push * shove)));
 			else if (def.Push < 0.0f)
 				tooltip.Pair("Pull", "through the center");
 			if (id == AbilityId::CrystalSword)
@@ -626,20 +573,19 @@ namespace Game
 				tooltip.Pair("Press again", Format("within %.1f s: sweep back, then an overhead cleave", double(SwordWindow)));
 				tooltip.Pair("Lunge", Format("up to %.1f toward the cursor, %.1f on the cleave", double(def.Lunge), double(cleave.Lunge)));
 				tooltip.Pair("Reach", Format("%.1f in a wide arc, %.1f on the cleave", double(def.Lunge + def.Reach), double(cleave.Lunge + cleave.Reach)));
-				tooltip.Pair("Cleave", Format(damage ? "shove %.1f along a narrow line" : "shove %.0f along a narrow line", double(cleave.Push * shove)));
+				tooltip.Pair("Cleave", Format("shove %.1f along a narrow line", double(cleave.Push * shove)));
 			}
 			else if (id == AbilityId::Firebomb)
-				tooltip.Pair("Skips", Format(damage ? "%.1f further, shove %.1f" : "%.1f further, shove %.0f", double(FirebombSkipDistance), double(GetAbility(AbilityId::FirebombSkip).Push * shove)));
+				tooltip.Pair("Skips", Format("%.1f further, shove %.1f", double(FirebombSkipDistance), double(GetAbility(AbilityId::FirebombSkip).Push * shove)));
 			else if (id == AbilityId::StormStrike)
 				tooltip.Pair("Jumps", Format("once, up to %.1f", double(GetAbility(AbilityId::StormJump).Range)));
 			else if (id == AbilityId::Ashlings)
 			{
 				const AbilityDef& dive = GetAbility(AbilityId::AshlingDive);
-				if (damage)
-					tooltip.Pair("Damage", SpellDamage(id, run ? run->DamageScale : 1.0f));
+				tooltip.Pair("Damage", SpellDamage(id, run ? run->DamageScale : 1.0f));
 				tooltip.Pair("Ashlings", Format("%u, any hit snuffs one out", unsigned(AshlingBrood)));
 				tooltip.Pair("Press again", "they hop after the rival nearest your cursor and pounce, or guard that spot");
-				tooltip.Pair("Shove", Format(damage ? "%.1f per pounce" : "%.0f per pounce", double(dive.Push * shove)));
+				tooltip.Pair("Shove", Format("%.1f per pounce", double(dive.Push * shove)));
 				tooltip.Pair("Command range", Format("%.1f", double(def.Range)));
 				tooltip.Pair("Burn for", Format("%.0f s", double(AshlingLife)));
 				tooltip.Pair("Rekindle", Format("%.1f s after a pounce before it can pounce again", double(AshlingRekindle)));
@@ -661,7 +607,7 @@ namespace Game
 			const float castTime = run ? run->CastTime : def.CastTime;
 			const float castMove = run ? run->MoveScale : def.CastMove;
 			tooltip.Pair("Cast time", castTime > 0.0f ? Format("%.2f s", double(castTime)) : std::string("instant"));
-			tooltip.Pair("Cooldown", Format("%.1f s", double(run ? run->Cooldown : damage && def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown)));
+			tooltip.Pair("Cooldown", Format("%.1f s", double(run ? run->Cooldown : def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown)));
 			tooltip.Space(2.0f).Muted(id == AbilityId::PurpleFireball ? "You walk slowly while charging, and a dodge snuffs the fireball out" : def.ChargeTime > 0.0f ? "You walk at half speed while charging, and a dodge drops the spear" : castMove <= 0.01f ? "You stand still while casting" : castMove >= 0.99f ? "Cast it on the move" : "You slow down while casting");
 		}
 	}
@@ -1176,11 +1122,9 @@ namespace Game
 		case BrawlPhase::Fight:
 			m_BannerTitle = Format("Round %u", unsigned(brawl.Round));
 			if (teams)
-				m_BannerText = m_Client.GetSession().Rules.Mode == BrawlMode::Damage ? (brawl.Round == brawl.Rounds ? "The last round. Be the last team standing" : "Be the last team standing") : Format(brawl.Round == brawl.Rounds ? "The last round. Shove the other teams into the %s" : "Shove the other teams into the %s", TermsFor(status.Map).Hazard);
-			else if (m_Client.GetSession().Rules.Mode == BrawlMode::Damage)
-				m_BannerText = brawl.Round == brawl.Rounds ? "The last round. Outlast them all" : "Outlast them all";
+				m_BannerText = brawl.Round == brawl.Rounds ? "The last round. Be the last team standing" : "Be the last team standing";
 			else
-				m_BannerText = Format(brawl.Round == brawl.Rounds ? "The last round. Shove them all into the %s" : "Shove them into the %s", TermsFor(status.Map).Hazard);
+				m_BannerText = brawl.Round == brawl.Rounds ? "The last round. Outlast them all" : "Outlast them all";
 			m_BannerColor = Hex(0xFF8A4A);
 			m_BannerTime = 2.6f;
 			audio.PlayEvent(AudioEvent::FightStart);
@@ -1198,7 +1142,7 @@ namespace Game
 			else
 			{
 				m_BannerTitle = won ? "Round Won" : brawl.RoundWinner == NoPlayer ? "No Survivors" : PlayerName(brawl.RoundWinner);
-				m_BannerText = won ? Format("+%u points", unsigned(WinPoints(m_Client.GetSession().Rules.Mode))) : brawl.RoundWinner == NoPlayer ? Format("The %s took everyone", TermsFor(status.Map).Place) : Format("takes round %u", unsigned(brawl.Round));
+				m_BannerText = won ? Format("+%u points", unsigned(PlacementPoints[0])) : brawl.RoundWinner == NoPlayer ? Format("The %s took everyone", TermsFor(status.Map).Place) : Format("takes round %u", unsigned(brawl.Round));
 				m_BannerColor = won ? Hex(0xFFD36A) : Hex(0xC8C0B4);
 			}
 			m_BannerTime = 3.5f;
@@ -1453,7 +1397,7 @@ namespace Game
 		name.Color = WithAlpha(Lighten(apex, 0.35f), fade);
 		name.ColorBottom = apex;
 		draw.TextAligned(text.CutTop(30.0f), card.Name, name, { 0.0f, 0.5f });
-		draw.TextWrapped(text, CardText(card, BrawlMode::Damage), Theme::Body(13.0f, WithAlpha(Theme::Muted, fade)), 0.0f, 1.0f);
+		draw.TextWrapped(text, card.Description, Theme::Body(13.0f, WithAlpha(Theme::Muted, fade)), 0.0f, 1.0f);
 	}
 
 	void SessionState::DrawCardFace(const UiRect& rect, CardId id, float hover, float fade, std::optional<uint32_t> key, bool taken, float reveal, float burst, float burnAway)
@@ -1513,7 +1457,7 @@ namespace Game
 		draw.TextAligned(body.CutTop(small ? 22.0f : 28.0f), std::string(card.Name) + (stack > 0 && stack < MaxCardStack ? StackNames[stack] : ""), nameStyle, { 0.5f, 0.5f });
 		body.CutTop(small ? 4.0f : 8.0f);
 		const UiRect footer = body.CutBottom(18.0f);
-		draw.TextWrapped(body, run ? RunCardDescription(id) : CardText(card, ShownBrawlMode()), Theme::Body(small ? 12.0f : 14.5f, WithAlpha(Theme::Muted, fade)), 0.5f, 1.05f);
+		draw.TextWrapped(body, run ? RunCardDescription(id) : card.Description, Theme::Body(small ? 12.0f : 14.5f, WithAlpha(Theme::Muted, fade)), 0.5f, 1.05f);
 		TextStyle footStyle = Theme::Bold(11.5f, WithAlpha(rarity, 0.9f * fade));
 		footStyle.Tracking = 1.4f;
 		if (taken)
@@ -1573,13 +1517,13 @@ namespace Game
 			draw.Rect(tile, { .Fill = Theme::SlotTop, .FillBottom = Theme::SlotBottom, .Border = WithAlpha(rarity, apex ? 1.0f : 0.85f), .BorderWidth = apex ? 1.8f : 1.2f, .Glow = WithAlpha(rarity, apex ? 0.35f : 0.0f), .GlowSize = 10.0f, .Chamfer = 6.0f });
 			draw.Icon(IconFor(card.Id), tile.Shrink(size * 0.17f), { .Color = Lighten(tint, 0.5f), .ColorBottom = tint, .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
 			if (ui.Interact(Ui::MakeId("ownedcard", uint64_t(card.Id) + uint64_t(size * 1000.0f)), tile).Hovered)
-				DescribeCard(ui.Tooltip(), card.Id, ShownBrawlMode());
+				DescribeCard(ui.Tooltip(), card.Id);
 		}
 	}
 
 	void SessionState::ShowCardTooltip(CardId card)
 	{
-		DescribeCard(m_App.GetUi().Tooltip(), card, ShownBrawlMode());
+		DescribeCard(m_App.GetUi().Tooltip(), card);
 	}
 
 	void SessionState::DrawSpellStrip(const UiRect& area)
@@ -1624,7 +1568,7 @@ namespace Game
 				draw.TextAligned(badge, key, keyStyle, { 0.5f, 0.5f });
 			}
 			if (interaction.Hovered && !ui.GetDrag())
-				DescribeSpell(ui.Tooltip(), spell, ShownBrawlMode());
+				DescribeSpell(ui.Tooltip(), spell);
 		}
 	}
 
@@ -1780,19 +1724,16 @@ namespace Game
 			const UiRect crown = UiRect::Centered({ center, cardsTop + cardHeight * 0.38f }, { 120.0f, 120.0f });
 			draw.Circle(crown.Center(), 86.0f, WithAlpha(Theme::Gold, 0.08f), WithAlpha(Theme::Gold, 0.45f), 1.5f);
 			draw.Icon(UiIcon::Crown, crown, { .Color = Theme::GoldLight, .ColorBottom = Theme::Gold, .Outline = 1.0f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.7f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
-			draw.TextAligned({ 0.0f, crown.Bottom() + 26.0f, size.x, 24.0f }, Format("+%u points", unsigned(WinPoints(m_Client.GetSession().Rules.Mode))), Theme::Bold(19.0f, Theme::Gold), { 0.5f, 0.5f });
+			draw.TextAligned({ 0.0f, crown.Bottom() + 26.0f, size.x, 24.0f }, Format("+%u points", unsigned(PlacementPoints[0])), Theme::Bold(19.0f, Theme::Gold), { 0.5f, 0.5f });
 		}
 		else if (!picking)
 		{
 			const BrawlTerms& terms = TermsFor(m_Client.GetSession().Map);
-			const bool damage = rules.Mode == BrawlMode::Damage;
 			std::string scoring;
 			if (rules.Teams >= 2)
-				scoring = std::string(damage ? terms.DamageRules : terms.Rules) + Format(" The last team standing wins the round, and every mage on it scores %u. A kill adds 1. The team that wins the most rounds wins the match.", unsigned(RoundWinPoints));
-			else if (damage)
-				scoring = std::string(terms.DamageRules) + Format(" Last mage standing scores %u, second %u, third %u. A kill adds 1 for whoever dealt the victim the most damage in the last %.0f seconds.", unsigned(PlacementPoints[0]), unsigned(PlacementPoints[1]), unsigned(PlacementPoints[2]), double(DamageCreditSeconds));
+				scoring = std::string(terms.Rules) + Format(" The last team standing wins the round, and every mage on it scores %u. A kill adds 1. The team that wins the most rounds wins the match.", unsigned(RoundWinPoints));
 			else
-				scoring = std::string(terms.Rules) + " Last mage standing wins the round: 3 points, plus 1 for every rival you knock out.";
+				scoring = std::string(terms.Rules) + Format(" Last mage standing scores %u, second %u, third %u. A kill adds 1 for whoever dealt the victim the most damage in the last %.0f seconds.", unsigned(PlacementPoints[0]), unsigned(PlacementPoints[1]), unsigned(PlacementPoints[2]), double(DamageCreditSeconds));
 			scoring += rules.WinnerCard ? " After each round, everyone picks a card." : " After each round, everyone but the winner picks a card.";
 			if (const std::string custom = CustomSummary(rules); !custom.empty())
 				scoring += " This match: " + custom + ".";
@@ -1900,7 +1841,7 @@ namespace Game
 			draw.Rect(badge, { .Fill = Rgba(0.03f, 0.025f, 0.06f, 0.94f), .Border = WithAlpha(Theme::Edge, 0.9f), .BorderWidth = 1.0f, .Chamfer = 3.0f });
 			draw.TextAligned(badge, key, keyStyle, { 0.5f, 0.5f });
 			if (interaction.Hovered && !drag)
-				DescribeSpell(ui.Tooltip(), spell, ShownBrawlMode());
+				DescribeSpell(ui.Tooltip(), spell);
 		}
 		left.CutTop(16.0f);
 
@@ -1947,9 +1888,9 @@ namespace Game
 				draw.TextAligned(badge, key, keyStyle, { 0.5f, 0.5f });
 				summary -= badge.W + 8.0f;
 			}
-			draw.TextFit({ card.X + 9.0f, card.Bottom() - 24.0f, summary, 18.0f }, SpellSummary(spell, ShownBrawlMode()), Theme::Body(12.5f, Theme::Muted));
+			draw.TextFit({ card.X + 9.0f, card.Bottom() - 24.0f, summary, 18.0f }, SpellSummary(spell), Theme::Body(12.5f, Theme::Muted));
 			if (interaction.Hovered && !ui.GetDrag())
-				DescribeSpell(ui.Tooltip(), spell, ShownBrawlMode());
+				DescribeSpell(ui.Tooltip(), spell);
 		}
 	}
 
@@ -1976,7 +1917,7 @@ namespace Game
 
 		ui.Separator(right.CutTop(20.0f), "PRACTICE");
 		right.CutTop(8.0f);
-		right.CutTop(draw.TextWrapped(right, "Your spells work everywhere in the Sun's Cradle, with the damage, mana and shoves of a damage spellbrawl. Try them on the dummies in the pit next to this book: wear one down and it topples, or shove it into the lava and it sinks. Either way a fresh one climbs out a moment later.", Theme::Body(14.5f, Theme::Text)) + 14.0f);
+		right.CutTop(draw.TextWrapped(right, "Your spells work everywhere in the Sun's Cradle, with the damage, mana and shoves of a spellbrawl. Try them on the dummies in the pit next to this book: wear one down and it topples, or shove it into the lava and it sinks. Either way a fresh one climbs out a moment later.", Theme::Body(14.5f, Theme::Text)) + 14.0f);
 		ui.Separator(right.CutTop(20.0f), "KEPT FOR EVERY MATCH");
 		right.CutTop(8.0f);
 		right.CutTop(draw.TextWrapped(right, "These spells are saved with your character. Every Spellbrawl starts with them already picked, and you can still swap them in the draft.", Theme::Body(14.5f, Theme::Text)) + 14.0f);
@@ -2156,32 +2097,12 @@ namespace Game
 		area.CutTop(6.0f);
 	}
 
-	void SessionState::DrawModeChoice(UiRect& area)
-	{
-		Ui& ui = m_App.GetUi();
-		UiDrawList& draw = ui.Draw();
-		UiRect row = area.CutTop(40.0f);
-		draw.TextAligned(row.CutLeft(170.0f), "Mode", Theme::Bold(16.0f, Theme::Text), { 0.0f, 0.5f });
-		int mode = int(m_BrawlRules.Mode);
-		if (ui.Choice(Ui::MakeId("brawlmode"), row.CutLeft(std::min(300.0f, row.W)), mode, ModeNames))
-			m_BrawlRules.Mode = BrawlMode(mode);
-		const char* blurb = m_BrawlRules.Mode == BrawlMode::Damage ? "Spells hurt and cost mana. Placing and kills score." : "Spells only shove. Win rounds and knock rivals out.";
-		draw.TextFit(area.CutTop(22.0f), blurb, Theme::Body(13.5f, Theme::Muted));
-		area.CutTop(6.0f);
-	}
-
 	bool SessionState::WonBrawlRound(uint32_t playerId) const
 	{
 		const BrawlStatus& brawl = m_Client.GetStatus().Brawl;
 		if (brawl.RoundTeam < MaxTeams)
 			return playerId != NoPlayer && m_Client.GetTeam(playerId) == brawl.RoundTeam;
 		return brawl.RoundWinner != NoPlayer && brawl.RoundWinner == playerId;
-	}
-
-	BrawlMode SessionState::ShownBrawlMode() const
-	{
-		const SessionInfo& session = m_Client.GetSession();
-		return session.Mode == GameMode::Brawl ? session.Rules.Mode : session.Mode == GameMode::Shardfall ? BrawlMode::Damage : m_BrawlRules.Mode;
 	}
 
 	void SessionState::DescribeBrawlSpell(UiTooltip& tooltip, AbilityId spell) const
@@ -2192,7 +2113,7 @@ namespace Game
 			for (const SkillTraits& owned : m_Client.GetTraits().Skills)
 				if (owned.Ability == spell)
 					skill = owned;
-			DescribeSpell(tooltip, spell, BrawlMode::Damage, &skill);
+			DescribeSpell(tooltip, spell, &skill);
 			const RunLoadout& run = m_Client.GetLocalPlayer().Run;
 			const int32_t slot = FindRunSlot(run, spell);
 			if (slot < 0)
@@ -2205,7 +2126,7 @@ namespace Game
 					tooltip.Text(std::string(rune.Name) + ": " + rune.Text, Lighten(RuneTone(rune.Id), 0.2f), 13.5f);
 			return;
 		}
-		DescribeSpell(tooltip, spell, m_Client.GetSession().Mode == GameMode::Hub ? BrawlMode::Damage : ShownBrawlMode());
+		DescribeSpell(tooltip, spell);
 	}
 
 	MapKind SessionState::ChosenArena() const
@@ -2331,7 +2252,7 @@ namespace Game
 	{
 		Ui& ui = m_App.GetUi();
 		UiDrawList& draw = ui.Draw();
-		const char* pitch = m_BrawlRules.Mode == BrawlMode::Damage ? "Spells hurt and cost mana, and they still nudge. Wear your rivals down on a crumbling island over lava or on the ice of the Frozen Lake." : "Spells don't hurt in a spellbrawl, they shove. Knock your rivals off a crumbling island into the lava, or through the ice of the Frozen Lake.";
+		const char* pitch = "Spells hurt and cost mana, and they still nudge. Wear your rivals down on a crumbling island over lava or on the ice of the Frozen Lake.";
 		area.CutTop(draw.TextWrapped(area, pitch, Theme::Body(14.5f, Theme::Text)) + 12.0f);
 		constexpr float Gap = 24.0f;
 		UiRect left = area.CutLeft((area.W - Gap) * 0.5f);
@@ -2343,7 +2264,6 @@ namespace Game
 		int rounds = m_BrawlRules.Rounds;
 		StepRow(ui, left, Ui::MakeId("gaterounds"), rounds, { .Label = "Rounds", .Value = std::to_string(rounds), .Low = MinBrawlRounds, .High = MaxBrawlRounds, .Tip = m_BrawlRules.Teams >= 2 ? "A team match ends early once a team can't be caught." : "Everyone plays every round. Points decide the winner." });
 		m_BrawlRules.Rounds = uint8_t(rounds);
-		DrawModeChoice(left);
 		DrawArenaChoice(left);
 		DrawTeamChoice(left);
 
@@ -2367,7 +2287,7 @@ namespace Game
 				const UiColor color = WithAlpha(SkillColor(spell));
 				draw.Icon(IconFor(spell), icon, { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
 				if (ui.Interact(Ui::MakeId("gatespell", slot), icon).Hovered)
-					DescribeSpell(ui.Tooltip(), spell, ShownBrawlMode());
+					DescribeSpell(ui.Tooltip(), spell);
 			}
 			draw.TextFit(icons.Shrink(4.0f, 0.0f), "Change them at the spellbook", Theme::Body(13.5f, Theme::Faint));
 			right.CutTop(10.0f);
@@ -2384,7 +2304,6 @@ namespace Game
 		Ui& ui = m_App.GetUi();
 		UiDrawList& draw = ui.Draw();
 		MatchRules& rules = m_BrawlRules;
-		const bool damage = rules.Mode == BrawlMode::Damage;
 		area.CutTop(draw.TextWrapped(area, "Bend the rules for this match. Everyone plays by the same numbers, bots included. Hover a setting to see what it does.", Theme::Body(14.5f, Theme::Text)) + 10.0f);
 		constexpr float Gap = 24.0f;
 		UiRect left = area.CutLeft((area.W - Gap) * 0.5f);
@@ -2402,13 +2321,13 @@ namespace Game
 		ui.Separator(left.CutTop(20.0f), "MAGES");
 		left.CutTop(8.0f);
 		step("Starting life", rules.Health, MinBrawlHealth, MaxBrawlHealth, BrawlPoolStep, true, "Health every mage starts each round with. Lava and water still burn at the same rate.", false);
-		step("Starting mana", rules.Mana, MinBrawlMana, MaxBrawlMana, BrawlPoolStep, damage, "The size of every mage's mana pool. Damage mode only.", false);
-		step("Mana regen", rules.ManaRegen, 0, MaxRegenPercent, TuningStep, damage, "How fast mana comes back. At 0% the pool never refills during a round. Damage mode only.", true, Format("%.0f/s", double(BrawlManaRegen) * rules.ManaRegen / 100.0));
+		step("Starting mana", rules.Mana, MinBrawlMana, MaxBrawlMana, BrawlPoolStep, true, "The size of every mage's mana pool.", false);
+		step("Mana regen", rules.ManaRegen, 0, MaxRegenPercent, TuningStep, true, "How fast mana comes back. At 0% the pool never refills during a round.", true, Format("%.0f/s", double(BrawlManaRegen) * rules.ManaRegen / 100.0));
 		step("Movement speed", rules.MoveSpeed, MinSpeedPercent, MaxMovePercent, TuningStep, true, "How fast mages walk. Dodges and shoves stay the same.", true);
 		left.CutTop(2.0f);
 		ui.Separator(left.CutTop(20.0f), "SPELLS");
 		left.CutTop(8.0f);
-		step("Spell damage", rules.Damage, MinDamagePercent, MaxDamagePercent, DamagePercentStep, damage, "How hard spells hit. Lava and water stay the same. Damage mode only.", true);
+		step("Spell damage", rules.Damage, MinDamagePercent, MaxDamagePercent, DamagePercentStep, true, "How hard spells hit. Lava and water stay the same.", true);
 		step("Cast speed", rules.CastSpeed, MinSpeedPercent, MaxSpeedPercent, TuningStep, true, "How fast spells are cast. At 200% every cast takes half as long.", true);
 		step("Cooldown speed", rules.CooldownSpeed, MinSpeedPercent, MaxSpeedPercent, TuningStep, true, "How fast spells come off cooldown. At 200% every cooldown is half as long. The dodge keeps its own cooldown.", true);
 		step("Knockback", rules.Knockback, MinKnockbackPercent, MaxKnockbackPercent, TuningStep, true, "How far shoves and pulls throw mages, hooks included. Turn it up for a pinball match.", true);
@@ -2416,8 +2335,8 @@ namespace Game
 		ui.Separator(right.CutTop(20.0f), "CARDS");
 		right.CutTop(8.0f);
 		ToggleRow(ui, right, Ui::MakeId("gatewinnercard"), "The round winner picks a card too", rules.WinnerCard, true, rules.WinnerCard ? "Everyone picks a card after every round" : "The winner sits the pick out, as in the first spellbrawls");
-		ToggleRow(ui, right, Ui::MakeId("gateapex"), "Apex cards", rules.Apex, damage, damage ? "Run-defining cards, one per mage, offered from round 4" : "Apex cards only exist in damage mode");
-		ToggleRow(ui, right, Ui::MakeId("gateapexdraft"), "Every mage starts with an apex pick", rules.ApexDraft, damage && rules.Apex, "Pick one of three apex cards in the ready check");
+		ToggleRow(ui, right, Ui::MakeId("gateapex"), "Apex cards", rules.Apex, true, "Run-defining cards, one per mage, offered from round 4");
+		ToggleRow(ui, right, Ui::MakeId("gateapexdraft"), "Every mage starts with an apex pick", rules.ApexDraft, rules.Apex, "Pick one of three apex cards in the ready check");
 		rules.ApexDraft = rules.ApexDraft && rules.Apex;
 		right.CutTop(2.0f);
 		ui.Separator(right.CutTop(20.0f), "CHAOS");
@@ -3146,7 +3065,7 @@ namespace Game
 			if (ui.Interact(Ui::MakeId("runspell", slot), tile).Hovered)
 			{
 				UiTooltip& tooltip = ui.Tooltip();
-				DescribeSpell(tooltip, spell, BrawlMode::Damage);
+				DescribeSpell(tooltip, spell);
 				tooltip.Pair("Rank", Format("%s of %s", RomanRanks[rank], RomanRanks[MaxSpellRank]));
 			}
 		}
@@ -3276,11 +3195,11 @@ namespace Game
 			if (interaction.Hovered && !modal)
 			{
 				if (card.Kind == RunCardKind::Card)
-					DescribeCard(ui.Tooltip(), card.Upgrade(), BrawlMode::Damage);
+					DescribeCard(ui.Tooltip(), card.Upgrade());
 				else if (card.Kind == RunCardKind::Rune)
 					DescribeRune(ui.Tooltip(), card.Rune());
 				else if (card.Kind == RunCardKind::Spell || card.Kind == RunCardKind::Rank)
-					DescribeSpell(ui.Tooltip(), card.Spell(), BrawlMode::Damage);
+					DescribeSpell(ui.Tooltip(), card.Spell());
 			}
 		}
 

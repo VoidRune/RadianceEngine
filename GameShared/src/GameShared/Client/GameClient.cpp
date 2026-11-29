@@ -515,7 +515,7 @@ namespace Game
 				m_Status.Mode = m_Session.Mode;
 				m_Status.Map = m_Session.Map;
 				m_Level = std::make_unique<Level>(BuildLevel(m_Session.Map, m_Session.MapSeed));
-				m_LocalPlayer.Traits = MakeBrawlTraits({ .Spells = m_Profile.Spells }, BrawlMode::Damage);
+				m_LocalPlayer.Traits = MakeBrawlTraits({ .Spells = m_Profile.Spells });
 				m_InterpolationDelay = double(welcome.SnapshotInterval) + StartDelayMargin;
 				m_State = ClientState::InGame;
 				RDN_LOG("Joined as player {} in {} ({} Hz, a snapshot every {} ticks, map seed {})", welcome.PlayerId + 1, GetMapDef(m_Session.Map).Name, welcome.TickRate, welcome.SnapshotInterval, m_Session.MapSeed);

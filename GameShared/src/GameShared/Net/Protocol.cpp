@@ -471,7 +471,6 @@ namespace Game
 			writer.Write(rules.Rounds);
 			writer.Write(rules.Bots);
 			writer.Write(rules.BotLevel);
-			writer.Write(rules.Mode);
 			writer.Write(rules.Health);
 			writer.Write(rules.Mana);
 			writer.Write(rules.Damage);
@@ -494,7 +493,6 @@ namespace Game
 			rules.Rounds = reader.Read<uint8_t>();
 			rules.Bots = reader.Read<uint8_t>();
 			rules.BotLevel = reader.Read<uint8_t>();
-			rules.Mode = reader.Read<BrawlMode>();
 			rules.Health = reader.Read<uint16_t>();
 			rules.Mana = reader.Read<uint16_t>();
 			rules.Damage = reader.Read<uint16_t>();

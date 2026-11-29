@@ -46,7 +46,6 @@ namespace
 		double Hours = 0.0;
 		std::string Out = "balance";
 		MapKind Map = MapKind::Caldera;
-		BrawlMode Mode = BrawlMode::Damage;
 		bool WinnerCard = true;
 	};
 
@@ -230,13 +229,6 @@ namespace
 			}
 			else if (argument == "--out" && hasValue)
 				options.Out = value;
-			else if (argument == "--mode" && hasValue)
-			{
-				const auto found = std::find(std::begin(BrawlModeNames), std::end(BrawlModeNames), value);
-				if (found == std::end(BrawlModeNames))
-					return false;
-				options.Mode = BrawlMode(found - std::begin(BrawlModeNames));
-			}
 			else if (argument == "--skill" && hasValue)
 			{
 				if (value == "mixed")
@@ -264,7 +256,6 @@ namespace
 		settings.Map = options.Map == RandomBrawlMap ? BrawlMaps[seed % std::size(BrawlMaps)] : options.Map;
 		settings.Mode = GameMode::Brawl;
 		settings.Rules.Rounds = options.Rounds;
-		settings.Rules.Mode = options.Mode;
 		settings.Rules.WinnerCard = options.WinnerCard;
 		settings.Players = options.Players;
 		World world(settings);
@@ -625,8 +616,6 @@ namespace
 		localtime_s(&local, &now);
 		std::strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M", &local);
 		const std::string skill = options.MixedSkill ? "mixed" : BotSkillNames[size_t(options.Skill)];
-		const bool damage = options.Mode == BrawlMode::Damage;
-		const char* knockout = damage ? "Kills" : "Ring-outs";
 
 		std::ofstream csv(options.Out + "-spells.csv");
 		csv << "spell,seats,round_win_ratio,ratio_margin,match_win_ratio,points_ratio,knockouts_per_owner_minute,knockout_share,casts_per_owner_minute,hits_per_cast,damage_per_owner_minute,verdict\n";
@@ -635,11 +624,11 @@ namespace
 		md << stamp << " \xC2\xB7 " << totals.Matches << " matches";
 		if (totals.Unfinished > 0)
 			md << " (" << totals.Unfinished << " hit the time limit)";
-		md << " \xC2\xB7 " << (damage ? "damage" : "knockback") << " mode \xC2\xB7 " << (options.Map == RandomBrawlMap ? "every brawl map" : GetMapDef(options.Map).Name) << " \xC2\xB7 " << options.Players << " bots per match \xC2\xB7 " << unsigned(options.Rounds) << " rounds \xC2\xB7 " << skill << " bots \xC2\xB7 " << totals.Rounds << " rounds played \xC2\xB7 " << Fixed(totals.FightMinutes / 60.0, 1) << " hours of fighting \xC2\xB7 " << Fixed(seconds / 60.0, 1) << " minutes to simulate\n\n";
+		md << " \xC2\xB7 " << (options.Map == RandomBrawlMap ? "every brawl map" : GetMapDef(options.Map).Name) << " \xC2\xB7 " << options.Players << " bots per match \xC2\xB7 " << unsigned(options.Rounds) << " rounds \xC2\xB7 " << skill << " bots \xC2\xB7 " << totals.Rounds << " rounds played \xC2\xB7 " << Fixed(totals.FightMinutes / 60.0, 1) << " hours of fighting \xC2\xB7 " << Fixed(seconds / 60.0, 1) << " minutes to simulate\n\n";
 		md << "Every bot draws three spells at random, so each spell sits in about a third of the seats. The ratio compares how often a spell's owners win a round with how often they would by chance. 1.00 is fair, and the target band is 0.90 to 1.10. The range is a 95% confidence interval.\n\n";
 		md << "## Spells\n\n";
-		md << "| Spell | Seats | Round win ratio | 95% range | Match win ratio | " << (damage ? "Points ratio | " : "") << knockout << " per owner-minute | Share of " << (damage ? "kills" : "ring-outs") << " | Casts per owner-minute | Hits per cast | " << (damage ? "Damage per owner-minute | " : "") << "Verdict |\n";
-		md << "|---|---|---|---|---|---|---|---|---|" << (damage ? "---|---|" : "") << "---|\n";
+		md << "| Spell | Seats | Round win ratio | 95% range | Match win ratio | Points ratio | Kills per owner-minute | Share of kills | Casts per owner-minute | Hits per cast | Damage per owner-minute | Verdict |\n";
+		md << "|---|---|---|---|---|---|---|---|---|---|---|---|\n";
 		std::vector<AbilityId> order(std::begin(BrawlSpellPool), std::end(BrawlSpellPool));
 		std::sort(order.begin(), order.end(), [&](AbilityId a, AbilityId b) { return totals.Spells[size_t(a)].Rounds.Ratio() > totals.Spells[size_t(b)].Rounds.Ratio(); });
 		uint64_t seatSum = 0;
@@ -656,7 +645,7 @@ namespace
 			const double dealt = stats.OwnerMinutes > 0.0 ? double(stats.Damage) / stats.OwnerMinutes : 0.0;
 			const double points = stats.PointSeats > 0 ? stats.PointShare / double(stats.PointSeats) : 0.0;
 			const Share& rounds = stats.Rounds;
-			md << "| " << GetAbility(spell).Name << " | " << Percent(seats) << " | " << Fixed(rounds.Ratio(), 2) << " | " << Fixed(rounds.Ratio() - rounds.Margin(), 2) << " to " << Fixed(rounds.Ratio() + rounds.Margin(), 2) << " | " << Fixed(stats.Matches.Ratio(), 2) << " | " << (damage ? Fixed(points, 2) + " | " : "") << Fixed(perMinute, 2) << " | " << Percent(share) << " | " << Fixed(casts, 1) << " | " << Fixed(hits, 2) << " | " << (damage ? Fixed(dealt, 0) + " | " : "") << Verdict(rounds) << " |\n";
+			md << "| " << GetAbility(spell).Name << " | " << Percent(seats) << " | " << Fixed(rounds.Ratio(), 2) << " | " << Fixed(rounds.Ratio() - rounds.Margin(), 2) << " to " << Fixed(rounds.Ratio() + rounds.Margin(), 2) << " | " << Fixed(stats.Matches.Ratio(), 2) << " | " << Fixed(points, 2) << " | " << Fixed(perMinute, 2) << " | " << Percent(share) << " | " << Fixed(casts, 1) << " | " << Fixed(hits, 2) << " | " << Fixed(dealt, 0) << " | " << Verdict(rounds) << " |\n";
 			csv << GetAbility(spell).Name << "," << stats.Rounds.Seats << "," << Fixed(rounds.Ratio(), 4) << "," << Fixed(rounds.Margin(), 4) << "," << Fixed(stats.Matches.Ratio(), 4) << "," << Fixed(points, 4) << "," << Fixed(perMinute, 4) << "," << Fixed(share, 4) << "," << Fixed(casts, 3) << "," << Fixed(hits, 3) << "," << Fixed(dealt, 2) << "," << Verdict(rounds) << "\n";
 		}
 		{
@@ -666,7 +655,7 @@ namespace
 			const double casts = basic.OwnerMinutes > 0.0 ? double(basic.Casts) / basic.OwnerMinutes : 0.0;
 			const double hits = basic.Casts > 0 ? double(basic.Hits) / double(basic.Casts) : 0.0;
 			const double dealt = basic.OwnerMinutes > 0.0 ? double(basic.Damage) / basic.OwnerMinutes : 0.0;
-			md << "| " << GetAbility(BrawlBasic).Name << " (everyone) | 100% | n/a | n/a | n/a | " << (damage ? "n/a | " : "") << Fixed(perMinute, 2) << " | " << Percent(share) << " | " << Fixed(casts, 1) << " | " << Fixed(hits, 2) << " | " << (damage ? Fixed(dealt, 0) + " | " : "") << "shared |\n";
+			md << "| " << GetAbility(BrawlBasic).Name << " (everyone) | 100% | n/a | n/a | n/a | n/a | " << Fixed(perMinute, 2) << " | " << Percent(share) << " | " << Fixed(casts, 1) << " | " << Fixed(hits, 2) << " | " << Fixed(dealt, 0) << " | shared |\n";
 		}
 		md << "\n## Spell pairs\n\n";
 		md << "Each pair of spells sits in about one seat in twelve. Synergy is the pair's ratio minus what its two spells would give if their effects simply added up (the two ratios minus 1). A positive number means the spells help each other, as Void Gaze can set up Comet.\n\n";
@@ -709,10 +698,9 @@ namespace
 		md << "|---|---|---|---|---|---|---|\n";
 		std::ofstream cardCsv(options.Out + "-cards.csv");
 		cardCsv << "card,tags,offered,seats,round_win_ratio,ratio_margin,verdict\n";
-		const uint8_t mode = damage ? InDamage : InKnockback;
 		std::vector<CardId> cards;
 		for (const CardDef& card : Cards)
-			if ((card.Modes & mode) != 0 && card.Rarity != CardRarity::Apex)
+			if ((card.Modes & InBrawl) != 0 && card.Rarity != CardRarity::Apex)
 				cards.push_back(card.Id);
 		std::sort(cards.begin(), cards.end(), [&](CardId a, CardId b) { return totals.Cards[size_t(a)].Ratio() > totals.Cards[size_t(b)].Ratio(); });
 		for (const CardId card : cards)
@@ -723,26 +711,23 @@ namespace
 			cardCsv << GetCard(card).Name << "," << tags << "," << totals.Offered[size_t(card)] << "," << share.Seats << "," << Fixed(share.Ratio(), 4) << "," << Fixed(share.Margin(), 4) << "," << CardVerdict(share) << "\n";
 		}
 
-		if (damage)
+		md << "\n## Apex cards\n\n";
+		md << "Apex cards are offered from round " << unsigned(ApexFromRound) << ", at most one per player. The target band is 1.2 to 1.6: an apex should be a big edge without deciding the match on its own.\n\n";
+		md << "| Apex | Tags | Offered | Seat-rounds | Round win ratio | 95% range | Points ratio | Verdict |\n";
+		md << "|---|---|---|---|---|---|---|---|\n";
+		std::vector<CardId> apexes;
+		for (const CardDef& card : Cards)
+			if (card.Rarity == CardRarity::Apex)
+				apexes.push_back(card.Id);
+		std::sort(apexes.begin(), apexes.end(), [&](CardId a, CardId b) { return totals.Cards[size_t(a)].Ratio() > totals.Cards[size_t(b)].Ratio(); });
+		for (const CardId card : apexes)
 		{
-			md << "\n## Apex cards\n\n";
-			md << "Apex cards are offered from round " << unsigned(ApexFromRound) << ", at most one per player. The target band is 1.2 to 1.6: an apex should be a big edge without deciding the match on its own.\n\n";
-			md << "| Apex | Tags | Offered | Seat-rounds | Round win ratio | 95% range | Points ratio | Verdict |\n";
-			md << "|---|---|---|---|---|---|---|---|\n";
-			std::vector<CardId> apexes;
-			for (const CardDef& card : Cards)
-				if (card.Rarity == CardRarity::Apex)
-					apexes.push_back(card.Id);
-			std::sort(apexes.begin(), apexes.end(), [&](CardId a, CardId b) { return totals.Cards[size_t(a)].Ratio() > totals.Cards[size_t(b)].Ratio(); });
-			for (const CardId card : apexes)
-			{
-				const Share& share = totals.Cards[size_t(card)];
-				const double points = totals.ApexPointSeats[size_t(card)] > 0 ? totals.ApexPoints[size_t(card)] / double(totals.ApexPointSeats[size_t(card)]) : 0.0;
-				md << "| " << GetCard(card).Name << " | " << TagList(GetCard(card).Tags) << " | " << totals.Offered[size_t(card)] << " | " << share.Seats << " | " << Fixed(share.Ratio(), 2) << " | " << Fixed(share.Ratio() - share.Margin(), 2) << " to " << Fixed(share.Ratio() + share.Margin(), 2) << " | " << Fixed(points, 2) << " | " << BandVerdict(share, 1.2, 1.6) << " |\n";
-				cardCsv << GetCard(card).Name << ",apex," << totals.Offered[size_t(card)] << "," << share.Seats << "," << Fixed(share.Ratio(), 4) << "," << Fixed(share.Margin(), 4) << "," << BandVerdict(share, 1.2, 1.6) << "\n";
-			}
-			md << "\n" << Fixed(100.0 * double(totals.ApexSeats) / double(std::max<uint64_t>(totals.LateSeats, 1)), 1) << "% of seats from round " << unsigned(ApexFromRound) << " on held an apex, " << Fixed(double(totals.ApexSeats) / double(std::max<uint64_t>(totals.Matches, 1)), 2) << " apex seat-rounds per match.\n";
+			const Share& share = totals.Cards[size_t(card)];
+			const double points = totals.ApexPointSeats[size_t(card)] > 0 ? totals.ApexPoints[size_t(card)] / double(totals.ApexPointSeats[size_t(card)]) : 0.0;
+			md << "| " << GetCard(card).Name << " | " << TagList(GetCard(card).Tags) << " | " << totals.Offered[size_t(card)] << " | " << share.Seats << " | " << Fixed(share.Ratio(), 2) << " | " << Fixed(share.Ratio() - share.Margin(), 2) << " to " << Fixed(share.Ratio() + share.Margin(), 2) << " | " << Fixed(points, 2) << " | " << BandVerdict(share, 1.2, 1.6) << " |\n";
+			cardCsv << GetCard(card).Name << ",apex," << totals.Offered[size_t(card)] << "," << share.Seats << "," << Fixed(share.Ratio(), 4) << "," << Fixed(share.Margin(), 4) << "," << BandVerdict(share, 1.2, 1.6) << "\n";
 		}
+		md << "\n" << Fixed(100.0 * double(totals.ApexSeats) / double(std::max<uint64_t>(totals.LateSeats, 1)), 1) << "% of seats from round " << unsigned(ApexFromRound) << " on held an apex, " << Fixed(double(totals.ApexSeats) / double(std::max<uint64_t>(totals.Matches, 1)), 2) << " apex seat-rounds per match.\n";
 
 		md << "\n## Card combinations\n\n";
 		std::vector<std::pair<CardId, CardId>> combos;
@@ -779,19 +764,14 @@ namespace
 		const double rounds = double(std::max<uint64_t>(totals.Rounds, 1));
 		md << "- " << Percent(double(totals.Empty) / rounds) << " of rounds ended with nobody standing.\n";
 		const double deaths = double(std::max<uint64_t>(totals.Knockouts + totals.Falls, 1));
-		if (damage)
-		{
-			if (!totals.KillTimes.empty())
-				md << "- Time to kill, from a mage's first wound to their death: median " << Fixed(Quantile(totals.KillTimes, 0.5), 1) << " s, middle half " << Fixed(Quantile(totals.KillTimes, 0.25), 1) << " to " << Fixed(Quantile(totals.KillTimes, 0.75), 1) << " s.\n";
-			md << "- " << Percent(double(totals.Knockouts) / deaths) << " of deaths were credited to the rival with the most damage over the last " << Fixed(DamageCreditSeconds, 0) << " s. The other " << Percent(double(totals.Falls) / deaths) << " had no rival damage in that window. " << Fixed(double(totals.Assists) / double(std::max<uint64_t>(totals.Knockouts, 1)), 2) << " assists per kill.\n";
-			uint64_t dealt = totals.HazardDamage;
-			for (const SpellTotals& stats : totals.Spells)
-				dealt += stats.Damage;
-			md << "- " << Fixed(double(dealt - totals.HazardDamage) / std::max(totals.SeatMinutes, 1e-9), 0) << " spell damage per seat-minute. " << Percent(double(totals.HazardDamage) / double(std::max<uint64_t>(dealt, 1))) << " of all damage came from the " << (options.Map == MapKind::FrozenLake ? "water" : options.Map == MapKind::SkyRuins ? "sky" : options.Map == MapKind::StormPeak ? "storm and the lightning" : options.Map == RandomBrawlMap ? "hazards" : "lava") << ".\n";
-		}
-		else
-			md << "- " << Percent(double(totals.Knockouts) / deaths) << " of falls into the lava were credited to a spell. The other " << Percent(double(totals.Falls) / deaths) << " were walked, crumbled or burned without a recent shove.\n";
-		md << "- " << Fixed(double(totals.Knockouts) / std::max(totals.SeatMinutes, 1e-9), 2) << " " << (damage ? "kills" : "ring-outs") << " per seat-minute, " << Fixed(double(totals.Dodges) / std::max(totals.SeatMinutes, 1e-9), 1) << " dodges per seat-minute.\n";
+		if (!totals.KillTimes.empty())
+			md << "- Time to kill, from a mage's first wound to their death: median " << Fixed(Quantile(totals.KillTimes, 0.5), 1) << " s, middle half " << Fixed(Quantile(totals.KillTimes, 0.25), 1) << " to " << Fixed(Quantile(totals.KillTimes, 0.75), 1) << " s.\n";
+		md << "- " << Percent(double(totals.Knockouts) / deaths) << " of deaths were credited to the rival with the most damage over the last " << Fixed(DamageCreditSeconds, 0) << " s. The other " << Percent(double(totals.Falls) / deaths) << " had no rival damage in that window. " << Fixed(double(totals.Assists) / double(std::max<uint64_t>(totals.Knockouts, 1)), 2) << " assists per kill.\n";
+		uint64_t dealt = totals.HazardDamage;
+		for (const SpellTotals& stats : totals.Spells)
+			dealt += stats.Damage;
+		md << "- " << Fixed(double(dealt - totals.HazardDamage) / std::max(totals.SeatMinutes, 1e-9), 0) << " spell damage per seat-minute. " << Percent(double(totals.HazardDamage) / double(std::max<uint64_t>(dealt, 1))) << " of all damage came from the " << (options.Map == MapKind::FrozenLake ? "water" : options.Map == MapKind::SkyRuins ? "sky" : options.Map == MapKind::StormPeak ? "storm and the lightning" : options.Map == RandomBrawlMap ? "hazards" : "lava") << ".\n";
+		md << "- " << Fixed(double(totals.Knockouts) / std::max(totals.SeatMinutes, 1e-9), 2) << " kills per seat-minute, " << Fixed(double(totals.Dodges) / std::max(totals.SeatMinutes, 1e-9), 1) << " dodges per seat-minute.\n";
 		if (totals.ManaTicks > 0)
 			md << "- Mana while fighting: " << Percent(totals.ManaShare / double(totals.ManaTicks)) << " of the pool on average, below " << Fixed(LowMana, 0) << " for " << Percent(double(totals.LowManaTicks) / double(totals.ManaTicks)) << " of the time.\n";
 		{
@@ -801,10 +781,10 @@ namespace
 			{
 				const Share& both = totals.Pairs[std::min(well, comet) * PoolSize + std::max(well, comet)];
 				const double chains = double(std::max<uint64_t>(totals.Combos, 1));
-				md << "- Bots holding both Void Gaze and Comet chained the comet onto their own void " << Fixed(both.Seats > 0 ? double(totals.Combos) / double(both.Seats) : 0.0, 2) << " times per round. " << Percent(double(totals.ComboHits) / chains) << " of chains landed the comet on a rival and " << Percent(double(totals.ComboRingOuts) / chains) << (damage ? " killed someone.\n" : " rang someone out.\n");
+				md << "- Bots holding both Void Gaze and Comet chained the comet onto their own void " << Fixed(both.Seats > 0 ? double(totals.Combos) / double(both.Seats) : 0.0, 2) << " times per round. " << Percent(double(totals.ComboHits) / chains) << " of chains landed the comet on a rival and " << Percent(double(totals.ComboRingOuts) / chains) << " killed someone.\n";
 			}
 		}
-		md << "\nRun with: Balance --mode " << BrawlModeNames[size_t(options.Mode)] << " --matches " << (options.Matches == UINT32_MAX ? totals.Matches : options.Matches) << " --players " << options.Players << " --rounds " << unsigned(options.Rounds) << " --skill " << skill << " --map " << (options.Map == MapKind::Caldera ? "caldera" : options.Map == MapKind::FrozenLake ? "lake" : options.Map == MapKind::SkyRuins ? "ruins" : options.Map == MapKind::StormPeak ? "peak" : "all") << " --seed " << options.Seed << "\n";
+		md << "\nRun with: Balance --matches " << (options.Matches == UINT32_MAX ? totals.Matches : options.Matches) << " --players " << options.Players << " --rounds " << unsigned(options.Rounds) << " --skill " << skill << " --map " << (options.Map == MapKind::Caldera ? "caldera" : options.Map == MapKind::FrozenLake ? "lake" : options.Map == MapKind::SkyRuins ? "ruins" : options.Map == MapKind::StormPeak ? "peak" : "all") << " --seed " << options.Seed << "\n";
 	}
 }
 
@@ -813,7 +793,7 @@ int main(int argc, char** argv)
 	Options options;
 	if (!ParseOptions(argc, argv, options))
 	{
-		std::printf("usage: Balance [--mode damage|knockback] [--matches n] [--hours h] [--players 2..12] [--rounds 3..15] [--skill easy|normal|hard|mixed] [--map caldera|lake|ruins|peak|all] [--winner-card on|off] [--threads n] [--seed n] [--out path]\n");
+		std::printf("usage: Balance [--matches n] [--hours h] [--players 2..12] [--rounds 3..15] [--skill easy|normal|hard|mixed] [--map caldera|lake|ruins|peak|all] [--winner-card on|off] [--threads n] [--seed n] [--out path]\n");
 		return 1;
 	}
 	{
@@ -834,7 +814,7 @@ int main(int argc, char** argv)
 	std::atomic<uint32_t> done{ 0 };
 	std::mutex lock;
 	Totals totals;
-	std::printf("Simulating %s%s %s matches of %u %s bots on %u threads\n", options.Matches == UINT32_MAX ? "" : std::to_string(options.Matches).c_str(), options.Matches == UINT32_MAX ? ("up to " + Fixed(options.Hours, 1) + " hours of").c_str() : "", BrawlModeNames[size_t(options.Mode)], options.Players, options.MixedSkill ? "mixed" : BotSkillNames[size_t(options.Skill)], options.Threads);
+	std::printf("Simulating %s%s matches of %u %s bots on %u threads\n", options.Matches == UINT32_MAX ? "" : std::to_string(options.Matches).c_str(), options.Matches == UINT32_MAX ? ("up to " + Fixed(options.Hours, 1) + " hours of").c_str() : "", options.Players, options.MixedSkill ? "mixed" : BotSkillNames[size_t(options.Skill)], options.Threads);
 	std::vector<std::thread> workers;
 	for (uint32_t t = 0; t < options.Threads; t++)
 		workers.emplace_back([&]

@@ -1392,7 +1392,6 @@ def clips(rig):
         'Running_Strafe_Left': mixamo_strafe(rig, 'Left Strafe Walking', RUN_ARMS_OUT, SHUFFLE_NARROW, SHUFFLE_RUN, SHUFFLE_LIFT),
         'Hero_Strafe_Walk_Right': mixamo_strafe(rig, 'Right Strafe Walking', RUN_ARMS_OUT, SHUFFLE_NARROW, SHUFFLE_WALK),
         'Hero_Strafe_Walk_Left': mixamo_strafe(rig, 'Left Strafe Walking', RUN_ARMS_OUT, SHUFFLE_NARROW, SHUFFLE_WALK),
-        'Hero_Idle_Alert': alert_idle(rig, base),
         'Hero_Idle_Think': mixamo_fidget(rig, base, 'Thinking', IDLE_ARMS_OUT),
         'Hero_Idle_Around': mixamo_fidget(rig, base, 'Look Around 2', IDLE_ARMS_OUT, end=6.0),
         **casts(rig, base),
@@ -1718,18 +1717,6 @@ def emote(rig, base, name, start=None, end=None, loop=False, repeat=1, fade=0.3)
         clip = closed(clip)
     blend_pose(clip, base.frames([0]), ends(clip.count, fade, fade))
     return plant(rig, clip)
-
-
-def alert_idle(rig, base):
-    duration = (base.count - 1) / FPS
-    a = Author(rig, base, duration, live=True, relative=True)
-    for t in (0.0, duration):
-        a.hips(t, (0.0, -0.01, -0.025), (3.0, -6.0, 0.0))
-        a.bend('chest', t, (3.0, 4.0, 0.0)).bend('head', t, (-2.0, 2.0, 0.0))
-        a.reach('r', t, (0.06, -0.3, -0.36), R_OUT, 0.85).reach('l', t, (0.0, -0.16, -0.4), L_OUT, 0.4)
-        a.aim(t, 0.8).flick(t, 15.0)
-        a.step('l', t, (0.0, -0.05, 0.0)).step('r', t, (0.0, 0.04, 0.0))
-    return closed(a.build().frames(np.arange(base.count - 1)))
 
 
 L_AWAY = (0.15, -0.04, -0.36)

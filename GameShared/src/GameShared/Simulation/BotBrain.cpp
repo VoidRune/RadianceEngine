@@ -51,7 +51,6 @@ namespace Game
 		constexpr float RollTurns[] = { 0.4f, -0.4f, 0.8f, -0.8f };
 		constexpr float BlinkReach = 3.5f;
 		constexpr float BraceLinger = 0.25f;
-		constexpr float BraceShove = 12.0f;
 		constexpr float BraceBlast = 15.0f;
 		constexpr float BraceSlack = 4.0f;
 		constexpr float BraceMargin = 0.6f;
@@ -279,10 +278,10 @@ namespace Game
 		return spells;
 	}
 
-	uint32_t PickBotCard(const BrawlLoadout& loadout, BotStyle style, Random& random, BrawlMode mode)
+	uint32_t PickBotCard(const BrawlLoadout& loadout, BotStyle style, Random& random)
 	{
-		const TagMask owned = mode == BrawlMode::Damage ? CardTags(loadout.Cards) : TagMask(0);
-		const TagMask liked = mode != BrawlMode::Damage ? TagMask(0) : style == BotStyle::Bruiser ? TagBlood | TagFire : style == BotStyle::Sniper ? TagStorm | TagFrost : style == BotStyle::Trickster ? TagMana | TagGuard : TagMask(0);
+		const TagMask owned = CardTags(loadout.Cards);
+		const TagMask liked = style == BotStyle::Bruiser ? TagBlood | TagFire : style == BotStyle::Sniper ? TagStorm | TagFrost : style == BotStyle::Trickster ? TagMana | TagGuard : TagMask(0);
 		uint32_t best = 0;
 		float bestScore = -1e9f;
 		for (uint32_t i = 0; i < CardChoices; i++)
@@ -675,13 +674,12 @@ namespace Game
 		m_Push = controller->State.Push;
 		m_Health = float(std::max(health->Current, 0)) / float(std::max(health->Max, 1));
 		m_Life = std::max(health->Current, 0);
-		m_SelfFling = match.GetKnockbackScale(NoPlayer, m_PlayerId, m_Health);
+		m_SelfFling = match.GetKnockbackScale();
 		m_Burning = match.IsBurning(m_PlayerId);
 		m_Loadout = match.GetLoadout(m_PlayerId);
-		m_DamageMode = world.IsDamageBrawl();
 		m_Knockback = float(match.GetRules().Knockback) / 100.0f;
 		m_Reserve = 0.0f;
-		for (uint32_t slot = 1; slot < AbilitySlots && m_DamageMode; slot++)
+		for (uint32_t slot = 1; slot < AbilitySlots; slot++)
 			if (SpellIn(slot) == AbilityId::Warp)
 				m_Reserve = m_Traits->Skills[slot].ManaCost * ParamsOf(m_Profile.Skill).Reserve;
 		m_Reach = 0.0f;
@@ -726,7 +724,7 @@ namespace Game
 			rival.Position = seen;
 			rival.Velocity = ClampLength((seen - before) / window, 14.0f);
 			const float fraction = float(std::max(life->Current, 0)) / float(std::max(life->Max, 1));
-			rival.Fling = match.GetKnockbackScale(m_PlayerId, other.PlayerId, fraction);
+			rival.Fling = match.GetKnockbackScale();
 			rival.Health = fraction;
 			rival.Life = std::max(life->Current, 0);
 			rival.Chilled = other.State.Chill > 0.0f;
@@ -800,7 +798,7 @@ namespace Game
 		}
 		const BrawlLoadout& loadout = world.GetMatch().GetLoadout(m_PlayerId);
 		if (loadout.OfferPending && m_PhaseTime >= m_CardDelay)
-			world.ChooseCard(self, PickBotCard(loadout, m_Profile.Style, m_Random, world.GetMatch().GetBrawlMode()));
+			world.ChooseCard(self, PickBotCard(loadout, m_Profile.Style, m_Random));
 		if (!m_Readied && !world.GetMatch().GetLoadout(m_PlayerId).OfferPending && m_PhaseTime >= m_ReadyDelay)
 			m_Readied = world.SetBrawlReady(self, true);
 	}
@@ -1004,9 +1002,9 @@ namespace Game
 			const float right = arena.Clearance(m_Position - across * 2.0f);
 			const Vec2 side = left >= right ? across : -across;
 			const Vec2 hitLanding = m_Position + Normalize(missile.Velocity) * (11.5f * m_SelfFling * LandingDrag * arena.Slide(m_Position) / PushFriction);
-			const bool hurts = m_DamageMode && (missile.Damage >= DodgeDamage || missile.Damage >= m_Life);
+			const bool hurts = missile.Damage >= DodgeDamage || missile.Damage >= m_Life;
 			const bool dangerous = arena.Clearance(hitLanding) < 0.5f || hurts;
-			if (Brace(input, relative, time + BraceLinger, m_DamageMode ? float(missile.Damage) : BraceShove))
+			if (Brace(input, relative, time + BraceLinger, float(missile.Damage)))
 			{
 				input.Move = side;
 				return true;
@@ -1053,7 +1051,7 @@ namespace Game
 			const float exit = (zone.Radius + 0.4f - Dot(offset, out)) / std::max(speed, 0.1f);
 			if (exit > zone.Remaining && m_Random.Float() < params.DodgeChance)
 			{
-				if (distance > HexShieldOverhead + 0.2f && Brace(input, zone.Center - m_Position, zone.Remaining + BraceLinger, m_DamageMode ? BraceBlast : BraceShove))
+				if (distance > HexShieldOverhead + 0.2f && Brace(input, zone.Center - m_Position, zone.Remaining + BraceLinger, BraceBlast))
 					return true;
 				if (zone.Remaining < GetAbility(AbilityId::DiamondWard).Ward - 0.3f && RaiseWard(input, zone.Center - m_Position))
 					return true;
@@ -1096,7 +1094,7 @@ namespace Game
 			const SkillTraits& skill = m_Traits->Skills[size_t(slot)];
 			if (!CanCast(*m_State, *m_Traits, uint32_t(slot)) || left < wear * BraceMargin)
 				return false;
-			if (m_DamageMode && m_Traits->BloodRate <= 0.0f && m_State->Mana - skill.ManaCost < m_Reserve)
+			if (m_Traits->BloodRate <= 0.0f && m_State->Mana - skill.ManaCost < m_Reserve)
 				return false;
 			m_CastNoise = Noise(ParamsOf(m_Profile.Skill).AimNoise * 0.5f);
 		}
@@ -1113,7 +1111,7 @@ namespace Game
 
 	bool BotBrain::Blink(const BotArena& arena, PlayerInput& input, Vec2 direction)
 	{
-		if (!m_DamageMode || m_State->CastSlot >= 0 || LengthSquared(direction) < 1e-4f)
+		if (m_State->CastSlot >= 0 || LengthSquared(direction) < 1e-4f)
 			return false;
 		for (uint32_t slot = 1; slot < AbilitySlots; slot++)
 			if (SpellIn(slot) == AbilityId::Warp && Ready(slot))
@@ -1270,7 +1268,7 @@ namespace Game
 
 	float BotBrain::Harm(float damage, const Rival& rival, AbilityId spell) const
 	{
-		if (!m_DamageMode || damage <= 0.0f || rival.Warded)
+		if (damage <= 0.0f || rival.Warded)
 			return 0.0f;
 		if (HasCard(m_Loadout.Cards, CardId::GlassCannon))
 			damage *= GlassCannonDamageDealt;
@@ -1310,14 +1308,14 @@ namespace Game
 		const AbilityDef& def = GetAbility(spell);
 		const SkillTraits& skill = m_Traits->Skills[slot];
 		const bool free = IsOverloaded(*m_State, *m_Traits, slot);
-		if (m_DamageMode && !free && skill.ManaCost > 0.0f && m_State->Mana - skill.ManaCost < m_Reserve && m_Traits->BloodRate <= 0.0f)
+		if (!free && skill.ManaCost > 0.0f && m_State->Mana - skill.ManaCost < m_Reserve && m_Traits->BloodRate <= 0.0f)
 			return best;
-		const bool bleeding = m_DamageMode && !free && m_State->Mana + 1e-3f < skill.ManaCost;
-		const bool bloodMagic = m_DamageMode && m_Traits->MaxMana <= 0.0f && m_Traits->BloodRate > 0.0f;
+		const bool bleeding = !free && m_State->Mana + 1e-3f < skill.ManaCost;
+		const bool bloodMagic = m_Traits->MaxMana <= 0.0f && m_Traits->BloodRate > 0.0f;
 		if (bleeding && !bloodMagic && m_Health < BloodHealth)
 			return best;
 		const float strain = bloodMagic ? 1.0f + BloodMagicStrain * std::max(BloodMagicFloor - m_Health, 0.0f) / BloodMagicFloor : 1.0f;
-		const float price = bloodMagic ? strain * skill.ManaCost * m_Traits->BloodRate / float(BrawlHealth) : (m_DamageMode ? ManaPrice * skill.ManaCost / std::max(m_Traits->MaxMana, 1.0f) : 0.0f) + (bleeding ? BloodPrice : 0.0f);
+		const float price = bloodMagic ? strain * skill.ManaCost * m_Traits->BloodRate / float(BrawlHealth) : ManaPrice * skill.ManaCost / std::max(m_Traits->MaxMana, 1.0f) + (bleeding ? BloodPrice : 0.0f);
 		const float threshold = Threshold(spell) / ParamsOf(m_Profile.Skill).Eagerness + price;
 		float weight = StyleWeight(m_Profile.Style, spell);
 		if (bloodMagic)
@@ -1552,8 +1550,6 @@ namespace Game
 					const float clearance = std::max(arena.Clearance(position), 0.0f);
 					const float reach = def.ImpactRadius * 0.6f;
 					const bool edge = clearance <= reach - 0.7f && LengthSquared(inward) >= 0.5f;
-					if (!edge && !m_DamageMode)
-						continue;
 					center = edge ? position - inward * reach : position;
 					const float lava = -arena.Clearance(center);
 					for (const Rival& other : m_Rivals)
@@ -1562,7 +1558,7 @@ namespace Game
 				}
 				else
 				{
-					center = position + inward * (def.ImpactRadius * (m_DamageMode ? 0.0f : 0.38f));
+					center = position;
 					for (const Rival& other : m_Rivals)
 					{
 						const Vec2 at = other.Position + other.Velocity * (delay * 0.55f);
@@ -1573,7 +1569,7 @@ namespace Game
 						const Vec2 radial = range > 1e-3f ? offset / range : -inward;
 						value += LandingValue(arena, at, radial * (def.Push * (1.0f - 0.4f * range / def.ImpactRadius) * other.Fling)) + Harm(damage, other);
 					}
-					if (spell == AbilityId::StormStrike && m_DamageMode)
+					if (spell == AbilityId::StormStrike)
 					{
 						const AbilityDef& jump = GetAbility(AbilityId::StormJump);
 						const Rival* next = nullptr;
@@ -1650,7 +1646,7 @@ namespace Game
 			const float distance = path >= 0.0f ? path : Length(rival.Position - m_Position);
 			float score = 1.0f - std::clamp(distance / 12.0f, 0.0f, 1.0f);
 			score += 0.8f * (1.0f - std::clamp(arena.Clearance(rival.Position) / 5.0f, 0.0f, 1.0f));
-			score += m_DamageMode ? 0.9f * (1.0f - rival.Health) : 0.4f * (rival.Fling - 1.0f) / MissingHealthKnockback;
+			score += 0.9f * (1.0f - rival.Health);
 			score += rival.PlayerId == m_Target ? 0.35f : 0.0f;
 			score -= rival.Warded ? 0.6f : 0.0f;
 			score += leader > 0 && rival.Points == leader ? 0.15f : 0.0f;
@@ -1686,7 +1682,7 @@ namespace Game
 			if (SpellIn(slot) == AbilityId::GlacialNova && m_State->Cooldowns[slot] < 0.6f)
 				closeIn = true;
 		const float caution = ParamsOf(m_Profile.Skill).Caution;
-		const bool wary = m_DamageMode && m_Health < WaryHealth;
+		const bool wary = m_Health < WaryHealth;
 		float press = std::clamp((m_Time - m_Engaged - QuietGrace) / QuietRamp, 0.0f, 1.0f);
 		if (m_Rivals.size() == 1 || (ring.Active && !refuge))
 			press = std::max(press, DuelPress);

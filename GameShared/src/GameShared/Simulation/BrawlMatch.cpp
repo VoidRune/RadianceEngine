@@ -196,7 +196,7 @@ namespace Game
 						break;
 			loadout.Ready = false;
 			loadout.OfferPending = false;
-			m_Brawlers[id].WardUp = IsDamageMode() && HasCard(loadout.Cards, CardId::CrystalWard);
+			m_Brawlers[id].WardUp = IsBrawl() && HasCard(loadout.Cards, CardId::CrystalWard);
 			m_Brawlers[id].WardTimer = 0.0f;
 			if (m_Present[id] && m_Rules.RandomSpells)
 			{
@@ -307,10 +307,7 @@ namespace Game
 				winner = NoPlayer;
 			if (winner != NoPlayer)
 			{
-				if (IsDamageMode())
-					AwardPlacements(alive);
-				else
-					m_Brawlers[winner].Points += RoundWinPoints;
+				AwardPlacements(alive);
 				m_Brawlers[winner].RoundWins++;
 			}
 		}
@@ -404,7 +401,7 @@ namespace Game
 		{
 			const Brawler& brawler = m_Brawlers[id];
 			const MatchScore& score = m_Scores[id];
-			return IsDamageMode() ? std::tuple(brawler.Points, score.Assists, uint32_t(brawler.RoundWins), score.Damage) : std::tuple(brawler.Points, uint16_t(brawler.RoundWins), uint32_t(score.Kills), 0u);
+			return std::tuple(brawler.Points, score.Assists, uint32_t(brawler.RoundWins), score.Damage);
 		};
 		for (uint32_t id = 0; id < MaxPlayers; id++)
 		{
@@ -601,7 +598,7 @@ namespace Game
 		BrawlLoadout& loadout = m_Brawlers[playerId].Loadout;
 		std::vector<CardId> apexes;
 		for (const CardDef& card : Cards)
-			if (card.Rarity == CardRarity::Apex && CardFitsLoadout(loadout, card.Id, m_Rules.Mode))
+			if (card.Rarity == CardRarity::Apex && CardFitsLoadout(loadout, card.Id))
 				apexes.push_back(card.Id);
 		Random& random = world.GetRandom();
 		loadout.Offer.fill(CardId::Count);
@@ -627,8 +624,7 @@ namespace Game
 			if (m_Present[id])
 				leader = std::max(leader, m_Brawlers[id].Points);
 		const float behind = std::clamp(float(leader - m_Brawlers[playerId].Points) / float(std::max<uint16_t>(leader, 3)), 0.0f, 1.0f);
-		const bool tagged = m_Rules.Mode == BrawlMode::Damage;
-		const std::array<float, 3> classes = tagged ? OfferClassWeights(m_Brawl.Round, behind) : std::array<float, 3>{ 60.0f - 35.0f * behind, 30.0f + 15.0f * behind, 10.0f + 20.0f * behind };
+		const std::array<float, 3> classes = OfferClassWeights(m_Brawl.Round, behind);
 		struct Candidate
 		{
 			CardId Id;
@@ -644,7 +640,7 @@ namespace Game
 		};
 		std::vector<Candidate> candidates;
 		for (const CardDef& card : Cards)
-			if (card.Rarity != CardRarity::Apex && CardFitsLoadout(loadout, card.Id, m_Rules.Mode) && (!m_Rules.RandomSpells || !NeedsChosenSpell(card)))
+			if (card.Rarity != CardRarity::Apex && CardFitsLoadout(loadout, card.Id) && (!m_Rules.RandomSpells || !NeedsChosenSpell(card)))
 				candidates.push_back({ card.Id, size_t(card.Rarity), affinityOf(card) });
 		Random& random = world.GetRandom();
 		loadout.Offer.fill(CardId::Count);
@@ -653,7 +649,7 @@ namespace Game
 			float affinity[3] = {};
 			for (const Candidate& candidate : candidates)
 				affinity[candidate.Rarity] += candidate.Affinity;
-			const auto weight = [&](const Candidate& candidate) { return tagged ? classes[candidate.Rarity] * candidate.Affinity / affinity[candidate.Rarity] : classes[candidate.Rarity]; };
+			const auto weight = [&](const Candidate& candidate) { return classes[candidate.Rarity] * candidate.Affinity / affinity[candidate.Rarity]; };
 			float total = 0.0f;
 			for (const Candidate& candidate : candidates)
 				total += weight(candidate);
@@ -671,12 +667,12 @@ namespace Game
 			loadout.Offer[slot] = candidates[chosen].Id;
 			candidates.erase(candidates.begin() + ptrdiff_t(chosen));
 		}
-		if (tagged && m_Rules.Apex && uint32_t(m_Brawl.Round) + 1 >= ApexFromRound && (loadout.Cards & ApexMask) == 0 && random.Float() < ApexChance + ApexCatchUp * behind)
+		if (m_Rules.Apex && uint32_t(m_Brawl.Round) + 1 >= ApexFromRound && (loadout.Cards & ApexMask) == 0 && random.Float() < ApexChance + ApexCatchUp * behind)
 		{
 			std::vector<std::pair<CardId, float>> apexes;
 			float total = 0.0f;
 			for (const CardDef& card : Cards)
-				if (card.Rarity == CardRarity::Apex && CardFitsLoadout(loadout, card.Id, m_Rules.Mode))
+				if (card.Rarity == CardRarity::Apex && CardFitsLoadout(loadout, card.Id))
 				{
 					apexes.push_back({ card.Id, affinityOf(card) });
 					total += apexes.back().second;
@@ -743,11 +739,8 @@ namespace Game
 			m_Scores[killer].Kills++;
 			m_Brawlers[killer].Points += KnockoutPoints;
 		}
-		if (IsDamageMode())
-		{
-			AwardAssists(victim, killer);
-			m_Ledgers[victim] = {};
-		}
+		AwardAssists(victim, killer);
+		m_Ledgers[victim] = {};
 		if (score.Entered && !score.Out)
 		{
 			score.Out = true;
@@ -824,23 +817,16 @@ namespace Game
 		return true;
 	}
 
-	float MatchDirector::GetKnockbackScale(uint32_t attacker, uint32_t victim, float healthFraction, bool pull) const
+	float MatchDirector::GetKnockbackScale(bool pull) const
 	{
 		if (m_Mode != GameMode::Brawl)
 			return 1.0f;
-		const CardMask dealer = GetCards(attacker);
-		const CardMask target = GetCards(victim);
-		const float custom = float(m_Rules.Knockback) / 100.0f;
-		if (m_Rules.Mode == BrawlMode::Damage)
-			return (pull ? DamagePullScale : DamagePushScale) * custom;
-		const float dealt = HasCard(dealer, CardId::GlassCannon) ? GlassCannonDealt : 1.0f;
-		const float taken = (HasCard(target, CardId::GlassCannon) ? GlassCannonTaken : 1.0f) * (HasCard(target, CardId::HeavyRobes) ? HeavyRobesTaken : 1.0f);
-		return custom * dealt * taken * (pull ? 1.0f : 1.0f + MissingHealthKnockback * (1.0f - std::clamp(healthFraction, 0.0f, 1.0f)));
+		return (pull ? DamagePullScale : DamagePushScale) * float(m_Rules.Knockback) / 100.0f;
 	}
 
 	void MatchDirector::RecordDamage(uint32_t victim, uint32_t attacker, int32_t amount, uint8_t ability)
 	{
-		if (!IsDamageMode() || m_Brawl.Phase != BrawlPhase::Fight || victim >= MaxPlayers || attacker >= MaxPlayers || attacker == victim || amount <= 0 || !m_Present[attacker])
+		if (!IsBrawl() || m_Brawl.Phase != BrawlPhase::Fight || victim >= MaxPlayers || attacker >= MaxPlayers || attacker == victim || amount <= 0 || !m_Present[attacker])
 			return;
 		m_Scores[attacker].Damage += uint32_t(amount);
 		DamageLedger& ledger = m_Ledgers[victim];
@@ -909,14 +895,14 @@ namespace Game
 
 	float MatchDirector::CastDamageScale(uint32_t playerId, float healthFraction, float manaBefore, float maxMana, bool overloaded, float weave) const
 	{
-		if (!IsDamageMode() || playerId >= MaxPlayers)
+		if (!IsBrawl() || playerId >= MaxPlayers)
 			return 1.0f;
 		return CardCastScale(m_Brawlers[playerId].Loadout.Cards, healthFraction, manaBefore, maxMana, overloaded, weave);
 	}
 
 	int32_t MatchDirector::ShapeDamage(PlayerState& state, uint32_t victim, uint32_t attacker, uint8_t ability, bool unmitigated, bool chilled, int32_t amount)
 	{
-		if (!IsDamageMode() || victim >= MaxPlayers || amount <= 0)
+		if (!IsBrawl() || victim >= MaxPlayers || amount <= 0)
 			return amount;
 		Brawler& target = m_Brawlers[victim];
 		float scaled = float(amount);
@@ -960,12 +946,12 @@ namespace Game
 
 	int32_t MatchDirector::GetBloodShield(uint32_t playerId) const
 	{
-		return IsDamageMode() && playerId < MaxPlayers ? m_Brawlers[playerId].BloodShield : 0;
+		return IsBrawl() && playerId < MaxPlayers ? m_Brawlers[playerId].BloodShield : 0;
 	}
 
 	uint8_t MatchDirector::GetWardGauge(uint32_t playerId) const
 	{
-		if (!IsDamageMode() || playerId >= MaxPlayers || !HasCard(m_Brawlers[playerId].Loadout.Cards, CardId::CrystalWard))
+		if (!IsBrawl() || playerId >= MaxPlayers || !HasCard(m_Brawlers[playerId].Loadout.Cards, CardId::CrystalWard))
 			return 0;
 		const Brawler& brawler = m_Brawlers[playerId];
 		return brawler.WardUp ? uint8_t(255) : uint8_t(std::clamp(std::ceil(brawler.WardTimer * 10.0f), 1.0f, 254.0f));
@@ -973,7 +959,7 @@ namespace Game
 
 	bool MatchDirector::BreakCrystalWard(World& world, Entity target, uint32_t victim)
 	{
-		if (!IsDamageMode() || m_Brawl.Phase != BrawlPhase::Fight || victim >= MaxPlayers || !m_Brawlers[victim].WardUp)
+		if (!IsBrawl() || m_Brawl.Phase != BrawlPhase::Fight || victim >= MaxPlayers || !m_Brawlers[victim].WardUp)
 			return false;
 		Brawler& brawler = m_Brawlers[victim];
 		brawler.WardUp = false;
@@ -1004,7 +990,7 @@ namespace Game
 
 	void MatchDirector::AfterDamage(World& world, Entity target, uint32_t victim, uint32_t attacker, uint8_t ability, int32_t dealt)
 	{
-		if (!IsDamageMode() || m_Brawl.Phase != BrawlPhase::Fight || victim >= MaxPlayers)
+		if (!IsBrawl() || m_Brawl.Phase != BrawlPhase::Fight || victim >= MaxPlayers)
 			return;
 		EntityRegistry& entities = world.GetEntities();
 		const AbilityId source = CreditOf(AbilityId(ability));
@@ -1072,7 +1058,7 @@ namespace Game
 
 	void MatchDirector::NoteDeath(uint32_t victim)
 	{
-		if (!IsDamageMode() || victim >= MaxPlayers || m_Brawl.Phase != BrawlPhase::Fight)
+		if (!IsBrawl() || victim >= MaxPlayers || m_Brawl.Phase != BrawlPhase::Fight)
 			return;
 		Brawler& brawler = m_Brawlers[victim];
 		brawler.IgniteLeft = 0.0f;
@@ -1086,7 +1072,7 @@ namespace Game
 
 	void MatchDirector::UpdateCards(World& world, float dt)
 	{
-		if (!IsDamageMode())
+		if (!IsBrawl())
 			return;
 		EntityRegistry& entities = world.GetEntities();
 		for (Brawler& brawler : m_Brawlers)

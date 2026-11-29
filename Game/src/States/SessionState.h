@@ -570,7 +570,6 @@ namespace Game
 		void DrawGateFooter(UiRect area);
 		void DrawBotRules(UiRect& area);
 		void DrawArenaChoice(UiRect& area);
-		void DrawModeChoice(UiRect& area);
 		void DrawTeamChoice(UiRect& area);
 		void SetBrawlTeams(uint8_t teams);
 		void TidyBrawlSeats();
@@ -578,7 +577,6 @@ namespace Game
 		void AddBrawlBot(int delta);
 		std::array<uint32_t, MaxTeams> CountTeamMembers() const;
 		static constexpr int SeatPayload = 32;
-		BrawlMode ShownBrawlMode() const;
 		bool WonBrawlRound(uint32_t playerId) const;
 		void DescribeBrawlSpell(UiTooltip& tooltip, AbilityId spell) const;
 		MapKind ChosenArena() const;

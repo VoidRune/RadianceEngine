@@ -426,7 +426,6 @@ namespace Game
 	SessionState::SessionState(GameApp& app, SessionConfig config)
 		: m_App(app), m_Config(std::move(config)), m_Extent{ app.GetWindow().Width(), app.GetWindow().Height() }
 	{
-		m_BrawlRules.Mode = app.GetSettings().Rules.Mode;
 		m_SoloBots = 1 + std::random_device{}() % 3;
 		m_RunRules = app.GetSettings().Run;
 		m_Characters = std::make_unique<CharacterLibrary>(app.GetWorldRenderer().GetModels());
@@ -596,7 +595,7 @@ namespace Game
 		if (session.Mode == GameMode::Hub)
 			m_BannerText = "The spellbook, the Caldera Gate and the Shard Rift await";
 		else if (session.Mode == GameMode::Brawl)
-			m_BannerText = "Spellbrawl, " + std::to_string(session.Rules.Rounds) + " rounds. Pick three spells, then " + (session.Rules.Mode == BrawlMode::Damage ? std::string("outlast everyone") : std::string("shove everyone into the ") + TermsFor(session.Map).Hazard);
+			m_BannerText = "Spellbrawl, " + std::to_string(session.Rules.Rounds) + " rounds. Pick three spells, then " + "outlast everyone";
 		else if (session.Mode == GameMode::Shardfall && UsesRooms(session.Run))
 		{
 			const RoomPlace place = FindRoom(session.Run.Seed, session.MapSeed);
@@ -1679,8 +1678,6 @@ namespace Game
 			const GameMode mode = m_Client.GetSession().Mode;
 			const bool hurtsUs = hit.OnPlayer && (!IsPvpMode(mode) || hit.Target == m_Client.GetPlayerNetId());
 			if ((mode == GameMode::Brawl || mode == GameMode::Hub) && !hurtsUs && hit.Attacker != m_Client.GetPlayerId())
-				continue;
-			if ((hit.Guarded || hit.Warded) && mode == GameMode::Brawl && m_Client.GetSession().Rules.Mode == BrawlMode::Knockback)
 				continue;
 			const float drift = std::fmod(float(m_HitCounter++) * 0.618034f, 1.0f) - 0.5f;
 			m_DamageNumbers.push_back({ .Position = hit.Position, .Drift = drift * 0.9f, .Damage = hit.Damage, .Critical = hit.Critical, .OnPlayer = hurtsUs && !hit.Guarded && !hit.Warded, .Damages = hit.Damages, .Guarded = hit.Guarded, .Warded = hit.Warded });
@@ -5144,8 +5141,7 @@ namespace Game
 
 	void SessionState::ShieldStruck(const HitEvent& hit)
 	{
-		const bool shove = m_Client.GetSession().Mode == GameMode::Brawl && m_Client.GetSession().Rules.Mode == BrawlMode::Knockback;
-		const float strength = std::clamp(0.45f + float(hit.Damage) / (shove ? 30.0f : 18.0f), 0.45f, 1.3f);
+		const float strength = std::clamp(0.45f + float(hit.Damage) / 18.0f, 0.45f, 1.3f);
 		const auto found = m_Shields.find(hit.Target);
 		if (found == m_Shields.end())
 		{
@@ -5238,8 +5234,7 @@ namespace Game
 
 	void SessionState::WardStruck(const HitEvent& hit)
 	{
-		const bool shove = m_Client.GetSession().Mode == GameMode::Brawl && m_Client.GetSession().Rules.Mode == BrawlMode::Knockback;
-		const float strength = std::clamp(0.5f + float(hit.Damage) / (shove ? 30.0f : 16.0f), 0.5f, 1.4f);
+		const float strength = std::clamp(0.5f + float(hit.Damage) / 16.0f, 0.5f, 1.4f);
 		const auto found = m_Wards.find(hit.Target);
 		const glm::vec3 center = found != m_Wards.end() ? found->second.Look.Base : Ground(hit.Position);
 		const uint32_t key = uint32_t(QuantizePosition(hit.Position.x)) * 73856093u ^ uint32_t(QuantizePosition(hit.Position.y)) * 19349663u;
@@ -6480,7 +6475,6 @@ namespace Game
 		const GameStatus& status = m_Client.GetStatus();
 		const GameMode mode = session.Mode;
 		const bool brawl = mode == GameMode::Brawl;
-		const bool damage = brawl && session.Rules.Mode == BrawlMode::Damage;
 		const bool pvp = IsPvpMode(mode);
 		const uint32_t self = m_Client.GetPlayerId();
 		std::vector<PlayerInfo> players;
@@ -6503,7 +6497,7 @@ namespace Game
 
 		std::vector<const char*> labels;
 		if (brawl)
-			labels = damage ? std::vector<const char*>{ "Points", "Rounds", "Kills", "Assists", "Damage" } : std::vector<const char*>{ "Points", "Rounds", "Kills" };
+			labels = std::vector<const char*>{ "Points", "Rounds", "Kills", "Assists", "Damage" };
 		const auto cells = [&](const PlayerInfo& player)
 		{
 			if (brawl)
@@ -6527,7 +6521,7 @@ namespace Game
 		{
 			const BrawlStatus& match = status.Brawl;
 			const uint8_t round = match.Phase == BrawlPhase::Fight || match.Phase == BrawlPhase::Over ? match.Round : uint8_t(std::min<uint32_t>(match.Round + 1u, match.Rounds));
-			subtitle = Format("Round %u of %u", unsigned(round), unsigned(match.Rounds)) + (teams.empty() ? std::string() : std::string("   Most rounds won takes the match")) + (session.Rules.Mode == BrawlMode::Knockback ? "   Knockback" : "");
+			subtitle = Format("Round %u of %u", unsigned(round), unsigned(match.Rounds)) + (teams.empty() ? std::string() : std::string("   Most rounds won takes the match"));
 		}
 		else
 			subtitle = players.size() == 1 ? std::string("Only you here") : Format("%u mages here", unsigned(players.size()));
@@ -6892,90 +6886,79 @@ namespace Game
 			draw.TextAligned(UiRect::Centered({ healthCenter.x, healthCenter.y - OrbRadius - 26.0f }, { 220.0f, 18.0f }), "+" + std::to_string(local.BloodShield) + " blood shield", Theme::Floating(14.0f, Hex(0xFF8095), UiFont::Bold), { 0.5f, 0.5f });
 		}
 		const SessionInfo& session = m_Client.GetSession();
-		const bool brawlDamage = session.Mode == GameMode::Brawl && session.Rules.Mode == BrawlMode::Damage;
-		if (session.Mode == GameMode::Brawl && !brawlDamage)
+		const bool brawlDamage = session.Mode == GameMode::Brawl;
+		const glm::vec2 manaCenter(plate.Right() + OrbRadius + 8.0f, size.y - 18.0f - OrbRadius);
+		const CardId apex = brawlDamage ? HeldApex(local.Brawl.Cards) : CardId::Count;
+		const bool blood = brawlDamage && traits.MaxMana <= 0.0f && traits.BloodRate > 0.0f;
+		if (blood)
+			orb(manaCenter.x, healthFraction, Hex(0xFF4D6A), Hex(0x2A0410), Hex(0xFF3355), GetCard(CardId::BloodMagic).Name, 2.1f, 0.0f);
+		else if (traits.MaxMana > 0.0f)
+			orb(manaCenter.x, manaFraction, Hex(0x7FA8FF), Hex(0x13135E), Theme::Astral, std::to_string(int(state.Mana)) + " / " + std::to_string(int(traits.MaxMana)), 2.1f, 0.0f);
+		if (session.Mode == GameMode::Shardfall && traits.OvercastCost > 0.0f)
 		{
-			const float missing = state.Alive ? 1.0f - healthFraction : 0.0f;
-			const float rise = std::clamp((missing - 0.4f) / 0.5f, 0.0f, 1.0f);
-			orb(plate.Right() + OrbRadius + 8.0f, missing, Hex(0xFFB45A), Hex(0x5E2208), Hex(0xFF9A4A), "+" + std::to_string(int(std::lround(missing * MissingHealthKnockback * 100.0f))) + "% fling", 2.1f, rise);
-			if (ui.Interact(Ui::MakeId("flingorb"), UiRect::Centered({ plate.Right() + OrbRadius + 8.0f, size.y - 18.0f - OrbRadius }, glm::vec2(OrbRadius * 2.0f))).Hovered)
-				ui.Tooltip().Header("Fling", Hex(0xFFB45A), std::nullopt, UiIcon::Whirlwind).Text("Spells don't hurt you, but the less health you have, the further they throw you.").Muted("Lava and its afterburn are the only things that cost health.");
+			if (ui.Interact(Ui::MakeId("manaorb"), UiRect::Centered(manaCenter, glm::vec2(OrbRadius * 2.0f))).Hovered)
+				ui.Tooltip().Header("Mana", Hex(0x7FA8FF), std::nullopt, UiIcon::Droplets).Text("Spells are free. Mana lets you overcast: press a spell that is still recharging to cast it anyway.").Pair("Price", Format("up to %.0f, less the closer the spell is to ready", double(traits.OvercastCost))).Pair("Refills", Format("%.0f per basic hit, %.0f per kill, %.0f per perfect dodge, %.0f a second", double(RunBasicMana), double(RunKillMana), double(RunPerfectMana), double(traits.ManaRegen))).Muted("Blinks, wards and shields cannot be overcast.");
 		}
-		else
+		else if ((brawlDamage || session.Mode == GameMode::Hub) && ui.Interact(Ui::MakeId("manaorb"), UiRect::Centered(manaCenter, glm::vec2(OrbRadius * 2.0f))).Hovered)
 		{
-			const glm::vec2 manaCenter(plate.Right() + OrbRadius + 8.0f, size.y - 18.0f - OrbRadius);
-			const CardId apex = brawlDamage ? HeldApex(local.Brawl.Cards) : CardId::Count;
-			const bool blood = brawlDamage && traits.MaxMana <= 0.0f && traits.BloodRate > 0.0f;
 			if (blood)
-				orb(manaCenter.x, healthFraction, Hex(0xFF4D6A), Hex(0x2A0410), Hex(0xFF3355), GetCard(CardId::BloodMagic).Name, 2.1f, 0.0f);
-			else if (traits.MaxMana > 0.0f)
-				orb(manaCenter.x, manaFraction, Hex(0x7FA8FF), Hex(0x13135E), Theme::Astral, std::to_string(int(state.Mana)) + " / " + std::to_string(int(traits.MaxMana)), 2.1f, 0.0f);
-			if (session.Mode == GameMode::Shardfall && traits.OvercastCost > 0.0f)
+				ui.Tooltip().Header(GetCard(CardId::BloodMagic).Name, Hex(0xFF4D6A), std::nullopt, IconFor(CardId::BloodMagic)).Text(GetCard(CardId::BloodMagic).Description).Muted("Spells never take your last point of health.");
+			else
+				ui.Tooltip().Header("Mana", Hex(0x7FA8FF), std::nullopt, UiIcon::Droplets).Text("Every spell costs mana, " + std::string(GetAbility(BrawlBasic).Name) + " too. Dodging is free.").Muted("You regain " + std::to_string(int(traits.ManaRegen)) + " mana per second.");
+		}
+		char label[48] = "";
+		UiColor tone = Theme::Text;
+		if (apex == CardId::ManaSingularity)
+		{
+			std::snprintf(label, sizeof(label), "+%d%% damage", int(ManaSingularityDamage * 100.0f * state.Mana));
+			tone = Hex(0xFFD978);
+		}
+		else if (apex == CardId::MindOverMatter)
+		{
+			if (state.ManaStall > 0.0f)
+				std::snprintf(label, sizeof(label), "Mana slowed for %.1f s", double(state.ManaStall));
+			else
+				std::snprintf(label, sizeof(label), "Your mana shields you");
+			tone = Hex(0x9DBBFF);
+		}
+		else if (apex == CardId::Archmage)
+		{
+			if (state.Weave >= ArchmageStacks)
+				std::snprintf(label, sizeof(label), "Weave full: next spell instant, +%d%%", int(std::lround(ArchmageDamage * float(ArchmageStacks) * 100.0f)));
+			else if (state.Weave > 0)
+				std::snprintf(label, sizeof(label), "Weave %u: +%d%% damage", unsigned(state.Weave), int(std::lround(ArchmageDamage * float(state.Weave) * 100.0f)));
+			else
+				std::snprintf(label, sizeof(label), "Weave different spells");
+			tone = state.Weave >= ArchmageStacks ? Hex(0xFFE2A8) : state.Weave > 0 ? Hex(0xF2D8A6) : Theme::Muted;
+		}
+		const uint8_t surgeKind = state.Surge & 0x0F;
+		if (state.Surge != m_SeenSurge)
+		{
+			m_SeenSurge = state.Surge;
+			m_SurgeTime = m_Time;
+		}
+		if (surgeKind != 0 && m_Time - m_SurgeTime < 1.4f)
+		{
+			const bool arcana = apex == CardId::UnstableArcana;
+			const char* surgeText = !arcana ? "Rewind: cooldown skipped" : surgeKind == uint8_t(ArcanaSurge::Power) ? "Surge: double damage" : surgeKind == uint8_t(ArcanaSurge::Area) ? "Surge: huge area" : surgeKind == uint8_t(ArcanaSurge::Copies) ? "Surge: three casts" : "Surge: no cooldown";
+			std::snprintf(label, sizeof(label), "%s", surgeText);
+			tone = arcana ? WithAlpha(ApexColor(m_Time)) : Hex(0xA8E8FF);
+		}
+		if (label[0] != '\0')
+			draw.TextAligned(UiRect::Centered({ manaCenter.x, manaCenter.y - OrbRadius - (traits.OverloadEvery > 0 ? 62.0f : 26.0f) }, { 260.0f, 18.0f }), label, Theme::Floating(14.0f, tone, UiFont::Bold), { 0.5f, 0.5f });
+		if (traits.OverloadEvery > 0)
+		{
+			const bool primed = state.Overload + 1u >= traits.OverloadEvery;
+			const float spacing = 20.0f;
+			const float left = manaCenter.x - spacing * float(traits.OverloadEvery - 1) * 0.5f;
+			for (uint32_t i = 0; i < traits.OverloadEvery; i++)
 			{
-				if (ui.Interact(Ui::MakeId("manaorb"), UiRect::Centered(manaCenter, glm::vec2(OrbRadius * 2.0f))).Hovered)
-					ui.Tooltip().Header("Mana", Hex(0x7FA8FF), std::nullopt, UiIcon::Droplets).Text("Spells are free. Mana lets you overcast: press a spell that is still recharging to cast it anyway.").Pair("Price", Format("up to %.0f, less the closer the spell is to ready", double(traits.OvercastCost))).Pair("Refills", Format("%.0f per basic hit, %.0f per kill, %.0f per perfect dodge, %.0f a second", double(RunBasicMana), double(RunKillMana), double(RunPerfectMana), double(traits.ManaRegen))).Muted("Blinks, wards and shields cannot be overcast.");
+				const bool lit = i < state.Overload || (primed && i + 1 == traits.OverloadEvery);
+				const UiColor pip = primed ? Hex(0xC9A6FF) : Hex(0x7FA8FF);
+				draw.Diamond({ left + spacing * float(i), manaCenter.y - OrbRadius - 26.0f }, primed ? 12.0f : 10.0f, lit ? pip : WithAlpha(Theme::Faint, 0.6f), WithAlpha(Theme::Ink, 0.9f), 1.0f);
 			}
-			else if ((brawlDamage || session.Mode == GameMode::Hub) && ui.Interact(Ui::MakeId("manaorb"), UiRect::Centered(manaCenter, glm::vec2(OrbRadius * 2.0f))).Hovered)
-			{
-				if (blood)
-					ui.Tooltip().Header(GetCard(CardId::BloodMagic).Name, Hex(0xFF4D6A), std::nullopt, IconFor(CardId::BloodMagic)).Text(CardText(GetCard(CardId::BloodMagic), BrawlMode::Damage)).Muted("Spells never take your last point of health.");
-				else
-					ui.Tooltip().Header("Mana", Hex(0x7FA8FF), std::nullopt, UiIcon::Droplets).Text("Every spell costs mana, " + std::string(GetAbility(BrawlBasic).Name) + " too. Dodging is free.").Muted("You regain " + std::to_string(int(traits.ManaRegen)) + " mana per second.");
-			}
-			char label[48] = "";
-			UiColor tone = Theme::Text;
-			if (apex == CardId::ManaSingularity)
-			{
-				std::snprintf(label, sizeof(label), "+%d%% damage", int(ManaSingularityDamage * 100.0f * state.Mana));
-				tone = Hex(0xFFD978);
-			}
-			else if (apex == CardId::MindOverMatter)
-			{
-				if (state.ManaStall > 0.0f)
-					std::snprintf(label, sizeof(label), "Mana slowed for %.1f s", double(state.ManaStall));
-				else
-					std::snprintf(label, sizeof(label), "Your mana shields you");
-				tone = Hex(0x9DBBFF);
-			}
-			else if (apex == CardId::Archmage)
-			{
-				if (state.Weave >= ArchmageStacks)
-					std::snprintf(label, sizeof(label), "Weave full: next spell instant, +%d%%", int(std::lround(ArchmageDamage * float(ArchmageStacks) * 100.0f)));
-				else if (state.Weave > 0)
-					std::snprintf(label, sizeof(label), "Weave %u: +%d%% damage", unsigned(state.Weave), int(std::lround(ArchmageDamage * float(state.Weave) * 100.0f)));
-				else
-					std::snprintf(label, sizeof(label), "Weave different spells");
-				tone = state.Weave >= ArchmageStacks ? Hex(0xFFE2A8) : state.Weave > 0 ? Hex(0xF2D8A6) : Theme::Muted;
-			}
-			const uint8_t surgeKind = state.Surge & 0x0F;
-			if (state.Surge != m_SeenSurge)
-			{
-				m_SeenSurge = state.Surge;
-				m_SurgeTime = m_Time;
-			}
-			if (surgeKind != 0 && m_Time - m_SurgeTime < 1.4f)
-			{
-				const bool arcana = apex == CardId::UnstableArcana;
-				const char* surgeText = !arcana ? "Rewind: cooldown skipped" : surgeKind == uint8_t(ArcanaSurge::Power) ? "Surge: double damage" : surgeKind == uint8_t(ArcanaSurge::Area) ? "Surge: huge area" : surgeKind == uint8_t(ArcanaSurge::Copies) ? "Surge: three casts" : "Surge: no cooldown";
-				std::snprintf(label, sizeof(label), "%s", surgeText);
-				tone = arcana ? WithAlpha(ApexColor(m_Time)) : Hex(0xA8E8FF);
-			}
-			if (label[0] != '\0')
-				draw.TextAligned(UiRect::Centered({ manaCenter.x, manaCenter.y - OrbRadius - (traits.OverloadEvery > 0 ? 62.0f : 26.0f) }, { 260.0f, 18.0f }), label, Theme::Floating(14.0f, tone, UiFont::Bold), { 0.5f, 0.5f });
-			if (traits.OverloadEvery > 0)
-			{
-				const bool primed = state.Overload + 1u >= traits.OverloadEvery;
-				const float spacing = 20.0f;
-				const float left = manaCenter.x - spacing * float(traits.OverloadEvery - 1) * 0.5f;
-				for (uint32_t i = 0; i < traits.OverloadEvery; i++)
-				{
-					const bool lit = i < state.Overload || (primed && i + 1 == traits.OverloadEvery);
-					const UiColor pip = primed ? Hex(0xC9A6FF) : Hex(0x7FA8FF);
-					draw.Diamond({ left + spacing * float(i), manaCenter.y - OrbRadius - 26.0f }, primed ? 12.0f : 10.0f, lit ? pip : WithAlpha(Theme::Faint, 0.6f), WithAlpha(Theme::Ink, 0.9f), 1.0f);
-				}
-				if (primed)
-					draw.TextAligned(UiRect::Centered({ manaCenter.x, manaCenter.y - OrbRadius - 44.0f }, { 200.0f, 18.0f }), "Next spell is free", Theme::Floating(13.5f, Hex(0xE3D4FF), UiFont::Bold), { 0.5f, 0.5f });
-			}
+			if (primed)
+				draw.TextAligned(UiRect::Centered({ manaCenter.x, manaCenter.y - OrbRadius - 44.0f }, { 200.0f, 18.0f }), "Next spell is free", Theme::Floating(13.5f, Hex(0xE3D4FF), UiFont::Bold), { 0.5f, 0.5f });
 		}
 		if (local.Shield > 0)
 		{
@@ -7100,7 +7083,7 @@ namespace Game
 		const UiPayload* drag = ui.GetDrag();
 		const bool dragging = drag && (drag->Type == SpellPayload || drag->Type == KeyPayload);
 		const float beckon = 0.55f + 0.45f * std::sin(m_Time * 6.0f);
-		const CardMask cards = m_Client.GetSession().Mode == GameMode::Brawl && m_Client.GetSession().Rules.Mode == BrawlMode::Damage ? m_Client.GetLocalPlayer().Brawl.Cards : 0;
+		const CardMask cards = m_Client.GetSession().Mode == GameMode::Brawl ? m_Client.GetLocalPlayer().Brawl.Cards : 0;
 		for (uint32_t slot = 0; slot <= shown; slot++)
 		{
 			const bool dodge = slot == shown;

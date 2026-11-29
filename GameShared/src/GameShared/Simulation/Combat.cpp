@@ -285,8 +285,7 @@ namespace Game
 			if (hit.Push == 0.0f)
 				return true;
 			const bool pull = hit.Mode == PushMode::Pull;
-			const float fraction = float(std::max(health->Current, 0)) / float(std::max(health->Max, 1));
-			const float fling = world.UsesBrawlDamage() ? (pull ? DamagePullScale : DamagePushScale) : pull ? 1.0f : 1.0f + MissingHealthKnockback * (1.0f - fraction);
+			const float fling = pull ? DamagePullScale : DamagePushScale;
 			dummy.Push = ClampLength(dummy.Push + PushImpulse(hit, transform->Position) * fling, MaxPush);
 			dummy.LastAttacker = hit.Attacker;
 			dummy.Idle = 0.0f;
@@ -338,9 +337,8 @@ namespace Game
 				world.RecordHit({ .Target = replicated->NetId, .Position = transform->Position, .OnPlayer = true, .Damages = hit.Damages, .Ability = hit.Ability });
 			if (hit.Push == 0.0f || IsWarded(controller->State))
 				return true;
-			const float fraction = float(std::max(health->Current, 0)) / float(std::max(health->Max, 1));
 			Vec2 impulse = PushImpulse(hit, transform->Position);
-			impulse *= world.GetMatch().GetKnockbackScale(hit.Attacker, controller->PlayerId, fraction, hit.Mode == PushMode::Pull);
+			impulse *= world.GetMatch().GetKnockbackScale(hit.Mode == PushMode::Pull);
 			PlayerState& state = controller->State;
 			state.Push = ClampLength(state.Push + impulse, MaxPush);
 			if (hit.Mode != PushMode::Pull)
@@ -412,12 +410,11 @@ namespace Game
 				return GuardOutcome::Open;
 			PlayerState& state = controller->State;
 			const PlayerTraits& traits = controller->Traits;
-			const bool brawlDamage = world.UsesBrawlDamage();
-			const float wear = brawlDamage ? std::max(float(damage), 1.0f) : std::max(Length(PushImpulse(hit, position)), HexShieldMinWear);
+			const float wear = std::max(float(damage), 1.0f);
 			const float left = GuardLeft(state, traits);
 			const float absorbed = std::min(wear, left);
 			state.GuardLost += absorbed;
-			if (brawlDamage && !world.IsShardfall())
+			if (!world.IsShardfall())
 				state.Mana = std::max(state.Mana - absorbed * HexShieldManaPerPoint, 0.0f);
 			if (const Replicated* replicated = entities.TryGet<Replicated>(target))
 				world.RecordHit({ replicated->NetId, point, uint16_t(std::lround(absorbed)), false, true, hit.Damages, hit.Attacker, true, false, hit.Ability });
@@ -449,9 +446,9 @@ namespace Game
 			return struck.Damage > 0 && !unharmed ? std::max(1, ScaleDamage(struck.Damage, crit * (pvp ? struck.PvpScale : 1.0f))) : 0;
 		}
 
-		float WardWear(const World& world, const HitInfo& hit, int32_t damage, Vec2 position)
+		float WardWear(int32_t damage)
 		{
-			return world.UsesBrawlDamage() ? std::max(float(damage), 1.0f) : std::max(Length(PushImpulse(hit, position)), DiamondWardMinWear);
+			return std::max(float(damage), 1.0f);
 		}
 
 		Vec2 WardPoint(const HitInfo& hit, Vec2 position)
@@ -490,7 +487,7 @@ namespace Game
 				return GuardOutcome::Open;
 			const Vec2 position = transform->Position;
 			float share = 0.0f;
-			if (Soak(world, target, *controller, WardWear(world, hit, damage, position), WardPoint(hit, position), hit.Damages, hit.Attacker, share) == GuardOutcome::Held)
+			if (Soak(world, target, *controller, WardWear(damage), WardPoint(hit, position), hit.Damages, hit.Attacker, share) == GuardOutcome::Held)
 				return GuardOutcome::Held;
 			through = hit;
 			through.Push *= share;
@@ -506,7 +503,7 @@ namespace Game
 			const Transform* body = entities.TryGet<Transform>(target);
 			if (!controller || !body || !IsWarded(controller->State) || controller->State.IsFalling() || projectile.Reflections >= DiamondWardReflects)
 				return false;
-			const float wear = WardWear(world, hit, StruckDamage(world, target, hit, 1.0f), body->Position);
+			const float wear = WardWear(StruckDamage(world, target, hit, 1.0f));
 			if (wear > controller->State.WardLeft)
 				return false;
 			float share = 0.0f;
@@ -525,8 +522,7 @@ namespace Game
 			if (HasCard(world.GetCards(controller->PlayerId), CardId::ThornedMirror))
 			{
 				projectile.Push *= ThornScale;
-				if (world.UsesBrawlDamage())
-					projectile.Damage = ScaleDamage(projectile.Damage, ThornScale);
+				projectile.Damage = ScaleDamage(projectile.Damage, ThornScale);
 			}
 			projectile.Rewind = 0.0f;
 			projectile.Floor = LaunchFloor(world.GetLevel(), point, projectile.Floor);
@@ -611,8 +607,7 @@ namespace Game
 			if (projectile.Perks & PerkPinball)
 			{
 				next.Push = projectile.Push * PinballGrowth;
-				if (world.UsesBrawlDamage())
-					next.Damage = ScaleDamage(projectile.Damage, PinballGrowth);
+				next.Damage = ScaleDamage(projectile.Damage, PinballGrowth);
 			}
 			if (next.HitCount < next.Hits.size())
 				next.Hits[next.HitCount++] = hit;
@@ -642,8 +637,7 @@ namespace Game
 				return;
 			HitInfo hit = base;
 			hit.Ability = uint8_t(AbilityId::StormJump);
-			if (world.UsesBrawlDamage())
-				hit.Damage = int32_t(std::lround(float(base.Damage) * float(jump.BrawlDamage) / float(std::max(GetAbility(AbilityId::StormStrike).BrawlDamage, 1))));
+			hit.Damage = int32_t(std::lround(float(base.Damage) * float(jump.BrawlDamage) / float(std::max(GetAbility(AbilityId::StormStrike).BrawlDamage, 1))));
 			hit.Push = jump.Push * scale;
 			hit.Mode = PushMode::Along;
 			hit.PushDirection = best->Position - center;
@@ -772,8 +766,6 @@ namespace Game
 		{
 			if (ashling.Mode == AshlingMode::Dying)
 				return false;
-			if (!world.UsesBrawlDamage())
-				amount = ability < uint8_t(AbilityId::Count) ? GetAbility(AbilityId(ability)).BrawlDamage : AshlingHealth;
 			amount = std::max(amount, 1);
 			if (area)
 				amount = std::max(1, int32_t(std::lround(float(amount) * AshlingAreaTaken)));
@@ -877,7 +869,7 @@ namespace Game
 			amount = std::max(1, int32_t(std::lround(float(amount) * DamageTakenScale(controller->Traits, damage.Damages, damage.Pvp ? PvpMaxArmorReduction : MaxArmorReduction))));
 		if (controller && damage.Pvp)
 			amount = std::min(amount, std::max(1, int32_t(float(controller->Traits.MaxHealth) * PvpMaxHitFraction)));
-		if (controller && world.IsDamageBrawl())
+		if (controller && world.IsPvp())
 		{
 			amount = world.ShapeBrawlDamage(controller->State, controller->PlayerId, damage.Attacker, damage.Ability, damage.Unmitigated, controller->State.Chill > 0.0f, amount);
 			if (amount <= 0)
@@ -927,7 +919,7 @@ namespace Game
 			world.AfterRunDamage(target, damage, dealt, health->Current <= 0);
 		if (controller && world.IsShardfall() && world.GetSettings().Run.Immortal)
 			health->Current = std::max(health->Current, 1);
-		if (controller && world.IsDamageBrawl())
+		if (controller && world.IsPvp())
 			world.AfterBrawlDamage(target, controller->PlayerId, damage.Attacker, damage.Ability, amount);
 		if (Dummy* dummy = entities.TryGet<Dummy>(target))
 		{
@@ -975,7 +967,7 @@ namespace Game
 		}
 		const bool pvp = struck.Attacker != NoPlayer && world.IsPvp() && entities.Has<PlayerController>(target);
 		const bool critical = struck.CritChance > 0.0f && world.GetRandom().Float() < struck.CritChance;
-		const float crit = critical ? (pvp && !world.IsDamageBrawl() ? 1.0f + (struck.CritMultiplier - 1.0f) * PvpCritScale : struck.CritMultiplier) : 1.0f;
+		const float crit = critical ? struck.CritMultiplier : 1.0f;
 		int32_t damage = StruckDamage(world, target, struck, crit);
 		HitInfo hit = struck;
 		if (Ward(world, target, struck, damage, hit) == GuardOutcome::Held)
@@ -994,7 +986,7 @@ namespace Game
 		}
 		else if (!ApplyDamage(world, target, { .Amount = damage, .Attacker = hit.Attacker, .Damages = hit.Damages, .Ability = hit.Ability, .Critical = critical, .Pvp = pvp, .Runes = hit.Runes, .Depth = hit.Depth }))
 			return false;
-		else if (world.UsesBrawlDamage())
+		else
 			ApplyKnockback(world, target, hit, false);
 		if (Enemy* enemy = entities.TryGet<Enemy>(target))
 		{
@@ -1011,7 +1003,7 @@ namespace Game
 		{
 			PlayerState& state = controller->State;
 			if (hit.Chill > 0.0f)
-				state.Chill = std::max(state.Chill, PvpChillDuration(hit.Chill) * (world.IsDamageBrawl() && world.GetMatch().HasPlayerCard(hit.Attacker, CardId::Brittle) ? BrittleChill : 1.0f));
+				state.Chill = std::max(state.Chill, PvpChillDuration(hit.Chill) * (world.IsPvp() && world.GetMatch().HasPlayerCard(hit.Attacker, CardId::Brittle) ? BrittleChill : 1.0f));
 			if (hit.Attacker != NoPlayer && hit.Attacker != controller->PlayerId)
 				world.NoteSpellHit(hit.Attacker, hit.Ability);
 			if (damage > 0 && world.IsShardfall())

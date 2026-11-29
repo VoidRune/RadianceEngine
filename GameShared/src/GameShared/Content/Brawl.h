@@ -161,7 +161,6 @@ namespace Game
 	inline constexpr float PushStop = 0.25f;
 	inline constexpr float MaxPush = 42.0f;
 	inline constexpr float PushStagger = 12.0f;
-	inline constexpr float MissingHealthKnockback = 0.6f;
 	inline constexpr AbilityId SwordSwings[] = { AbilityId::CrystalSword, AbilityId::SwordSweep, AbilityId::SwordCleave };
 	inline constexpr uint8_t SwordFollowUps = uint8_t(std::size(SwordSwings) - 1);
 	inline constexpr float SwordWindow = 0.75f;
@@ -276,8 +275,6 @@ namespace Game
 	inline constexpr int32_t FireballFullDamage = 26;
 	inline constexpr float FireballFullSize = 2.6f;
 	inline constexpr float HexShieldDurability = 30.0f;
-	inline constexpr float HexShieldShoveDurability = 40.0f;
-	inline constexpr float HexShieldMinWear = 4.0f;
 	inline constexpr float HexShieldManaPerPoint = 0.5f;
 	inline constexpr float HexShieldMendDelay = 1.0f;
 	inline constexpr float HexShieldMendRate = 0.25f;
@@ -285,8 +282,6 @@ namespace Game
 	inline constexpr float HexShieldBrace = 0.25f;
 	inline constexpr float HexShieldOverhead = 0.35f;
 	inline constexpr float DiamondWardDurability = 30.0f;
-	inline constexpr float DiamondWardShoveDurability = 40.0f;
-	inline constexpr float DiamondWardMinWear = 4.0f;
 	inline constexpr float DiamondWardBreakCooldown = 1.3f;
 	inline constexpr float DiamondWardReach = 0.62f;
 	inline constexpr uint8_t DiamondWardReflects = 2;
@@ -413,18 +408,17 @@ namespace Game
 		const char* Place = "";
 		const char* Title = "";
 		const char* Rules = "";
-		const char* DamageRules = "";
 	};
 
 	inline const BrawlTerms& TermsFor(MapKind map)
 	{
-		static constexpr BrawlTerms Caldera{ "molten metal", "iron", "The forge is overflowing", "Sudden death, the heart floods", "Burned Away", "burned in the molten metal", "You are burning! Get out of the metal", "Molten Heart", "the Molten Heart", "Spells don't hurt, they shove. The titan's crucible pours molten metal down the sword-shaped trench. It burns fiercely while fresh and keeps smouldering after, so cross on the bridges. Fall off the plate and you burn in the pit below. Late in the round the forge overflows and floods the plate from the edge inward. The lower your health, the further you fly.",
+		static constexpr BrawlTerms Caldera{ "molten metal", "iron", "The forge is overflowing", "Sudden death, the heart floods", "Burned Away", "burned in the molten metal", "You are burning! Get out of the metal", "Molten Heart", "the Molten Heart",
 			"Spells hurt and cost mana, and they still nudge. The titan's crucible pours molten metal down the sword-shaped trench, the pit below the plate burns, and late in the round the forge floods the plate from the edge inward." };
-		static constexpr BrawlTerms Lake{ "freezing water", "ice", "The ice is breaking up", "Sudden death, the last floe is sinking", "Through the Ice", "went through the ice", "You are freezing! Get back onto the ice", "lake", "the Frozen Lake", "Spells don't hurt, they shove, and on the ice every shove slides far. Snow drifts grip, ice pillars bounce you back, and the ice breaks up from the shore and around the air holes.",
+		static constexpr BrawlTerms Lake{ "freezing water", "ice", "The ice is breaking up", "Sudden death, the last floe is sinking", "Through the Ice", "went through the ice", "You are freezing! Get back onto the ice", "lake", "the Frozen Lake",
 			"Spells hurt and cost mana, and on the ice even a nudge slides far. Snow drifts grip, ice pillars bounce you back, and the ice breaks up from the shore and around the air holes." };
-		static constexpr BrawlTerms Ruins{ "abyss", "stone", "The core's field is closing in", "Sudden death, the field has closed", "Lost to the Sky", "fell from the ruins", "The field is burning you! Get inside the circle", "ruins", "the Sky Ruins", "Spells don't hurt, they shove, and there is no lava: whoever falls off is out. A hole gapes in the middle of the observatory, and the old core's burning field closes in around it, driving everyone toward the drop.",
+		static constexpr BrawlTerms Ruins{ "abyss", "stone", "The core's field is closing in", "Sudden death, the field has closed", "Lost to the Sky", "fell from the ruins", "The field is burning you! Get inside the circle", "ruins", "the Sky Ruins",
 			"Spells hurt and cost mana, and they still nudge. Whoever falls off is out. A hole gapes in the middle of the observatory, and the old core's burning field closes in around it, driving everyone toward the drop." };
-		static constexpr BrawlTerms Peak{ "abyss", "rock", "The storm is closing in", "Sudden death, the storm has closed over the circle", "Lost to the Storm", "fell from the peak", "The storm is tearing at you! Get inside the circle", "peak", "the Storm Peak", "Spells don't hurt, they shove, and off the edge you're out. Lightning falls at random where the ground crackles. Later the storm closes in on the old ritual circle at the summit, and outside it the storm tears at you.",
+		static constexpr BrawlTerms Peak{ "abyss", "rock", "The storm is closing in", "Sudden death, the storm has closed over the circle", "Lost to the Storm", "fell from the peak", "The storm is tearing at you! Get inside the circle", "peak", "the Storm Peak",
 			"Spells hurt and cost mana, and they still nudge. Off the edge you're out. Lightning falls at random where the ground crackles, and later the storm closes in on the ritual circle at the summit." };
 		switch (map)
 		{
@@ -887,7 +881,7 @@ namespace Game
 		return ChargedShotOf(ability, charge).Range;
 	}
 
-	inline SkillTraits MakeBrawlSkill(AbilityId id, float cooldownScale, BrawlMode mode)
+	inline SkillTraits MakeBrawlSkill(AbilityId id, float cooldownScale)
 	{
 		const AbilityDef& def = GetAbility(id);
 		SkillTraits skill;
@@ -895,13 +889,13 @@ namespace Game
 		skill.Usable = true;
 		skill.CastTime = def.CastTime;
 		skill.ChargeTime = def.ChargeTime;
-		skill.Cooldown = (mode == BrawlMode::Damage && def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown) * cooldownScale;
+		skill.Cooldown = (def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown) * cooldownScale;
 		skill.MoveScale = def.CastMove;
-		skill.ManaCost = mode == BrawlMode::Damage ? def.BrawlMana : 0.0f;
+		skill.ManaCost = def.BrawlMana;
 		if (def.Kind == AbilityKind::Ward)
-			skill.Durability = mode == BrawlMode::Damage ? DiamondWardDurability : DiamondWardShoveDurability;
+			skill.Durability = DiamondWardDurability;
 		if (def.Kind == AbilityKind::Shield)
-			skill.Durability = mode == BrawlMode::Damage ? HexShieldDurability : HexShieldShoveDurability;
+			skill.Durability = HexShieldDurability;
 		return skill;
 	}
 
@@ -956,7 +950,7 @@ namespace Game
 			traits.StallRegen = MindOverMatterRegen;
 	}
 
-	inline void ApplyCasting(PlayerTraits& traits, CardMask cards, BrawlMode mode)
+	inline void ApplyCasting(PlayerTraits& traits, CardMask cards)
 	{
 		const float area = (HasCard(cards, CardId::WideSigils) ? WideSigilsArea : 0.0f) + (HasCard(cards, CardId::Epicenter) ? EpicenterArea : 0.0f);
 		for (uint32_t slot = 0; slot < AbilitySlots; slot++)
@@ -968,12 +962,7 @@ namespace Game
 			{
 				skill.AreaScale *= 1.0f + area;
 				if (HasCard(cards, CardId::Epicenter))
-				{
-					if (mode == BrawlMode::Damage)
-						skill.DamageScale *= EpicenterDamage;
-					else
-						skill.PushScale *= EpicenterPush;
-				}
+					skill.DamageScale *= EpicenterDamage;
 			}
 			if (HasCard(cards, CardId::SwiftRunes))
 				skill.Cooldown *= SwiftRunesCooldown;
@@ -989,22 +978,18 @@ namespace Game
 
 	inline PlayerTraits MakeBrawlTraits(const BrawlLoadout& loadout, const MatchRules& rules)
 	{
-		const BrawlMode mode = rules.Mode;
 		PlayerTraits traits;
 		traits.MoveSpeed = BrawlMoveSpeed * float(rules.MoveSpeed) / 100.0f * (HasCard(loadout.Cards, CardId::HeavyRobes) ? HeavyRobesSpeed : 1.0f);
 		traits.MaxHealth = rules.Health;
-		traits.MaxMana = mode == BrawlMode::Damage ? float(rules.Mana) + (HasCard(loadout.Cards, CardId::DeepWell) ? DeepWellMana : 0.0f) : 0.0f;
-		traits.ManaRegen = mode == BrawlMode::Damage ? BrawlManaRegen * float(rules.ManaRegen) / 100.0f * (HasCard(loadout.Cards, CardId::Quickening) ? QuickeningRegen : 1.0f) : 0.0f;
-		if (mode == BrawlMode::Damage)
-		{
-			traits.OverloadEvery = HasCard(loadout.Cards, CardId::Overload) ? OverloadEvery : uint8_t(0);
-			traits.CritChance = HasCard(loadout.Cards, CardId::Precise) ? PreciseChance : 0.0f;
-			traits.CritMultiplier = PreciseMultiplier;
-		}
-		traits.Skills[0] = MakeBrawlSkill(BrawlBasic, 1.0f, mode);
+		traits.MaxMana = float(rules.Mana) + (HasCard(loadout.Cards, CardId::DeepWell) ? DeepWellMana : 0.0f);
+		traits.ManaRegen = BrawlManaRegen * float(rules.ManaRegen) / 100.0f * (HasCard(loadout.Cards, CardId::Quickening) ? QuickeningRegen : 1.0f);
+		traits.OverloadEvery = HasCard(loadout.Cards, CardId::Overload) ? OverloadEvery : uint8_t(0);
+		traits.CritChance = HasCard(loadout.Cards, CardId::Precise) ? PreciseChance : 0.0f;
+		traits.CritMultiplier = PreciseMultiplier;
+		traits.Skills[0] = MakeBrawlSkill(BrawlBasic, 1.0f);
 		for (uint32_t i = 0; i < BrawlSlots; i++)
 		{
-			traits.Skills[i + 1] = IsBrawlSpell(loadout.Spells[i]) ? MakeBrawlSkill(loadout.Spells[i], 1.0f, mode) : SkillTraits{};
+			traits.Skills[i + 1] = IsBrawlSpell(loadout.Spells[i]) ? MakeBrawlSkill(loadout.Spells[i], 1.0f) : SkillTraits{};
 			if (loadout.Spells[i] == AbilityId::CrystalSword && HasCard(loadout.Cards, CardId::ColossusBlade))
 			{
 				traits.Skills[i + 1].AreaScale *= ColossusArea;
@@ -1022,19 +1007,16 @@ namespace Game
 			skill.ChargeTime /= float(rules.CastSpeed) / 100.0f;
 			skill.Cooldown /= float(rules.CooldownSpeed) / 100.0f;
 		}
-		traits.Dodge = MakeBrawlSkill(AbilityId::Roll, 1.0f, mode);
+		traits.Dodge = MakeBrawlSkill(AbilityId::Roll, 1.0f);
 		traits.Dodge.Cooldown = BrawlDodgeCooldown;
-		ApplyCasting(traits, loadout.Cards, mode);
-		if (mode == BrawlMode::Damage)
-			ApplyApex(traits, loadout.Cards);
+		ApplyCasting(traits, loadout.Cards);
+		ApplyApex(traits, loadout.Cards);
 		return traits;
 	}
 
-	inline PlayerTraits MakeBrawlTraits(const BrawlLoadout& loadout, BrawlMode mode)
+	inline PlayerTraits MakeBrawlTraits(const BrawlLoadout& loadout)
 	{
-		MatchRules rules;
-		rules.Mode = mode;
-		return MakeBrawlTraits(loadout, rules);
+		return MakeBrawlTraits(loadout, MatchRules{});
 	}
 
 	inline bool NeedsChosenSpell(const CardDef& card)
@@ -1056,15 +1038,10 @@ namespace Game
 		return spells;
 	}
 
-	inline const char* CardText(const CardDef& card, BrawlMode mode)
-	{
-		return mode == BrawlMode::Damage && card.DamageDescription ? card.DamageDescription : card.Description;
-	}
-
-	inline bool CardFitsLoadout(const BrawlLoadout& loadout, CardId id, BrawlMode mode)
+	inline bool CardFitsLoadout(const BrawlLoadout& loadout, CardId id)
 	{
 		const CardDef& card = GetCard(id);
-		if (HasCard(loadout.Cards, id) || (card.Modes & (mode == BrawlMode::Damage ? InDamage : InKnockback)) == 0)
+		if (HasCard(loadout.Cards, id) || (card.Modes & InBrawl) == 0)
 			return false;
 		if (card.Rarity == CardRarity::Apex && (loadout.Cards & ApexMask) != 0)
 			return false;

@@ -756,7 +756,7 @@ namespace Game
 			if (text.Id == id)
 				return text.Text;
 		const CardDef& card = GetCard(id);
-		return card.RunDescription ? card.RunDescription : card.DamageDescription ? card.DamageDescription : card.Description;
+		return card.RunDescription ? card.RunDescription : card.Description;
 	}
 
 	inline RunLoadout MakeRunLoadout(const BrawlSpells& chosen)
@@ -975,7 +975,7 @@ namespace Game
 
 	inline SkillTraits MakeRunSkill(AbilityId id, uint8_t rank = 1, CardMask picked = 0)
 	{
-		SkillTraits skill = MakeBrawlSkill(id, 1.0f, BrawlMode::Damage);
+		SkillTraits skill = MakeBrawlSkill(id, 1.0f);
 		if (const RunSpellDef* def = FindRunSpell(id))
 		{
 			const int32_t base = GetAbility(id).BrawlDamage;
@@ -999,7 +999,7 @@ namespace Game
 	inline PlayerTraits MakeRunTraits(const RunLoadout& loadout)
 	{
 		const CardMask cards = RunCardsOf(loadout);
-		PlayerTraits traits = MakeBrawlTraits(BrawlLoadout{}, BrawlMode::Damage);
+		PlayerTraits traits = MakeBrawlTraits(BrawlLoadout{});
 		traits.MoveSpeed = RunMoveSpeed;
 		traits.MaxMana = RunMana + DeepWellMana * float(StackOf(loadout.Cards, loadout.Second, loadout.Third, CardId::DeepWell));
 		traits.ManaRegen = RunManaRegen * std::pow(QuickeningRegen, float(StackOf(loadout.Cards, loadout.Second, loadout.Third, CardId::Quickening)));
@@ -1019,7 +1019,7 @@ namespace Game
 				traits.Skills[i + 1].CastTime *= ColossusPace;
 			}
 		}
-		ApplyCasting(traits, cards, BrawlMode::Damage);
+		ApplyCasting(traits, cards);
 		ApplyApex(traits, cards);
 		for (uint32_t slot = 0; slot < AbilitySlots; slot++)
 			ApplyRunes(traits.Skills[slot], SlotRunes(loadout, slot));
