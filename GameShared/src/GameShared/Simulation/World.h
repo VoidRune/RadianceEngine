@@ -1,5 +1,6 @@
 #pragma once
 #include "GameShared/Content/Achievements.h"
+#include "GameShared/Content/Chrono.h"
 #include "GameShared/Content/Chess.h"
 #include "GameShared/Content/Definitions.h"
 #include "GameShared/Content/GameMode.h"
@@ -95,13 +96,17 @@ namespace Game
 		Entity SpawnEffect(AbilityId ability, Vec2 position, float facing, uint32_t owner, uint16_t tag, float scale, uint8_t charge = 0);
 		Entity SpawnPendingStrike(const AbilityDef& ability, Vec2 position, int32_t damage, const AbilityContext& context);
 		Entity SpawnCardStrike(AbilityId visual, Vec2 position, float facing, float delay, float radius, float push, uint8_t perks, bool visible, const AbilityContext& context);
-		Entity SpawnResonance(const AbilityDef& spell, Vec2 position, float delay, float radius, int32_t damage, float push, const AbilityContext& context);
 		void SpawnLinger(Vec2 position, float delay, float radius, int32_t damage, Element element, uint32_t owner, Entity source, Team side, uint32_t runes, uint8_t depth);
 		bool BreakCrystalWard(Entity target, uint32_t victim) { return m_Match.BreakCrystalWard(*this, target, victim); }
 		void NoteSpellHit(uint32_t attacker, uint8_t ability) { m_Match.NoteSpellHit(*this, attacker, ability); }
 		void AddCrust(Vec2 center, float radius) { m_Match.AddCrust(m_Level, center, radius); }
 		void RecordDamage(uint32_t victim, uint32_t attacker, int32_t amount, uint8_t ability) { m_Match.RecordDamage(victim, attacker, amount, ability); }
-		int32_t ShapeBrawlDamage(PlayerState& state, uint32_t victim, uint32_t attacker, uint8_t ability, bool unmitigated, bool chilled, int32_t amount) { return m_Match.ShapeDamage(state, victim, attacker, ability, unmitigated, chilled, amount); }
+		int32_t ShapeBrawlDamage(PlayerState& state, uint32_t victim, uint32_t attacker, uint8_t ability, bool unmitigated, bool chilled, int32_t amount)
+		{
+			if (amount > 0 && (m_Chrono.Perks & ChronoShatter) && attacker == m_Chrono.Caster && m_Chrono.Frozen(victim))
+				amount = int32_t(std::lround(float(amount) * ChronoShatterDamage));
+			return m_Match.ShapeDamage(state, victim, attacker, ability, unmitigated, chilled, amount);
+		}
 		void AfterBrawlDamage(Entity target, uint32_t victim, uint32_t attacker, uint8_t ability, int32_t dealt) { m_Match.AfterDamage(*this, target, victim, attacker, ability, dealt); }
 		void NoteBlow(uint32_t victim, uint32_t attacker, uint8_t ability, uint32_t returned) { m_Match.NoteBlow(victim, attacker, ability, returned); }
 		void NoteFling(uint32_t victim, uint32_t attacker, uint8_t ability) { m_Match.NoteFling(*this, victim, attacker, ability); }
@@ -223,6 +228,8 @@ namespace Game
 		const WorldStats& GetStats() const { return m_Stats; }
 		Random& GetRandom() { return m_Random; }
 		uint32_t GetTick() const { return m_Tick; }
+		const ChronoStatus& GetChrono() const { return m_Chrono; }
+		bool IsChronoResting() const { return m_ChronoRest > 0.0f; }		bool StartChrono(Entity caster, uint32_t playerId);
 
 	private:
 		uint32_t AllocateNetId() { return m_NextNetId++; }
@@ -305,6 +312,8 @@ namespace Game
 		float m_NavigationTimer = 0.0f;
 		float m_WideNavigationTimer = 0.0f;
 		uint32_t m_LiveShots = 0;
+		ChronoStatus m_Chrono;
+		float m_ChronoRest = 0.0f;
 		uint32_t m_Tick = 0;
 		uint32_t m_NextNetId = 1;
 	};

@@ -102,27 +102,36 @@ namespace Game
 			RecordHistory();
 			return;
 		}
+		if (m_Chrono.Active() && m_Settings.Mode == GameMode::Brawl && m_Match.GetBrawl().Phase != BrawlPhase::Fight)
+			m_Chrono = {};
+		const float flow = dt * m_Chrono.WorldScale();
 		MarkTargetsMoved();
 		UpdateNavigation(dt);
-		UpdateRespawns(*this, dt);
-		UpdateRegeneration(*this, dt);
-		UpdateEnemies(*this, dt);
+		UpdateRespawns(*this, flow);
+		UpdateRegeneration(*this, flow);
+		UpdateEnemies(*this, flow);
 		m_LiveShots = 0;
 		m_Entities.Each<Projectile>([&](Entity, Projectile& projectile) { m_LiveShots += projectile.Side == Team::Players ? 1u : 0u; });
 		MarkTargetsMoved();
-		UpdateEchoes(dt);
-		UpdateBlooms(dt);
-		UpdateAshlings(*this, dt);
+		UpdateEchoes(flow);
+		UpdateBlooms(flow);
+		UpdateAshlings(*this, flow);
 		UpdateProjectiles(*this, dt);
 		UpdateStrikes(*this, dt);
 		UpdateEffects(*this, dt);
-		UpdateLoot(*this, dt);
+		UpdateLoot(*this, flow);
 		if (IsPvp())
-			m_Match.Update(*this, dt);
+			m_Match.Update(*this, flow);
 		else if (IsHub())
-			UpdateHub(dt);
+			UpdateHub(flow);
 		else if (IsShardfall())
-			m_Run.Update(*this, dt);
+			m_Run.Update(*this, flow);
+		m_ChronoRest = std::max(m_ChronoRest - dt, 0.0f);
+		if (m_Chrono.Clock >= 0.0f && (m_Chrono.Clock += dt) >= m_Chrono.Seconds())
+		{
+			m_Chrono = {};
+			m_ChronoRest = BotChronoRest;
+		}
 		MarkTargetsMoved();
 		if (const ArenaState arena = GetArena(); arena.Field)
 			SinkFallenProps(m_Level, *arena.Field, arena.Clock);
@@ -139,6 +148,7 @@ namespace Game
 		GameStatus status;
 		status.Mode = m_Settings.Mode;
 		status.Map = m_Settings.Map;
+		status.Chrono = m_Chrono;
 		if (IsPvp())
 			m_Match.Describe(*this, status);
 		else if (IsHub())
@@ -175,6 +185,9 @@ namespace Game
 		PlayerController* controller = m_Entities.TryGet<PlayerController>(player);
 		if (!transform || !controller || IsPaused())
 			return {};
+		const float chrono = m_Chrono.ScaleFor(controller->PlayerId);
+		if (chrono <= 0.0f)
+			return {};
 		const PlayerTraits& traits = controller->Traits;
 		CollectBodies(transform->Position, m_Bodies);
 		if (InSwordCombo(controller->State, traits))
@@ -185,7 +198,7 @@ namespace Game
 					m_Bodies.push_back({ place->Position, PlayerRadius });
 			});
 		const Vec2 origin = transform->Position;
-		const PlayerActions actions = SimulatePlayer(m_Level, *transform, controller->State, traits, input, GetTickSeconds(), m_Bodies, GetArena());
+		const PlayerActions actions = SimulatePlayer(m_Level, *transform, controller->State, traits, input, GetTickSeconds() * chrono, m_Bodies, GetArena());
 		if (controller->PlayerId < MaxPlayers)
 			m_Cursors[controller->PlayerId] = transform->Position + FromAngle(input.Aim) * input.AimDistance;
 		MarkTargetsMoved();
@@ -296,6 +309,11 @@ namespace Game
 				continue;
 			const SkillTraits& skill = traits.Skills[slot];
 			const AbilityDef& ability = GetAbility(skill.Ability);
+			if (skill.Ability == AbilityId::Chronobreak)
+			{
+				StartChrono(player, controller->PlayerId);
+				continue;
+			}
 			context.DamageScale = skill.DamageScale * CastScale(controller->PlayerId, healthFraction, actions.ManaBefore, traits.MaxMana, (actions.Overloaded & (1u << slot)) != 0, float(actions.Weave));
 			context.AreaScale = traits.AreaScale * skill.AreaScale;
 			context.PushScale = skill.PushScale;
@@ -321,7 +339,7 @@ namespace Game
 				if (surge == ArcanaSurge::Power)
 					context.DamageScale *= ArcanaDamage;
 				if (surge == ArcanaSurge::Area)
-					context.AreaScale *= ArcanaArea;
+					context.AreaScale = GrowArea(context.AreaScale, ArcanaArea);
 				if (surge == ArcanaSurge::Refund)
 					controller->State.Cooldowns[slot] = 0.0f;
 				controller->State.Surge = uint8_t((uint8_t(controller->State.Surge + 0x10) & 0xF0) | uint8_t(surge));
@@ -342,6 +360,20 @@ namespace Game
 			}
 		}
 		return actions;
+	}
+
+	bool World::StartChrono(Entity caster, uint32_t playerId)
+	{
+		if (m_Chrono.Active() || !m_Entities.TryGet<Transform>(caster))
+			return false;
+		const CardMask cards = GetCards(playerId);
+		uint8_t perks = 0;
+		perks |= HasCard(cards, CardId::LongerSilence) ? uint8_t(ChronoLonger) : uint8_t(0);
+		perks |= HasCard(cards, CardId::Unburdened) ? uint8_t(ChronoUnburdened) : uint8_t(0);
+		perks |= HasCard(cards, CardId::GlassPrison) ? uint8_t(ChronoPrison) : uint8_t(0);
+		perks |= HasCard(cards, CardId::Shatterpoint) ? uint8_t(ChronoShatter) : uint8_t(0);
+		m_Chrono = { 0.0f, playerId, perks };
+		return true;
 	}
 
 	void World::CastCopies(AbilityId id, const AbilityContext& context)
@@ -616,6 +648,7 @@ namespace Game
 		controller->State.CastSlot = -1;
 		controller->State.Stun = 0.0f;
 		controller->State.Chill = 0.0f;
+		controller->State.Quake = 0.0f;
 		controller->RespawnTimer = IsShardfall() ? 0.0f : IsPvp() ? PvpRespawnDelay : RespawnDelay;
 		controller->LastAttacker = NoPlayer;
 		controller->KilledBy = killer;
@@ -1257,31 +1290,6 @@ namespace Game
 		return entity;
 	}
 
-	Entity World::SpawnResonance(const AbilityDef& spell, Vec2 position, float delay, float radius, int32_t damage, float push, const AbilityContext& context)
-	{
-		const AbilityDef& pulse = GetAbility(AbilityId::Resonance);
-		const Entity entity = m_Entities.Create();
-		m_Entities.Add<Transform>(entity, position, AngleOf(context.Direction));
-		m_Entities.Add<Replicated>(entity, Replicated{ .NetId = AllocateNetId(), .Kind = EntityKind::Effect, .Owner = context.Owner, .Variant = uint8_t(AbilityId::Resonance), .Scale = ScaleByte(radius / pulse.ImpactRadius) });
-		m_Entities.Add<PendingStrike>(entity, PendingStrike{
-			.Remaining = delay,
-			.Radius = radius,
-			.Shape = StrikeShape::Circle,
-			.Damage = damage,
-			.Side = context.Side,
-			.Owner = context.Owner,
-			.Source = context.Source,
-			.Damages = spell.Damages,
-			.PvpScale = context.PvpScale,
-			.Push = push,
-			.Ability = uint8_t(AbilityId::Resonance),
-			.Lead = std::max(delay - pulse.ImpactDelay, 0.0f),
-			.Runes = context.Runes & TriggerRunes,
-			.Depth = context.Depth,
-		});
-		return entity;
-	}
-
 	Entity World::SpawnCardStrike(AbilityId visual, Vec2 position, float facing, float delay, float radius, float push, uint8_t perks, bool visible, const AbilityContext& context)
 	{
 		const AbilityDef& ability = GetAbility(visual);
@@ -1765,6 +1773,7 @@ namespace Game
 		m_Echoes.clear();
 		m_Blooms.clear();
 		m_Casts.clear();
+		m_Chrono = {};
 		m_Entities.Each<Replicated>([&](Entity entity, Replicated&)
 		{
 			if (!m_Entities.Has<PlayerController>(entity))

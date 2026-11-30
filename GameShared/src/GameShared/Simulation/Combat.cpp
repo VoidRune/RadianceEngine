@@ -1018,6 +1018,8 @@ namespace Game
 				state.DodgeCooldown = std::max(state.DodgeCooldown, StaticSeconds);
 				state.Static = StaticSeconds;
 			}
+			if (hit.Area && hit.Attacker != NoPlayer && hit.Attacker != controller->PlayerId && world.IsPvp() && world.GetMatch().HasPlayerCard(hit.Attacker, CardId::ResonantGround) && Quakes(AbilityId(hit.Ability)))
+				state.Quake = QuakeSeconds;
 			if (hit.Stun > 0.0f && state.StunGuard <= 0.0f)
 			{
 				state.Stun = PvpStunDuration(hit.Stun);
@@ -1114,9 +1116,10 @@ namespace Game
 		}
 	}
 
-	void UpdateProjectiles(World& world, float dt)
+	void UpdateProjectiles(World& world, float tick)
 	{
 		EntityRegistry& entities = world.GetEntities();
+		const ChronoStatus& chrono = world.GetChrono();
 		const std::vector<Target> targets = CollectTargets(entities, world.IsShardfall());
 		thread_local TargetSweep sweep;
 		sweep.Build(world, targets);
@@ -1166,6 +1169,9 @@ namespace Game
 			const Replicated* replicated = entities.TryGet<Replicated>(entity);
 			const uint32_t owner = replicated ? replicated->Owner : NoPlayer;
 			const uint16_t tag = replicated ? replicated->Tag : 0;
+			const float dt = tick * chrono.ShotScale(owner);
+			if (dt <= 0.0f)
+				return;
 			const auto alreadyHit = [&](Entity target)
 			{
 				return std::find(projectile.Hits.begin(), projectile.Hits.begin() + projectile.HitCount, target) != projectile.Hits.begin() + projectile.HitCount;
@@ -1329,7 +1335,7 @@ namespace Game
 		EntityRegistry& entities = world.GetEntities();
 		entities.Each<PendingStrike>([&](Entity entity, PendingStrike& strike)
 		{
-			strike.Remaining -= dt;
+			strike.Remaining -= dt * world.GetChrono().ShotScale(strike.Owner);
 			if (strike.Remaining > 0.0f)
 				return;
 			if (const Transform* transform = entities.TryGet<Transform>(entity))
@@ -1376,9 +1382,11 @@ namespace Game
 
 	void UpdateEffects(World& world, float dt)
 	{
-		world.GetEntities().Each<Effect>([&](Entity entity, Effect& effect)
+		EntityRegistry& entities = world.GetEntities();
+		entities.Each<Effect>([&](Entity entity, Effect& effect)
 		{
-			effect.Remaining -= dt;
+			const Replicated* replicated = entities.TryGet<Replicated>(entity);
+			effect.Remaining -= dt * world.GetChrono().ShotScale(replicated ? replicated->Owner : NoPlayer);
 			if (effect.Remaining <= 0.0f)
 				world.QueueDestroy(entity);
 		});

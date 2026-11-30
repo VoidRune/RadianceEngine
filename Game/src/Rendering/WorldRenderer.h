@@ -171,6 +171,7 @@ namespace Game
 
 		void Begin(const WorldCamera& camera, const SceneLighting& lighting, float focusHeight = 0.0f, bool fadeBelowFocus = true);
 		void SetSight(const glm::vec3& feet, bool enabled) { m_Constants.Sight = glm::vec4(feet, enabled ? 1.0f : 0.0f); }
+		void SetChrono(const ChronoView& chrono) { m_Chrono = chrono; }
 		void Draw(MeshKind mesh, const glm::vec3& center, const glm::vec3& halfExtents, const glm::vec3& color, float yaw = 0.0f, float emission = 0.0f, float ground = 0.0f, const BoxSurface& surface = {});
 		void DrawBox(const glm::vec3& center, const glm::vec3& halfExtents, const glm::vec3& color, float yaw = 0.0f, float emission = 0.0f, float ground = 0.0f, const BoxSurface& surface = {}) { Draw(MeshKind::Box, center, halfExtents, color, yaw, emission, ground, surface); }
 		void DrawShadowCaster(MeshKind mesh, const glm::vec3& center, const glm::vec3& halfExtents, float yaw = 0.0f);
@@ -403,6 +404,7 @@ namespace Game
 		float m_FocusHeight = 0.0f;
 		const PeakRelief* m_Relief = nullptr;
 		DebugView m_View = DebugView::Lit;
+		ChronoView m_Chrono;
 		ShadowQuality m_ShadowQuality = ShadowQuality::High;
 		GiQuality m_GiQuality = GiQuality::Medium;
 		glm::vec2 m_ShadowExtent{ 0.0f };

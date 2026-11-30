@@ -23,7 +23,7 @@
 
 namespace Game
 {
-	constexpr uint32_t ProtocolVersion = 120;
+	constexpr uint32_t ProtocolVersion = 131;
 	constexpr uint16_t DefaultPort = 27020;
 	constexpr uint32_t InputRedundancy = 4;
 	static_assert(uint8_t(AbilityId::Count) < EmoteFlag);
@@ -76,6 +76,7 @@ namespace Game
 		Champion = 1u << 24,
 		Enraged = 1u << 25,
 		BloodShield = 1u << 26,
+		Quaking = 1u << 27,
 	};
 
 	enum class ActionType : uint8_t

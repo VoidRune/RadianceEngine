@@ -502,6 +502,8 @@ namespace Game
 			return { Anim::CastSwordC };
 		case AbilityId::GravityWell:
 			return { Anim::CastGrasp };
+		case AbilityId::Chronobreak:
+			return { .Windup = Anim::CastGrasp, .Hold = true, .HoldAt = 1.0f, .HoldReach = 0.9f };
 		case AbilityId::Firebomb:
 			return { Anim::CastLob };
 		case AbilityId::StormStrike:

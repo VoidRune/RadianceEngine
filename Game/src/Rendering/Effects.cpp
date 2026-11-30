@@ -508,14 +508,12 @@ namespace Game
 					{ .Kind = K::DiamondShard, .Count = 9.0f, .Outward = true, .Radius = 0.25f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.9f, .Speed = { 2.5f, 6.5f }, .Life = { 0.4f, 0.8f }, .Size = { 0.02f, 0.04f }, .Tint = swordShard },
 					{ .Kind = K::Mote, .Count = 16.0f, .Outward = true, .Radius = 0.3f, .Cone = FullSphere, .Speed = { 1.0f, 3.5f }, .Life = { 0.3f, 0.6f }, .Size = { 0.015f, 0.03f }, .Tint = swordMote },
 					{ .Kind = K::Streak, .Count = 10.0f, .Outward = true, .Radius = 0.2f, .Direction = { 0.0f, 0.4f, 0.0f }, .Cone = 1.3f, .Speed = { 7.0f, 12.0f }, .Life = { 0.08f, 0.16f }, .Size = { 0.016f, 0.026f }, .Tint = swordSpark * 0.55f },
-					{ .Kind = K::Shockwave, .Count = 1.0f, .Life = { 0.3f, 0.3f }, .Size = { 1.3f, 1.3f }, .Tint = { 0.12f, 0.5f, 0.62f }, .Lift = -0.5f },
 				});
 				set(Fx::SwordShatter, {
 					{ .Kind = K::Flash, .Count = 1.0f, .Life = { 0.12f, 0.12f }, .Size = { 1.0f, 1.0f }, .Tint = swordFlash * 1.5f },
 					{ .Kind = K::DiamondShard, .Count = 18.0f, .Outward = true, .Radius = 0.4f, .Direction = { 0.0f, 0.6f, 0.0f }, .Cone = 1.3f, .Speed = { 3.0f, 8.0f }, .Life = { 0.5f, 1.0f }, .Size = { 0.03f, 0.065f }, .Tint = swordShard },
 					{ .Kind = K::Mote, .Count = 26.0f, .Outward = true, .Radius = 0.5f, .Cone = FullSphere, .Speed = { 1.0f, 4.0f }, .Life = { 0.35f, 0.75f }, .Size = { 0.02f, 0.04f }, .Tint = swordMote },
 					{ .Kind = K::Streak, .Count = 16.0f, .Outward = true, .Radius = 0.4f, .Direction = { 0.0f, 0.3f, 0.0f }, .Cone = 1.4f, .Speed = { 8.0f, 14.0f }, .Life = { 0.12f, 0.24f }, .Size = { 0.02f, 0.03f }, .Tint = swordSpark * 0.5f },
-					{ .Kind = K::Shockwave, .Count = 1.0f, .Life = { 0.34f, 0.34f }, .Size = { 2.0f, 2.0f }, .Tint = { 0.12f, 0.5f, 0.62f }, .Lift = -0.6f },
 				});
 				set(Fx::SwordFade, {
 					{ .Kind = K::Mote, .Count = 6.0f, .Outward = true, .Radius = 0.12f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 1.2f, .Speed = { 0.3f, 1.2f }, .Life = { 0.25f, 0.5f }, .Size = { 0.012f, 0.024f }, .Tint = swordMote },
@@ -523,6 +521,28 @@ namespace Game
 				set(Fx::SwordAura, {
 					{ .Kind = K::Mote, .Count = 7.0f, .Density = 5.0f, .Shape = SpawnShape::Segment, .Radius = 0.07f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 1.2f, .Speed = { 0.1f, 0.5f }, .Life = { 0.3f, 0.65f }, .Size = { 0.012f, 0.024f }, .Tint = swordMote, .Inherit = 0.05f },
 					{ .Kind = K::DiamondShard, .Count = 1.5f, .Density = 1.2f, .Shape = SpawnShape::Segment, .Radius = 0.06f, .Direction = { 0.0f, -1.0f, 0.0f }, .Cone = 0.8f, .Speed = { 0.2f, 0.7f }, .Life = { 0.3f, 0.55f }, .Size = { 0.01f, 0.02f }, .Tint = swordShard },
+				});
+				const glm::vec3 chronoGold{ 1.45f, 0.78f, 0.26f };
+				const glm::vec3 chronoCyan{ 0.5f, 0.85f, 1.0f };
+				set(Fx::ChronoStep, {
+					{ .Kind = K::Mote, .Count = 7.0f, .Outward = true, .Radius = 0.22f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 1.1f, .Speed = { 0.3f, 0.9f }, .Life = { 1.2f, 2.0f }, .Size = { 0.012f, 0.024f }, .Tint = chronoGold },
+					{ .Kind = K::Mote, .Count = 2.0f, .Outward = true, .Radius = 0.18f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 1.1f, .Speed = { 0.3f, 0.8f }, .Life = { 1.0f, 1.6f }, .Size = { 0.01f, 0.02f }, .Tint = chronoCyan },
+				});
+				set(Fx::ChronoAir, {
+					{ .Kind = K::Mote, .Count = 220.0f, .Radius = 9.0f, .Cone = FullSphere, .Speed = { 0.02f, 0.1f }, .Life = { 1.4f, 2.4f }, .Size = { 0.008f, 0.017f }, .Tint = { 0.46f, 0.42f, 0.36f } },
+					{ .Kind = K::Mote, .Count = 90.0f, .Radius = 4.0f, .Cone = FullSphere, .Speed = { 0.02f, 0.08f }, .Life = { 1.2f, 2.0f }, .Size = { 0.01f, 0.02f }, .Tint = { 0.5f, 0.46f, 0.4f } },
+				});
+				set(Fx::ChronoFlake, {
+					{ .Kind = K::Flash, .Count = 1.0f, .Life = { 0.16f, 0.16f }, .Size = { 1.2f, 1.2f }, .Tint = { 0.45f, 0.55f, 0.7f } },
+					{ .Kind = K::DiamondShard, .Count = 42.0f, .Outward = true, .Radius = 0.55f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 1.8f, .Speed = { 1.8f, 4.5f }, .Life = { 0.6f, 1.1f }, .Size = { 0.035f, 0.075f }, .Tint = { 0.9f, 1.0f, 1.15f } },
+					{ .Kind = K::Streak, .Count = 12.0f, .Outward = true, .Radius = 0.45f, .Cone = FullSphere, .Speed = { 5.0f, 9.0f }, .Life = { 0.12f, 0.24f }, .Size = { 0.014f, 0.022f }, .Tint = { 0.6f, 0.68f, 0.8f } },
+					{ .Kind = K::Mote, .Count = 14.0f, .Outward = true, .Radius = 0.5f, .Cone = FullSphere, .Speed = { 0.8f, 2.4f }, .Life = { 0.35f, 0.7f }, .Size = { 0.014f, 0.028f }, .Tint = { 0.75f, 0.8f, 0.9f } },
+				});
+				set(Fx::ChronoRelease, {
+					{ .Kind = K::Flash, .Count = 1.0f, .Life = { 0.22f, 0.22f }, .Size = { 0.9f, 0.9f }, .Tint = { 0.5f, 0.34f, 0.12f } },
+					{ .Kind = K::Mote, .Count = 46.0f, .Outward = true, .Radius = 0.3f, .Cone = FullSphere, .Speed = { 1.5f, 5.5f }, .Life = { 0.5f, 1.1f }, .Size = { 0.016f, 0.034f }, .Tint = chronoGold },
+					{ .Kind = K::Mote, .Count = 12.0f, .Outward = true, .Radius = 0.3f, .Cone = FullSphere, .Speed = { 1.5f, 5.0f }, .Life = { 0.4f, 0.9f }, .Size = { 0.014f, 0.028f }, .Tint = chronoCyan },
+					{ .Kind = K::Streak, .Count = 14.0f, .Outward = true, .Radius = 0.2f, .Cone = FullSphere, .Speed = { 6.0f, 11.0f }, .Life = { 0.12f, 0.24f }, .Size = { 0.014f, 0.024f }, .Tint = chronoGold * 0.5f },
 				});
 				set(Fx::SwordDust, {
 					{ .Kind = K::Mote, .Count = 5.0f, .Outward = true, .Radius = 0.25f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 1.0f, .Speed = { 0.2f, 0.7f }, .Life = { 0.5f, 0.95f }, .Size = { 0.014f, 0.028f }, .Tint = swordMote },
@@ -533,6 +553,10 @@ namespace Game
 					{ .Kind = K::VioletEmber, .Count = 40.0f, .Outward = true, .Radius = 0.2f, .Cone = FullSphere, .Speed = { 4.0f, 10.0f }, .Life = { 0.3f, 0.7f }, .Size = { 0.022f, 0.04f } },
 					{ .Kind = K::Streak, .Count = 18.0f, .Outward = true, .Radius = 0.2f, .Direction = { 0.0f, 0.2f, 0.0f }, .Cone = 1.3f, .Speed = { 9.0f, 15.0f }, .Life = { 0.12f, 0.26f }, .Size = { 0.02f, 0.032f }, .Tint = glassSpark * 0.55f },
 					{ .Kind = K::Smoke, .Count = 8.0f, .Outward = true, .Radius = 0.4f, .Direction = { 0.0f, 0.3f, 0.0f }, .Cone = 1.2f, .Speed = { 0.8f, 2.2f }, .Life = { 0.5f, 0.9f }, .Size = { 0.3f, 0.5f }, .Tint = soot * 0.6f },
+				});
+				set(Fx::Tremor, {
+					{ .Kind = K::Dust, .Count = 7.0f, .Radius = 0.35f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 1.3f, .Speed = { 0.15f, 0.5f }, .Life = { 0.4f, 0.7f }, .Size = { 0.1f, 0.18f }, .Tint = { 0.78f, 0.7f, 0.62f } },
+					{ .Kind = K::Bone, .Count = 9.0f, .Radius = 0.4f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.35f, .Speed = { 1.0f, 2.2f }, .Life = { 0.3f, 0.5f }, .Size = { 0.018f, 0.035f }, .Tint = { 0.4f, 0.36f, 0.32f } },
 				});
 				set(Fx::AshlingTrail, {
 					{ .Kind = K::Fire, .Count = 16.0f, .Density = 3.5f, .Shape = SpawnShape::Segment, .Radius = 0.08f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.4f, .Speed = { 0.4f, 0.9f }, .Life = { 0.16f, 0.3f }, .Size = { 0.08f, 0.14f }, .Tint = { 0.75f, 0.75f, 0.75f }, .Inherit = -0.08f },
@@ -1011,12 +1035,10 @@ namespace Game
 			return Fx::AshlingCall;
 		case AbilityId::AshlingDive:
 			return Fx::AshlingStrike;
-		case AbilityId::Aftershock:
 		case AbilityId::ShelfCrush:
 		case AbilityId::Eruption:
 			return Fx::Debris;
 		case AbilityId::RuneZone:
-		case AbilityId::Resonance:
 			return Fx::ArcaneBurst;
 		case AbilityId::CrystalSpike:
 		case AbilityId::CrystalRain:
@@ -1241,6 +1263,30 @@ namespace Game
 		Burst(Fx::MeteorImpact, center + Up * 0.4f, Up, radius / 2.8f);
 	}
 
+	void EffectSystem::DustSurge(const glm::vec3& center, float radius, const glm::vec3& tint, float amount, uint32_t seed)
+	{
+		constexpr float DustDrag = 3.0f;
+		const int segments = std::clamp(int(radius * 6.0f), 8, 22);
+		const float twist = float(seed % 997u) * 0.0063f;
+		for (int i = 0; i < segments; i++)
+		{
+			const float angle = twist + 6.2832f * float(i) / float(segments);
+			const glm::vec3 radial(std::cos(angle), 0.0f, std::sin(angle));
+			ParticleSpawn surge;
+			surge.Material = uint32_t(ParticleKind::Dust);
+			surge.Count = std::max(1u, uint32_t(std::lround(2.0f * amount)));
+			surge.Origin = center + radial * (0.25f * radius) + Up * 0.12f;
+			surge.Radius = 0.1f * radius;
+			surge.Direction = glm::normalize(radial + Up * 0.1f);
+			surge.Cone = 0.25f;
+			surge.Speed = glm::vec2(0.75f, 1.0f) * (0.8f * radius * DustDrag);
+			surge.Life = { 0.7f, 1.3f };
+			surge.Size = glm::vec2(0.13f, 0.2f) * std::min(radius, 3.0f);
+			surge.Tint = tint;
+			m_Particles.Spawn(surge);
+		}
+	}
+
 	void EffectSystem::Converge(uint64_t key, const glm::vec3& target, float radius, float rate, float life, float dt, float size, ParticleKind kind, const glm::vec3& tint, float swirl, float arrive)
 	{
 		ConvergeState& state = m_Converges[key];
@@ -1293,19 +1339,19 @@ namespace Game
 			m_Spikes.push_back({ .Base = base, .Height = height, .Lean = lean, .Yaw = yaw, .Variant = variant, .Life = life });
 	}
 
-	void EffectSystem::Shockwave(const glm::vec3& ground, float radius, float life, float strength, float width, float facing, float halfArc)
+	void EffectSystem::Shockwave(const glm::vec3& ground, float radius, float life, float strength, float width, float facing, float halfArc, bool real)
 	{
 		if (m_Waves.size() < 64)
-			m_Waves.push_back({ .Ground = ground, .Radius = radius, .Life = life, .Strength = strength, .Width = width, .Facing = facing, .HalfArc = halfArc });
+			m_Waves.push_back({ .Ground = ground, .Radius = radius, .Life = life, .Strength = strength, .Width = width, .Facing = facing, .HalfArc = halfArc, .Real = real });
 	}
 
-	void EffectSystem::AirShockwave(const glm::vec3& center, float radius, float life, float strength, float width)
+	void EffectSystem::AirShockwave(const glm::vec3& center, float radius, float life, float strength, float width, bool real)
 	{
 		if (m_Waves.size() < 64)
-			m_Waves.push_back({ .Ground = center, .Radius = radius, .Life = life, .Strength = strength, .Width = width, .Air = true });
+			m_Waves.push_back({ .Ground = center, .Radius = radius, .Life = life, .Strength = strength, .Width = width, .Air = true, .Real = real });
 	}
 
-	void EffectSystem::Update(float dt)
+	void EffectSystem::Update(float dt, float real)
 	{
 		for (DecalMark& mark : m_Marks)
 			mark.Age += dt;
@@ -1319,7 +1365,7 @@ namespace Game
 		std::erase_if(m_Marks, [](const DecalMark& mark) { return mark.Age >= mark.Life; });
 		std::erase_if(m_Spikes, [](const SpikeMark& spike) { return spike.Age >= spike.Life; });
 		for (WaveMark& wave : m_Waves)
-			wave.Age += dt;
+			wave.Age += wave.Real ? real : dt;
 		std::erase_if(m_Waves, [](const WaveMark& wave) { return wave.Age >= wave.Life; });
 	}
 
@@ -1409,14 +1455,11 @@ namespace Game
 			result.Params = glm::vec4(-1.0f, 1.0f, inner, 0.9f);
 			Mark(result, life, 0.03f, startScale, endScale, 0.25f);
 		};
-		const auto shock = [&](float size, float life, float intensity = 1.2f)
+		const auto dust = [&](float size, float amount, const glm::vec3& tint)
 		{
-			const float extent = RingExtent(size, 0.09f);
-			GroundDecal result = decal(DecalShape::Ring, ground, glm::vec2(extent));
-			result.Color = glm::vec4(color * intensity, 1.0f);
-			result.Params = glm::vec4(0.09f, 0.0f, 0.0f, size / extent);
-			Mark(result, life, 0.01f, 0.2f, 1.0f, life * 0.8f);
+			DustSurge(ground, size, tint, amount, seed);
 		};
+		const glm::vec3 soot(0.55f, 0.5f, 0.46f);
 		const auto scorch = [&](const glm::vec3& center, float size, float life, float cooling)
 		{
 			GroundDecal result = decal(DecalShape::Scorch, center, glm::vec2(size));
@@ -1472,7 +1515,7 @@ namespace Game
 		case AbilityId::FirebombSkip:
 		case AbilityId::FirebombSkip2:
 			scorch(ground, radius * 0.5f, 4.0f, 0.5f);
-			shock(radius, 0.3f);
+			dust(radius, 1.0f, soot);
 			Shockwave(ground, radius * 1.4f, 0.42f, 0.12f, 0.24f);
 			break;
 		case AbilityId::PurpleFireball:
@@ -1500,7 +1543,7 @@ namespace Game
 			break;
 		case AbilityId::RuneBlast:
 			scorch(ground, radius * 0.45f, 3.0f, 0.8f);
-			shock(radius, 0.3f);
+			dust(radius, 1.0f, soot);
 			Shockwave(ground, radius * 1.3f, 0.4f, 0.1f, 0.22f);
 			break;
 		case AbilityId::RuneZone:
@@ -1508,7 +1551,6 @@ namespace Game
 			GroundDecal pool = decal(DecalShape::Glow, ground, glm::vec2(radius * 1.1f));
 			pool.Color = glm::vec4(color * 0.55f, 1.0f);
 			Mark(pool, 0.6f, 0.05f, 0.3f, 1.0f, 0.25f);
-			shock(radius, 0.45f, 0.7f);
 			break;
 		}
 		case AbilityId::StormStrike:
@@ -1525,7 +1567,6 @@ namespace Game
 			split.Roughness = 0.9f;
 			split.Params = glm::vec4(0.6f, 0.0f, 0.0f, 0.0f);
 			Mark(split, 3.0f, 0.02f, 0.6f, 1.0f, 0.1f, 2.5f);
-			shock(radius * 1.15f, 0.3f, 0.3f);
 			Shockwave(ground, radius * 1.7f, 0.32f, 0.1f, 0.3f);
 			break;
 		}
@@ -1547,28 +1588,25 @@ namespace Game
 			break;
 		}
 		case AbilityId::SwordShatter:
-			shock(radius, 0.3f, 0.8f);
-			Shockwave(ground, radius * 1.35f, 0.36f, 0.1f, 0.24f);
+		{
+			if (scale < 0.5f)
+				break;
+			GroundDecal split = decal(DecalShape::Cracks, ground, glm::vec2(radius * 1.05f));
+			split.Color = glm::vec4(color * 0.85f, 1.0f);
+			split.Tint = glm::vec4(0.03f, 0.05f, 0.05f, 0.7f);
+			split.Roughness = 0.45f;
+			split.Params = glm::vec4(0.75f, 1.0f, 0.0f, 0.0f);
+			Mark(split, 2.2f, 0.02f, 0.45f, 1.0f, 0.14f, 1.4f);
+			Shockwave(ground, radius * 1.3f, 0.36f, 0.1f, 0.24f);
 			break;
+		}
 		case AbilityId::Comet:
 		{
 			Mark(CraterDecal(ground, radius * 1.2f, CometCraterGlow, seed), CometCraterLife, 0.03f, 0.9f, 1.0f, 0.15f, CometCraterCooling);
-			shock(radius * 1.1f, 0.45f, 0.6f);
 			Mark(SpellMarkDecal({ .Center = ground, .Radius = radius, .Color = { 1.0f, 0.42f, 0.12f }, .Intensity = 0.6f, .Kind = SpellMarkKind::Comet, .Seed = seed }), 0.75f, 0.01f, 1.0f, 1.15f, 0.25f);
 			Shockwave(ground, radius * 1.8f, 0.6f, 0.26f, 0.45f);
 			break;
 		}
-		case AbilityId::Aftershock:
-			cracks(ground, radius * 0.9f, 6.0f, 1.0f);
-			shock(radius, 0.4f);
-			Mark(SpellMarkDecal({ .Center = ground, .Radius = radius, .Color = { 1.0f, 0.32f, 0.08f }, .Intensity = 0.85f, .Kind = SpellMarkKind::Aftershock, .Seed = seed }), 0.6f, 0.01f, 1.0f, 1.08f, 0.2f);
-			Shockwave(ground, radius * 1.3f, 0.5f, 0.2f, 0.4f);
-			break;
-		case AbilityId::Resonance:
-			Mark(SpellMarkDecal({ .Center = ground, .Radius = radius, .Color = { 1.0f, 0.72f, 0.28f }, .Intensity = 0.9f, .Kind = SpellMarkKind::Resonance, .Seed = seed }), 0.7f, 0.01f, 1.0f, 1.12f, 0.25f);
-			shock(radius, 0.35f, 1.0f);
-			Shockwave(ground, radius * 1.2f, 0.4f, 0.1f, 0.3f);
-			break;
 		case AbilityId::GravityWell:
 			break;
 		case AbilityId::Gust:
@@ -1581,7 +1619,7 @@ namespace Game
 			break;
 		case AbilityId::Firestrike:
 			scorch(ground, radius * 0.8f, 5.0f, 1.5f);
-			shock(radius, 0.35f);
+			dust(radius, 1.0f, soot);
 			break;
 		case AbilityId::Eruption:
 			scorch(ground, radius * 0.7f, 7.0f, 1.0f);
@@ -1590,7 +1628,7 @@ namespace Game
 		case AbilityId::FrostSpear:
 			frost(ground, 0.5f * scale, 2.8f);
 			if (scale >= SpearFullSize - 0.05f)
-				shock(SpearBurstRadius, 0.35f, 0.55f);
+				dust(SpearBurstRadius, 0.8f, glm::vec3(0.85f, 0.93f, 1.0f));
 			spike({ ground.x, ground.z }, 0.26f * scale, 97u, 1.3f, facing, 0.3f);
 			spikeRing(uint32_t(1.5f + 2.5f * scale), 0.16f * scale, 0.4f * scale, 0.11f * scale, 0.24f * scale, 1.2f, 0.35f, 0.75f);
 			break;
@@ -1620,12 +1658,11 @@ namespace Game
 			break;
 		case AbilityId::Slam:
 			cracks(ground, reach, 3.5f, 0.0f);
-			shock(reach, 0.3f);
+			dust(reach, 1.2f, soot);
 			break;
 		case AbilityId::PageStorm:
 		case AbilityId::ArcaneBurst:
 			runes(ground, radius, 0.8f, 0.0f, 0.85f, 1.05f);
-			shock(radius, 0.35f);
 			break;
 		case AbilityId::ArcaneRing:
 			runes(ground, radius, 0.8f, def.InnerRadius / std::max(def.ImpactRadius, 0.01f), 0.95f, 1.0f);

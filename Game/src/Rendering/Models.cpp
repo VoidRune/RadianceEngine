@@ -44,6 +44,8 @@ namespace Game
 		ability = CreditOf(ability);
 		switch (ability)
 		{
+		case AbilityId::Chronobreak:
+			return { 1.0f, 0.76f, 0.32f };
 		case AbilityId::CrystalSword:
 			return { 0.42f, 1.0f, 0.86f };
 		case AbilityId::ObsidianBlades:

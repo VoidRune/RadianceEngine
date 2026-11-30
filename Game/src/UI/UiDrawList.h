@@ -108,6 +108,7 @@ namespace Game
 		float MedallionY = 0.0f;
 		float MedallionRadius = 0.0f;
 		float Seed = 0.0f;
+		uint32_t Theme = 0;
 	};
 
 	struct TextLine

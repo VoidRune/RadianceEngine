@@ -161,6 +161,7 @@ namespace Game
 		case AbilityId::HexShield: return UiIcon::HexShield;
 		case AbilityId::Ashlings: return UiIcon::Ashling;
 		case AbilityId::AshlingDive: return UiIcon::Ashling;
+		case AbilityId::Chronobreak: return UiIcon::Hourglass;
 		default: return UiIcon::Gems;
 		}
 	}
@@ -188,6 +189,12 @@ namespace Game
 		case CardId::Brood: return UiIcon::Ashling;
 		case CardId::Stoked: return UiIcon::Heartburn;
 		case CardId::Cinderfuse: return UiIcon::FireRing;
+		case CardId::Chronobreak:
+		case CardId::LongerSilence:
+		case CardId::Unburdened:
+		case CardId::GlassPrison:
+		case CardId::Shatterpoint:
+			return UiIcon::Hourglass;
 		case CardId::ShatteringFinale: return UiIcon::Shard;
 		case CardId::ClusterBomb: return UiIcon::ArrowCluster;
 		case CardId::StickyFire: return UiIcon::Fireball;

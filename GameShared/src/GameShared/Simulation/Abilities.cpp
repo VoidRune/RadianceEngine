@@ -11,21 +11,6 @@ namespace Game
 {
 	namespace
 	{
-		void Resonate(World& world, const AbilityDef& ability, int32_t damage, const AbilityContext& context)
-		{
-			Vec2 center = ability.Kind == AbilityKind::Nova ? context.Origin : context.Target;
-			float radius = ability.ImpactRadius * context.AreaScale;
-			if (ability.Shape == StrikeShape::Line)
-			{
-				center = context.Target + Normalize(context.Direction) * (ability.Reach * context.AreaScale * 0.5f);
-				radius = ability.Reach * context.AreaScale * 0.6f;
-			}
-			else if (ability.Kind == AbilityKind::Nova)
-				radius = ability.Reach * context.AreaScale;
-			const int32_t pulse = std::max(1, int32_t(std::lround(float(damage) * ResonanceScale)));
-			world.SpawnResonance(ability, center, ability.ImpactDelay + ResonanceDelay, radius, pulse, ability.Push * ResonanceScale * context.PushScale, context);
-		}
-
 		void RuneStrike(World& world, AbilityId id, const AbilityDef& ability, int32_t damage, const AbilityContext& context)
 		{
 			if (context.Runes == 0)
@@ -57,10 +42,6 @@ namespace Game
 		const AbilityDef& ability = GetAbility(id);
 		const bool brawlDamage = context.Side == Team::Players;
 		const int32_t damage = ScaleDamage(context.BaseDamage >= 0 ? context.BaseDamage : brawlDamage ? ability.BrawlDamage : ability.Damage, context.DamageScale);
-		if (HasCard(context.Cards, CardId::ResonantGround) && ability.Spell && IsAreaSpell(id) && ability.Kind != AbilityKind::Projectile && id != AbilityId::GlacialNova && id != AbilityId::CrystalSword)
-			Resonate(world, ability, damage, context);
-		if (id == AbilityId::GlacialEruption && HasCard(context.Cards, CardId::ResonantGround))
-			Resonate(world, ability, damage, context);
 		switch (ability.Kind)
 		{
 		case AbilityKind::Projectile:
@@ -148,8 +129,8 @@ namespace Game
 			}
 			if (id == AbilityId::Comet && HasCard(context.Cards, CardId::Aftershock))
 			{
-				const AbilityDef& shock = GetAbility(AbilityId::Aftershock);
-				world.SpawnCardStrike(AbilityId::Aftershock, context.Target, AngleOf(context.Direction), ability.ImpactDelay + AftershockDelay, ability.ImpactRadius * AftershockRadius * context.AreaScale, shock.Push * context.PushScale, 0, true, context);
+				for (uint32_t pulse = 0; pulse < MoltenPulses; pulse++)
+					world.SpawnCardStrike(AbilityId::Aftershock, context.Target, AngleOf(context.Direction), ability.ImpactDelay + MoltenFirstDelay + MoltenInterval * float(pulse), ability.ImpactRadius * MoltenRadius * context.AreaScale, 0.0f, 0, false, context);
 			}
 			if (id == AbilityId::StormStrike && HasCard(context.Cards, CardId::ForkedLightning))
 				world.SpawnCardStrike(AbilityId::StormStrike, context.Target, AngleOf(context.Direction), ability.ImpactDelay + ForkedDelay, ability.ImpactRadius * context.AreaScale, ability.Push * ForkedScale * context.PushScale, HasCard(context.Cards, CardId::StaticCharge) ? PerkStatic : 0, true, context);

@@ -47,6 +47,15 @@ namespace Game
 		constexpr float ManaPrice = 0.2f;
 		constexpr float WaryHealth = 0.35f;
 		constexpr int32_t DodgeDamage = 10;
+
+		float ChronoPace(const ChronoStatus& chrono, uint32_t owner, uint32_t self)
+		{
+			if (!chrono.Active())
+				return 1.0f;
+			const float own = chrono.ScaleFor(self);
+			return own > 0.0f ? chrono.ShotScale(owner) / own : 0.0f;
+		}
+
 		constexpr float RollClearance = 0.3f;
 		constexpr float RollTurns[] = { 0.4f, -0.4f, 0.8f, -0.8f };
 		constexpr float BlinkReach = 3.5f;
@@ -290,7 +299,7 @@ namespace Game
 			if (id == CardId::Count)
 				continue;
 			const CardDef& card = GetCard(id);
-			float score = card.Rarity == CardRarity::Apex ? 3.0f : card.Rarity == CardRarity::Legendary ? 0.45f : card.Rarity == CardRarity::Rare ? 0.25f : 0.0f;
+			float score = card.Rarity == CardRarity::Forbidden ? 3.5f : card.Rarity == CardRarity::Apex ? 3.0f : card.Rarity == CardRarity::Legendary ? 0.45f : card.Rarity == CardRarity::Rare ? 0.25f : 0.0f;
 			if (card.Kind == CardKind::Upgrade)
 				score += 0.6f + (card.Spell == BrawlBasic ? 0.25f : 0.0f);
 			else
@@ -748,7 +757,10 @@ namespace Game
 				return;
 			if (match.AreAllies(m_PlayerId, replicated->Owner))
 				return;
-			m_Missiles.push_back({ replicated->NetId, place->Position, projectile.Velocity, projectile.Radius, projectile.Lifetime, AbilityId(projectile.Ability), projectile.Damage });
+			const float pace = ChronoPace(world.GetChrono(), replicated->Owner, m_PlayerId);
+			if (pace <= 0.0f)
+				return;
+			m_Missiles.push_back({ replicated->NetId, place->Position, projectile.Velocity * pace, projectile.Radius, projectile.Lifetime / pace, AbilityId(projectile.Ability), projectile.Damage });
 		});
 		const float dt = world.GetTickSeconds();
 		for (Seen& seen : m_Seen)
@@ -777,7 +789,10 @@ namespace Game
 			const Replicated* replicated = entities.TryGet<Replicated>(entity);
 			if (!replicated || strike.Shape != StrikeShape::Circle || match.AreAllies(m_PlayerId, strike.Owner))
 				return;
-			m_Zones.push_back({ replicated->NetId, place->Position, strike.Radius, strike.Remaining });
+			const float pace = ChronoPace(world.GetChrono(), strike.Owner, m_PlayerId);
+			if (pace <= 0.0f)
+				return;
+			m_Zones.push_back({ replicated->NetId, place->Position, strike.Radius, strike.Remaining / pace });
 		});
 		std::erase_if(m_Seen, [&](const Seen& seen) { return std::none_of(m_Missiles.begin(), m_Missiles.end(), [&](const Missile& missile) { return missile.NetId == seen.NetId; }) && std::none_of(m_Zones.begin(), m_Zones.end(), [&](const Zone& zone) { return zone.NetId == seen.NetId; }); });
 		for (const Zone& zone : m_Zones)
@@ -1345,6 +1360,15 @@ namespace Game
 				best.Charge = charge;
 			}
 		};
+		if (spell == AbilityId::Chronobreak)
+		{
+			uint32_t close = 0;
+			for (const Rival& rival : m_Rivals)
+				close += LengthSquared(rival.Position - m_Position) < 7.5f * 7.5f ? 1u : 0u;
+			if (close > 0 && !world.GetChrono().Active() && !world.IsChronoResting() && (m_Health < 0.6f || close >= 2))
+				consider(1.5f, m_Aim, 0.0f, NoPlayer, m_Position);
+			return best;
+		}
 		switch (def.Kind)
 		{
 		case AbilityKind::Projectile:

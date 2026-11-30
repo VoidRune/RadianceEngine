@@ -141,8 +141,7 @@ namespace Game
 			{ Cue::EarthCrack, "Sfx/Spell/EarthCrack", 3, World, Wide, 0.95f, 0.8f, 0.05f, 4, 0.5f, 175 },
 			{ Cue::EarthRise, "Sfx/Spell/EarthRise", 0, World, Medium, 0.75f, 0.6f, 0.05f, 4, 0.35f, 150 },
 			{ Cue::EarthCrumble, "Sfx/Spell/EarthCrumble", 2, World, Medium, 0.75f, 1.0f, 0.08f, 4, 0.45f, 145 },
-			{ Cue::EarthSkewer, "Sfx/Spell/EarthSkewer", 3, World, Medium, 0.85f, 1.0f, 0.08f, 4, 0.35f, 170 },
-		};
+			{ Cue::EarthSkewer, "Sfx/Spell/EarthSkewer", 3, World, Medium, 0.85f, 1.0f, 0.08f, 4, 0.35f, 170 },		};
 
 		constexpr bool CueDefsMatchIds()
 		{

@@ -142,6 +142,7 @@ namespace Game
 		Vec2 RecastAim;
 		float RecastReach = 0.0f;
 		float Static = 0.0f;
+		float Quake = 0.0f;
 		uint8_t Overload = 0;
 		uint8_t RecastAbility = UINT8_MAX;
 		int8_t BarrageSlot = -1;

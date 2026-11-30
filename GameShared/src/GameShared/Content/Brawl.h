@@ -1,5 +1,6 @@
 #pragma once
 #include "GameShared/Content/Cards.h"
+#include "GameShared/Content/Chrono.h"
 #include "GameShared/Content/Definitions.h"
 #include "GameShared/Content/Forge.h"
 #include "GameShared/Content/Pvp.h"
@@ -905,16 +906,32 @@ namespace Game
 		return (kind == AbilityKind::Projectile || kind == AbilityKind::Ground);
 	}
 
+	inline float SigilArea(CardMask cards, float scale)
+	{
+		if (HasCard(cards, CardId::WideSigils))
+			scale = GrowArea(scale, 1.0f + WideSigilsArea);
+		if (HasCard(cards, CardId::Epicenter))
+			scale = GrowArea(scale, 1.0f + EpicenterArea);
+		return scale;
+	}
+
 	inline float SwordAreaFromCards(CardMask cards)
 	{
-		const float sigils = 1.0f + (HasCard(cards, CardId::WideSigils) ? WideSigilsArea : 0.0f) + (HasCard(cards, CardId::Epicenter) ? EpicenterArea : 0.0f);
-		return (HasCard(cards, CardId::ColossusBlade) ? ColossusArea : 1.0f) * sigils;
+		return SigilArea(cards, HasCard(cards, CardId::ColossusBlade) ? ColossusArea : 1.0f);
 	}
 
 	inline bool IsAreaSpell(AbilityId id)
 	{
 		const AbilityDef& def = GetAbility(id);
 		return CreditOf(id) == AbilityId::CrystalSword || def.Kind == AbilityKind::Ground || def.Kind == AbilityKind::Nova || def.ImpactRadius > 0.0f;
+	}
+
+	inline bool Quakes(AbilityId id)
+	{
+		if (id >= AbilityId::Count)
+			return false;
+		const AbilityId spell = CreditOf(id);
+		return spell != AbilityId::CrystalSword && spell != AbilityId::Ashlings && GetAbility(spell).Spell && IsAreaSpell(spell);
 	}
 
 	inline void ApplyApex(PlayerTraits& traits, CardMask cards)
@@ -952,7 +969,6 @@ namespace Game
 
 	inline void ApplyCasting(PlayerTraits& traits, CardMask cards)
 	{
-		const float area = (HasCard(cards, CardId::WideSigils) ? WideSigilsArea : 0.0f) + (HasCard(cards, CardId::Epicenter) ? EpicenterArea : 0.0f);
 		for (uint32_t slot = 0; slot < AbilitySlots; slot++)
 		{
 			SkillTraits& skill = traits.Skills[slot];
@@ -960,7 +976,7 @@ namespace Game
 				continue;
 			if (IsAreaSpell(skill.Ability))
 			{
-				skill.AreaScale *= 1.0f + area;
+				skill.AreaScale = SigilArea(cards, skill.AreaScale);
 				if (HasCard(cards, CardId::Epicenter))
 					skill.DamageScale *= EpicenterDamage;
 			}
@@ -992,7 +1008,7 @@ namespace Game
 			traits.Skills[i + 1] = IsBrawlSpell(loadout.Spells[i]) ? MakeBrawlSkill(loadout.Spells[i], 1.0f) : SkillTraits{};
 			if (loadout.Spells[i] == AbilityId::CrystalSword && HasCard(loadout.Cards, CardId::ColossusBlade))
 			{
-				traits.Skills[i + 1].AreaScale *= ColossusArea;
+				traits.Skills[i + 1].AreaScale = GrowArea(traits.Skills[i + 1].AreaScale, ColossusArea);
 				traits.Skills[i + 1].CastTime *= ColossusPace;
 			}
 			if (loadout.Spells[i] == AbilityId::EarthSpike && HasCard(loadout.Cards, CardId::StoneBarrage))
@@ -1011,6 +1027,8 @@ namespace Game
 		traits.Dodge.Cooldown = BrawlDodgeCooldown;
 		ApplyCasting(traits, loadout.Cards);
 		ApplyApex(traits, loadout.Cards);
+		if (const AbilityId forbidden = ForbiddenSpell(HeldForbidden(loadout.Cards)); forbidden != AbilityId::Count)
+			traits.Skills[BrawlSlots + 1] = MakeBrawlSkill(forbidden, 1.0f);
 		return traits;
 	}
 
@@ -1044,6 +1062,10 @@ namespace Game
 		if (HasCard(loadout.Cards, id) || (card.Modes & InBrawl) == 0)
 			return false;
 		if (card.Rarity == CardRarity::Apex && (loadout.Cards & ApexMask) != 0)
+			return false;
+		if (IsForbidden(id) && (loadout.Cards & ForbiddenMask) != 0)
+			return false;
+		if (HasCard(ForbiddenUpgradeMask, id) && (loadout.Cards & ForbiddenUpgradeMask) != 0)
 			return false;
 		if (card.NeedsCard != CardId::Count && !HasCard(loadout.Cards, card.NeedsCard))
 			return false;

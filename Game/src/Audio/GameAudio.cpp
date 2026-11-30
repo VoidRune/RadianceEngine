@@ -184,6 +184,7 @@ namespace Game
 
 	void GameAudio::Reset()
 	{
+		EndChrono();
 		for (auto& [netId, tracked] : m_Tracked)
 			tracked.Loop.Stop(0.2f);
 		m_Tracked.clear();
@@ -539,6 +540,135 @@ namespace Game
 	{
 		PlayAt(Cue::FireImpact, position, 0.12f + 0.2f * strength, 1.35f + 0.3f * m_Random.Float());
 		PlayAt(Cue::WhooshLight, position, 0.08f + 0.1f * strength, 1.6f + 0.3f * m_Random.Float(), 0.04f);
+	}
+
+	void GameAudio::StartChrono(Vec2 position, bool own)
+	{
+		EndChrono();
+		m_Chrono = m_Engine.StartSnapshot({ .Buses = { { m_Buses.World, -28.0f, 380.0f }, { m_Buses.Ambience, -32.0f, 300.0f }, { m_Buses.Music, -26.0f, 450.0f } } }, 0.0f, 0.0f);
+		m_ChronoOn = true;
+		m_ChronoNear = own ? 1.0f : 0.8f;
+		m_ChronoWind = m_Bank->Play(Cue::GatewayHum, { .Volume = 0.42f * m_ChronoNear, .Pitch = 1.1f, .Looping = true, .Bus = m_Buses.Stingers, .FadeIn = 0.1f });
+		PlayFlat(Cue::WhooshHeavy, m_Buses.Stingers, 0.38f * m_ChronoNear, 0.45f);
+		PlayFlat(Cue::Chant, m_Buses.Stingers, 0.14f * m_ChronoNear, 0.7f);
+		for (uint32_t i = 0; i < 9; i++)
+			PlayFlat(Cue::GlassLight, m_Buses.Stingers, (0.04f + 0.014f * float(i)) * m_ChronoNear, 1.4f + 0.13f * float(i) + 0.1f * m_Random.Float(), 0.05f + 0.12f * float(i));
+		PlayAt(Cue::Bell, position, 0.12f, 1.5f, 0.4f);
+	}
+
+	void GameAudio::StopChrono()
+	{
+		if (!m_ChronoOn)
+			return;
+		m_Chrono.SetIntensity(1.0f);
+		m_ChronoWind.Stop(0.03f);
+		const float near = m_ChronoNear;
+		PlayFlat(Cue::Glass, m_Buses.Stingers, 0.85f * near, 0.7f);
+		PlayFlat(Cue::Glass, m_Buses.Stingers, 0.5f * near, 0.52f, 0.03f);
+		PlayFlat(Cue::GlassLight, m_Buses.Stingers, 0.4f * near, 1.35f, 0.02f);
+		PlayFlat(Cue::UiShatter, m_Buses.Stingers, 0.45f * near, 0.65f);
+		PlayFlat(Cue::WhooshHeavy, m_Buses.Stingers, 0.5f * near, 0.4f);
+		PlayFlat(Cue::Rumble, m_Buses.Stingers, 0.55f * near, 0.35f);
+		PlayFlat(Cue::Gong, m_Buses.Stingers, 0.38f * near, 0.28f, 0.02f);
+		for (uint32_t i = 0; i < 8; i++)
+			PlayFlat(Cue::GlassLight, m_Buses.Stingers, (0.06f + 0.05f * m_Random.Float()) * near, 1.5f + m_Random.Float(), 0.2f + 0.7f * m_Random.Float());
+		PlayFlat(Cue::Heartbeat, m_Buses.Stingers, 0.5f * near, 0.8f, 0.42f);
+		m_ChronoDrones.push_back(m_Bank->Play(Cue::GatewayHum, { .Volume = 0.2f * near, .Pitch = 0.3f, .Looping = true, .Bus = m_Buses.Stingers, .FadeIn = 0.6f, .Delay = 0.35f }));
+	}
+
+	void GameAudio::SlamChrono()
+	{
+		if (!m_ChronoOn)
+			return;
+		const float near = m_ChronoNear;
+		PlayFlat(Cue::Glass, m_Buses.Stingers, 0.6f * near, 0.85f);
+		PlayFlat(Cue::Rumble, m_Buses.Stingers, 0.55f * near, 0.45f);
+		PlayFlat(Cue::Gong, m_Buses.Stingers, 0.3f * near, 0.42f);
+		PlayFlat(Cue::Anvil, m_Buses.Stingers, 0.22f * near, 0.5f);
+		PlayFlat(Cue::Bell, m_Buses.Stingers, 0.1f * near, 2.95f, 0.04f);
+	}
+
+	void GameAudio::WakeChrono()
+	{
+		if (!m_ChronoOn)
+			return;
+		PlayFlat(Cue::WhooshLight, m_Buses.Stingers, 0.2f * m_ChronoNear, 0.7f);
+		m_ChronoDrones.push_back(m_Bank->Play(Cue::Heartbeat, { .Volume = 0.42f * m_ChronoNear, .Pitch = 0.78f, .Looping = true, .Bus = m_Buses.Stingers, .FadeIn = 0.3f }));
+		m_ChronoDrones.push_back(m_Bank->Play(Cue::Chant, { .Volume = 0.1f * m_ChronoNear, .Pitch = 0.55f, .Looping = true, .Bus = m_Buses.Stingers, .FadeIn = 0.8f }));
+	}
+
+	void GameAudio::StepChrono(Vec2 position)
+	{
+		PlayFlat(Cue::StepStone, m_Buses.Stingers, 0.5f * m_ChronoNear, 0.6f + 0.08f * m_Random.Float());
+		PlayFlat(Cue::Rumble, m_Buses.Stingers, 0.16f * m_ChronoNear, 1.3f);
+		PlayAt(Cue::GlassLight, position, 0.12f, 0.9f + 0.3f * m_Random.Float(), 0.03f);
+	}
+
+	void GameAudio::StrainChrono(float strain)
+	{
+		if (!m_ChronoOn)
+			return;
+		PlayFlat(Cue::Creak, m_Buses.Stingers, (0.08f + 0.22f * strain) * m_ChronoNear, 0.45f + 0.25f * m_Random.Float());
+		if (m_Random.Float() < 0.5f + 0.5f * strain)
+			PlayFlat(Cue::GlassLight, m_Buses.Stingers, (0.04f + 0.08f * strain) * m_ChronoNear, 0.7f + 0.5f * m_Random.Float(), 0.05f);
+	}
+
+	void GameAudio::FlakeChrono(Vec2 position)
+	{
+		PlayAt(Cue::GlassLight, position, 0.4f, 1.05f + 0.3f * m_Random.Float());
+		PlayAt(Cue::GlassLight, position, 0.22f, 1.6f + 0.3f * m_Random.Float(), 0.04f);
+	}
+
+	void GameAudio::SwellChrono()
+	{
+		if (!m_ChronoOn)
+			return;
+		m_ChronoSwell = m_Bank->Play(Cue::GatewayHum, { .Volume = 0.45f * m_ChronoNear, .Pitch = 0.4f, .Looping = true, .Bus = m_Buses.Stingers, .FadeIn = 0.42f });
+		PlayFlat(Cue::UiRift, m_Buses.Stingers, 0.22f * m_ChronoNear, 0.6f);
+		for (Timbre::Voice& drone : m_ChronoDrones)
+			drone.Stop(0.4f);
+		m_ChronoDrones.clear();
+	}
+
+	void GameAudio::ReleaseChrono(Vec2 position)
+	{
+		if (!m_ChronoOn)
+			return;
+		m_Chrono.Stop(0.15f);
+		m_ChronoSwell.Stop(0.06f);
+		for (Timbre::Voice& drone : m_ChronoDrones)
+			drone.Stop(0.1f);
+		m_ChronoDrones.clear();
+		PlayFlat(Cue::WhooshHeavy, m_Buses.Stingers, 0.5f * m_ChronoNear, 0.75f);
+		PlayFlat(Cue::Glass, m_Buses.Stingers, 0.5f * m_ChronoNear, 0.75f);
+		PlayFlat(Cue::GlassLight, m_Buses.Stingers, 0.3f * m_ChronoNear, 1.2f, 0.04f);
+		PlayFlat(Cue::Rumble, m_Buses.Stingers, 0.45f * m_ChronoNear, 0.55f);
+		PlayFlat(Cue::Gong, m_Buses.Stingers, 0.28f * m_ChronoNear, 0.55f);
+		PlayFlat(Cue::Bell, m_Buses.Stingers, 0.13f * m_ChronoNear, 1.0f, 0.03f);
+		PlayAt(Cue::Rumble, position, 0.3f, 0.7f, 0.0f, 4.0f);
+		m_ChronoOn = false;
+	}
+
+	void GameAudio::TickChrono(float world, float swell)
+	{
+		if (!m_ChronoOn)
+			return;
+		m_Chrono.SetIntensity(1.0f - world);
+		m_ChronoWind.SetPitch(0.22f + 0.88f * world);
+		m_ChronoSwell.SetPitch(0.4f + 0.95f * swell * swell);
+	}
+
+	void GameAudio::EndChrono()
+	{
+		m_ChronoWind.Stop(0.1f);
+		m_ChronoSwell.Stop(0.1f);
+		for (Timbre::Voice& drone : m_ChronoDrones)
+			drone.Stop(0.3f);
+		m_ChronoDrones.clear();
+		if (!m_ChronoOn)
+			return;
+		m_ChronoOn = false;
+		m_Chrono.Stop(0.4f);
 	}
 
 	void GameAudio::PlayLeviathan(Vec2 position)
@@ -924,9 +1054,7 @@ namespace Game
 			PlayAt(Cue::Bell, at, 0.4f, 0.8f, 0.15f);
 			break;
 		case AbilityId::Aftershock:
-			PlayAt(Cue::Rock, at, 0.9f, 0.6f);
-			PlayAt(Cue::FireImpact, at, 0.6f, 0.7f, 0.03f);
-			PlayAt(Cue::WhooshHeavy, at, 0.6f, 0.7f);
+			PlayAt(Cue::FireImpact, at, 0.25f, 0.8f);
 			break;
 		case AbilityId::Resonance:
 			PlayAt(Cue::ShockHit, at, 0.5f, 0.6f);

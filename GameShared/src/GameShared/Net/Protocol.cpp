@@ -364,6 +364,7 @@ namespace Game
 			writer.Write(state.RecastAim);
 			writer.Write(state.RecastReach);
 			writer.Write(state.Static);
+			writer.Write(state.Quake);
 			writer.Write(state.Overload);
 			writer.Write(state.RecastAbility);
 			writer.Write(state.BarrageSlot);
@@ -427,6 +428,7 @@ namespace Game
 			state.RecastAim = reader.ReadVec2();
 			state.RecastReach = reader.Read<float>();
 			state.Static = reader.Read<float>();
+			state.Quake = reader.Read<float>();
 			state.Overload = reader.Read<uint8_t>();
 			state.RecastAbility = reader.Read<uint8_t>();
 			state.BarrageSlot = reader.Read<int8_t>();
@@ -898,6 +900,13 @@ namespace Game
 		const GameStatus& status = message.Status;
 		writer.Write(status.Mode);
 		writer.Write(status.Map);
+		writer.Write(uint8_t(status.Chrono.Active() ? 1 : 0));
+		if (status.Chrono.Active())
+		{
+			writer.Write(status.Chrono.Clock);
+			writer.Write(QuantizeOwner(status.Chrono.Caster));
+			writer.Write(status.Chrono.Perks);
+		}
 		if (IsPvpMode(status.Mode))
 		{
 			writer.Write(status.Match);
@@ -978,6 +987,13 @@ namespace Game
 		status.Map = reader.Read<MapKind>();
 		if (status.Mode >= GameMode::Count || status.Map >= MapKind::Count)
 			return false;
+		status.Chrono = {};
+		if (reader.Read<uint8_t>() != 0)
+		{
+			status.Chrono.Clock = reader.Read<float>();
+			status.Chrono.Caster = DequantizeOwner(reader.Read<uint8_t>());
+			status.Chrono.Perks = reader.Read<uint8_t>();
+		}
 		if (IsPvpMode(status.Mode))
 		{
 			status.Match = reader.Read<MatchPhase>();

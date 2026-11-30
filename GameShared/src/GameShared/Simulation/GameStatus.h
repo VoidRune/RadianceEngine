@@ -1,5 +1,6 @@
 #pragma once
 #include "GameShared/Content/Brawl.h"
+#include "GameShared/Content/Chrono.h"
 #include "GameShared/Content/GameMode.h"
 #include "GameShared/Content/Pvp.h"
 #include "GameShared/Content/Shardfall.h"
@@ -22,5 +23,6 @@ namespace Game
 		BrawlStatus Brawl;
 		RunStatus Run;
 		uint16_t HubFalls = 0;
+		ChronoStatus Chrono;
 	};
 }

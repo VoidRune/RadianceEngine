@@ -193,6 +193,11 @@ namespace Game
 		AshlingCall,
 		AshlingStrike,
 		AshlingLand,
+		Tremor,
+		ChronoStep,
+		ChronoRelease,
+		ChronoAir,
+		ChronoFlake,
 		Count,
 	};
 
@@ -216,12 +221,13 @@ namespace Game
 		void Converge(uint64_t key, const glm::vec3& target, float radius, float rate, float life, float dt, float size = 1.0f, ParticleKind kind = ParticleKind::Mote, const glm::vec3& tint = glm::vec3(1.0f), float swirl = 0.0f, float arrive = 1.0f);
 		void FlameRing(const glm::vec3& center, float radius, float power, const glm::vec3& hue, float spin);
 		void CometCrater(const glm::vec3& center, float radius);
+		void DustSurge(const glm::vec3& center, float radius, const glm::vec3& tint, float amount = 1.0f, uint32_t seed = 0);
 		void Mark(const GroundDecal& decal, float life, float fadeIn = 0.05f, float startScale = 1.0f, float endScale = 1.0f, float growTime = 0.25f, float cooling = 0.0f);
 		void Spike(const glm::vec3& base, float height, float yaw, float lean, uint32_t variant, float life);
-		void Shockwave(const glm::vec3& ground, float radius, float life, float strength, float width = 0.25f, float facing = 0.0f, float halfArc = 3.1416f);
-		void AirShockwave(const glm::vec3& center, float radius, float life, float strength, float width = 0.2f);
+		void Shockwave(const glm::vec3& ground, float radius, float life, float strength, float width = 0.25f, float facing = 0.0f, float halfArc = 3.1416f, bool real = false);
+		void AirShockwave(const glm::vec3& center, float radius, float life, float strength, float width = 0.2f, bool real = false);
 		void Impact(AbilityId ability, const glm::vec3& ground, float facing, float scale, const glm::vec3& color, uint32_t seed, const HeightAt& heightAt, float power = 0.0f);
-		void Update(float dt);
+		void Update(float dt, float real);
 		void Draw(WorldRenderer& renderer, const SpellMeshes& meshes) const;
 		void EndFrame();
 		void Clear();
@@ -268,6 +274,7 @@ namespace Game
 			float HalfArc = 3.1416f;
 			float Age = 0.0f;
 			bool Air = false;
+			bool Real = false;
 		};
 
 		struct ConvergeState

@@ -90,6 +90,7 @@ namespace Game
 		constexpr uint32_t SwordSmearSteps = 28;
 		constexpr float SwordSmearOverlap = 0.6f;
 		constexpr float SwordSmearGlow = 0.07f;
+		constexpr float SwordSmearBack = 0.45f;
 		constexpr uint32_t SwordPieceCount = 16;
 		constexpr uint32_t SwordSpireCount = 8;
 		constexpr float SwordClusterSize = 0.62f;
@@ -106,9 +107,6 @@ namespace Game
 		constexpr float SwordTrailHold = 0.1f;
 		constexpr float SwordTellSelf = 0.1f;
 		constexpr float SwordTellRival = 0.28f;
-		constexpr float SwordTellMoving = 0.4f;
-		constexpr float SwordTellMaxSpeed = 10.0f;
-		constexpr float SwordTellSmoothing = 12.0f;
 		constexpr float SwordCleaveKick = 1.4f;
 		constexpr float SwordCleaveTrauma = 0.18f;
 		constexpr float SwordShatterKick = 1.0f;
@@ -499,6 +497,7 @@ namespace Game
 		PostProcess& post = m_App.GetWorldRenderer().GetPost();
 		post.Vignette = 0.0f;
 		post.Desaturation = 0.0f;
+		m_App.GetGameAudio().EndChrono();
 		m_Server.reset();
 		m_App.GetSteam().CloseLobby(m_LobbyTicket);
 		m_App.GetWindow().SetCursorMode(Rdn::CursorMode::Normal);
@@ -698,7 +697,8 @@ namespace Game
 		if (m_Leaving)
 			return;
 		UpdateSteam(dt);
-		m_Time += dt;
+		m_RealDt = dt;
+		m_Time += dt * m_Chrono.World;
 		m_FpsFrames++;
 		if ((m_FpsWindow += dt) >= 0.5f)
 		{
@@ -739,14 +739,15 @@ namespace Game
 		}
 		m_BannerTime = std::max(m_BannerTime - dt, 0.0f);
 		m_WishCooldown = std::max(m_WishCooldown - dt, 0.0f);
+		UpdateChrono(dt);
 		UpdateCamera(dt);
 		m_AimPoint = MouseAimPoint();
 		UpdateInteractions();
 		UpdateChess();
 		UpdatePortals(dt);
 		UpdateArena(dt);
-		m_App.GetWorldRenderer().GetParticles().Advance(dt);
-		UpdateEffects(dt);
+		m_App.GetWorldRenderer().GetParticles().Advance(dt * m_Chrono.World);
+		UpdateEffects(dt * m_Chrono.World);
 		UpdateFeedback(dt);
 		UpdateRunFeel(dt);
 		UpdateDanger(dt);
@@ -1027,6 +1028,8 @@ namespace Game
 			input.Buttons |= uint8_t(InputButton::Dodge);
 		m_LastMove = input.Move;
 		input.Buttons |= std::exchange(m_LatchedButtons, uint8_t(0));
+		if ((m_App.GetSettings().ChronoStage == 1 && m_Client.GetSession().Mode != GameMode::Brawl) || m_App.GetSettings().ChronoStage == 3)
+			ChronoStageInput(input);
 		if (m_App.GetSettings().SwordStage && std::fmod(m_SwordStageClock, SwordStageCycle) < SwordStageHold)
 			input.Buttons |= uint8_t(InputButton::Skill1);
 		if (m_App.GetSettings().AshlingStage != 0 && m_App.GetSettings().AshlingStage != 3 && m_Client.GetTraits().Skills[1].Ability == AbilityId::Ashlings && std::fmod(m_AshlingStageClock, AshlingStageCycle) < 0.12f)
@@ -1176,6 +1179,8 @@ namespace Game
 		}
 		else if (level)
 			target = Ground(level->PlayerSpawn);
+		if (m_App.GetSettings().ChronoStage == 3 && m_Chrono.Active)
+			target = ChronoCasterFeet();
 		m_CameraGlide = aloft ? CameraGlideSeconds : std::max(m_CameraGlide - dt, 0.0f);
 		if (!m_CameraPlaced || m_Fade > 0.5f || (m_CameraGlide <= 0.0f && LengthSquared(Vec2(target.x - m_CameraTarget.x, target.z - m_CameraTarget.z)) > 25.0f))
 			m_CameraTarget = target;
@@ -1309,7 +1314,7 @@ namespace Game
 
 	void SessionState::UpdateEffects(float dt)
 	{
-		m_Effects->Update(dt);
+		m_Effects->Update(dt, m_RealDt);
 		if (constexpr float Period = 40.0f; m_App.GetSettings().GrassStage && std::floor((m_Time + Period - 5.0f) / Period) != std::floor((m_Time - dt + Period - 5.0f) / Period))
 		{
 			const glm::vec3 right = glm::normalize(glm::vec3(m_Camera.View[0][0], 0.0f, m_Camera.View[2][0]));
@@ -1337,8 +1342,8 @@ namespace Game
 			fx.Push = {};
 			fx.SinceHit += dt;
 			fx.Flash = std::max(fx.Flash - dt, 0.0f);
-			fx.Age += fx.Stop > 0.0f ? 0.0f : dt;
-			fx.Stop = std::max(fx.Stop - dt, 0.0f);
+			fx.Age += fx.Stop > 0.0f ? 0.0f : ChronoStep(fx.Last, dt);
+			fx.Stop = std::max(fx.Stop - (m_Chrono.Active && fx.Last.Kind == EntityKind::Player && fx.Last.Owner == m_Chrono.CasterId ? m_RealDt : dt), 0.0f);
 			const float health = float(fx.Last.Health) / 255.0f;
 			fx.TrailHold = std::max(fx.TrailHold - dt, 0.0f);
 			fx.BloodFlash = std::max(fx.BloodFlash - dt * 2.5f, 0.0f);
@@ -1356,9 +1361,11 @@ namespace Game
 				AshlingMoments(fx, entity, inserted, dt);
 			else if (!inserted && entity.Kind == EntityKind::Player && entity.Has(EntityFlags::Dashing) && !fx.Last.Has(EntityFlags::Dashing) && !entity.Has(EntityFlags::Dead))
 				m_Effects->Burst(Fx::Dodge, Ground(entity.Position, 0.1f));
+			if (!inserted && entity.Kind == EntityKind::Player && entity.Has(EntityFlags::Quaking) && !entity.Has(EntityFlags::Dead))
+				m_Effects->Trail(Fx::Tremor, entity.NetId, Ground(entity.Position, 0.05f), dt);
 			if (!inserted && entity.Kind == EntityKind::Player)
 			{
-				const float clocked = fx.Stop > 0.0f ? 0.0f : dt;
+				const float clocked = fx.Stop > 0.0f ? 0.0f : ChronoStep(entity, dt);
 				SpearMoments(fx, entity, clocked);
 				SpikeMoments(fx, entity, clocked);
 				FireballMoments(fx, entity, clocked);
@@ -1591,7 +1598,7 @@ namespace Game
 			if (exact)
 				flight.Height = target;
 			else
-				flight.Height = target >= flight.Height ? std::min(target, flight.Height + ProjectileClimb * dt) : std::max(target, flight.Height - ProjectileSink * dt);
+				flight.Height = target >= flight.Height ? std::min(target, flight.Height + ProjectileClimb * ChronoStep(entity, dt)) : std::max(target, flight.Height - ProjectileSink * ChronoStep(entity, dt));
 		}
 		std::erase_if(m_ProjectileHeights, [](const auto& item) { return !item.second.Seen; });
 		std::erase_if(m_SpearPaths, [this](const auto& item) { return !m_Fx.contains(item.first); });
@@ -1737,6 +1744,39 @@ namespace Game
 		renderer.DrawTrail(uint64_t(seed) | (25ull << 40), position, ProjectileTrail(AbilityId::Comet, 0.0f, grow));
 		renderer.DrawLight({ .Position = position, .Radius = 4.5f * grow, .Color = CometLight * (SpellLightGain * 0.8f) });
 		DrawGroundGlow(renderer, target, MeteorGlowRadius * scale * (0.3f + 0.35f * progress), { 1.5f, 0.45f, 0.1f }, 0.1f + 0.55f * progress * progress);
+	}
+
+	void SessionState::MoltenCrater(const glm::vec3& ground, float radius, uint32_t seed)
+	{
+		for (const Flame& flame : m_Flames)
+			if (flame.Molten && glm::distance(flame.Position, ground) < radius)
+				return;
+		GroundDecal pool;
+		pool.Center = ground;
+		pool.Extent = glm::vec2(radius * 1.1f);
+		pool.Depth = 0.75f;
+		pool.Shape = DecalShape::Scorch;
+		pool.Color = glm::vec4(1.8f, 0.62f, 0.15f, 1.0f);
+		pool.Tint = glm::vec4(0.03f, 0.022f, 0.018f, 0.8f);
+		pool.Roughness = 0.95f;
+		pool.Params = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+		pool.Seed = seed ^ 0x5BD1E995u;
+		m_Effects->Mark(pool, MoltenSeconds + 1.5f, 0.12f, 0.8f, 1.0f, 0.25f, 0.45f);
+		const auto unit = [seed](uint32_t index)
+		{
+			uint32_t x = seed * 0x9E3779B1u + index * 0x85EBCA77u + 0x3C6EF372u;
+			x ^= x >> 15;
+			x *= 0x2C1B3C6Du;
+			x ^= x >> 12;
+			return float(x & 0xFFFFu) / 65535.0f;
+		};
+		constexpr uint32_t Tongues = 5;
+		for (uint32_t k = 0; k < Tongues; k++)
+		{
+			const float angle = 6.2832f * (float(k) + 0.5f * unit(k * 4u)) / float(Tongues);
+			const float reach = radius * (k == 0 ? 0.0f : 0.35f + 0.35f * unit(k * 4u + 1u));
+			m_Flames.push_back({ ground + glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * reach + glm::vec3(0.0f, 0.05f, 0.0f), MoltenSeconds * (0.75f + 0.25f * unit(k * 4u + 2u)), m_FlameKeys++, k == 0 ? 0.6f : 0.4f, true });
+		}
 	}
 
 	void SessionState::CometLanded(const glm::vec3& ground, float radius, float scale, uint32_t seed)
@@ -2206,6 +2246,14 @@ namespace Game
 		if (!fx.SwordHeld)
 			sword.Grip += glm::vec3(0.0f, 0.35f * (1.0f - fx.SwordShow), 0.0f);
 		DrawCrystalSword(renderer, m_SpellMeshes, sword, m_Time, entity.NetId);
+		const glm::vec3 body = BodyBase(entity);
+		const glm::vec3 ahead = Heading(fx.SwordFacing);
+		const auto frontness = [&](const glm::vec3& tip)
+		{
+			const glm::vec3 offset(tip.x - body.x, 0.0f, tip.z - body.z);
+			const float along = glm::dot(offset, ahead) / std::max(glm::length(offset), 1e-3f);
+			return std::clamp((along + SwordSmearBack) / SwordSmearBack, 0.0f, 1.0f);
+		};
 		for (uint32_t k = 0; k + 1 < fx.SwordHistoryCount; k++)
 		{
 			const auto& [gripA, tipA] = fx.SwordHistory[k];
@@ -2224,7 +2272,10 @@ namespace Game
 				const float age = (float(k) + t) / float(SwordHistorySize);
 				const glm::vec3 tip = glm::mix(tipA, tipB, t);
 				const glm::vec3 grip = glm::mix(gripA, gripB, t);
-				DrawStreak(renderer, glm::mix(grip, tip, 0.3f), tip, width, SwordCrystal * (SwordSmearGlow * fast * (1.0f - age) * share * float(steps) * SwordSmearOverlap));
+				const float front = frontness(tip);
+				if (front <= 0.0f)
+					continue;
+				DrawStreak(renderer, glm::mix(grip, tip, 0.3f), tip, width, SwordCrystal * (SwordSmearGlow * fast * front * (1.0f - age) * share * float(steps) * SwordSmearOverlap));
 			}
 		}
 		const SwordPhase phase = SwordPhase(fx.SwordPhase);
@@ -2236,12 +2287,7 @@ namespace Game
 		const float progress = std::clamp(fx.SwordClock / std::max(fx.SwordWindup, 1e-3f), 0.0f, 1.0f);
 		const float tell = (own ? SwordTellSelf : SwordTellRival) * (0.5f + 0.5f * progress);
 		const glm::vec3 base = Ground(entity.Position);
-		const Vec2 move = own ? m_LastMove : fx.SwordMove;
-		const float pace = Length(move);
-		const float moving = own ? SwordLungeInput : SwordTellMoving;
-		const float toward = pace > moving ? std::clamp((Dot(move / pace, FromAngle(entity.Facing)) - SwordLungeCone) / (1.0f - SwordLungeCone), 0.0f, 1.0f) : 0.0f;
-		const float lunge = toward * (own ? SwordLungeDistance(fx.SwordSwing, m_AimDistance) : def.Lunge);
-		const float reach = def.Reach * area + lunge;
+		const float reach = def.Reach * area;
 		if (fx.SwordSwing == AbilityId::SwordCleave)
 			DrawLaneTelegraph(renderer, base, entity.Facing, reach, def.Width * area, SwordCrystal, tell, progress);
 		else
@@ -2273,14 +2319,22 @@ namespace Game
 		SwordPhase phase = SwordPhase(fx.SwordPhase);
 		if (!((phase == SwordPhase::Windup && fx.SwordClock >= fx.SwordWindup - SwordStrike) || phase == SwordPhase::Release))
 			fx.SwordFacing = entity.Facing;
-		const SwordFrame frame = FrameOf(BodyBase(entity), fx.SwordFacing, SwordScale * area);
+		const glm::vec3 body = BodyBase(entity);
+		const SwordFrame frame = FrameOf(body, fx.SwordFacing, SwordScale * area);
 		bool snap = phase == SwordPhase::Hidden;
-		fx.SwordClock += dt;
-		if (dt > 0.0f)
+		if (!snap)
 		{
-			const Vec2 velocity = ClampLength((entity.Position - fx.Last.Position) / dt, SwordTellMaxSpeed);
-			fx.SwordMove += (velocity - fx.SwordMove) * std::min(1.0f, dt * SwordTellSmoothing);
+			const glm::vec3 carried = body - fx.SwordBase;
+			fx.SwordDrawn.Grip += carried;
+			fx.SwordFrom.Grip += carried;
+			for (uint32_t k = 0; k < fx.SwordHistoryCount; k++)
+			{
+				fx.SwordHistory[k].first += carried;
+				fx.SwordHistory[k].second += carried;
+			}
 		}
+		fx.SwordBase = body;
+		fx.SwordClock += dt;
 		fx.SwordIdle = swinging ? 0.0f : fx.SwordIdle + dt;
 		const auto enter = [&](SwordPhase next)
 		{
@@ -2601,11 +2655,61 @@ namespace Game
 		}
 	}
 
+	void SessionState::EruptCrystals(const EntityState& strike)
+	{
+		const float scale = strike.GetScale();
+		const float radius = GetAbility(AbilityId::SwordShatter).ImpactRadius * scale;
+		const glm::vec3 up(0.0f, 1.0f, 0.0f);
+		const uint32_t base = SwordHash(strike.NetId, 0x51A7u);
+		const auto random = [&](uint32_t index) { return float(SwordHash(base, index) & 0xFFFFu) / 65535.0f; };
+		const auto erupt = [&](Vec2 spot, float lean, float size, bool cluster, uint32_t key)
+		{
+			const Vec2 offset = spot - strike.Position;
+			const float distance = Length(offset);
+			const glm::vec3 out = distance > 1e-3f ? glm::vec3(offset.x, 0.0f, offset.y) / distance : Heading(strike.Facing);
+			SwordSpire spire;
+			spire.Base = Ground(spot);
+			spire.Axis = glm::normalize(up + out * lean);
+			spire.Yaw = random(key) * 6.2832f;
+			spire.Size = size;
+			spire.Delay = 0.02f + 0.11f * distance / std::max(radius, 0.1f) + 0.03f * random(key + 1u);
+			spire.Life = 0.8f + 0.3f * random(key + 2u);
+			spire.Variant = uint32_t(random(key + 3u) * 7.0f);
+			spire.Cluster = cluster;
+			spire.Seed = base + key;
+			m_SwordSpires.push_back(spire);
+		};
+		erupt(strike.Position, 0.15f, SwordClusterSize * 1.25f * scale, true, 0u);
+		constexpr uint32_t Inner = 5;
+		constexpr uint32_t Outer = 9;
+		for (uint32_t k = 0; k < Inner; k++)
+		{
+			const uint32_t key = 64u + k * 8u;
+			const float angle = strike.Facing + 6.2832f * (float(k) + 0.6f * random(key)) / float(Inner);
+			const Vec2 spot = strike.Position + FromAngle(angle) * (radius * (0.3f + 0.2f * random(key + 4u)));
+			erupt(spot, 0.35f + 0.25f * random(key + 5u), SwordClusterSize * (0.55f + 0.3f * random(key + 6u)) * scale, true, key);
+		}
+		for (uint32_t k = 0; k < Outer; k++)
+		{
+			const uint32_t key = 512u + k * 8u;
+			const float angle = strike.Facing + 6.2832f * (float(k) + 0.8f * random(key)) / float(Outer);
+			const Vec2 spot = strike.Position + FromAngle(angle) * (radius * (0.62f + 0.3f * random(key + 4u)));
+			erupt(spot, 0.7f + 0.45f * random(key + 5u), (1.0f + 0.9f * random(key + 6u)) * scale, false, key);
+			if (k % 3 == 0)
+				m_Effects->Burst(Fx::SwordDust, Ground(spot, 0.1f), up, scale);
+		}
+		m_Effects->AirShockwave(Ground(strike.Position, 0.6f), 1.6f * scale, 0.32f, 0.08f, 0.22f);
+		if (strike.Owner == m_Client.GetPlayerId())
+			AddTrauma(SwordCleaveTrauma * 0.6f);
+	}
+
 	void SessionState::SwordStruck(const EntityState& strike)
 	{
 		const AbilityId ability = AbilityOf(strike);
 		const AbilityDef& def = GetAbility(ability);
 		const float scale = strike.GetScale();
+		if (ability == AbilityId::SwordShatter && scale >= 0.5f)
+			EruptCrystals(strike);
 		EntityFx* owner = nullptr;
 		if (const EntityState* body = FindBody(strike.Owner))
 			if (const auto it = m_Fx.find(body->NetId); it != m_Fx.end())
@@ -2904,6 +3008,9 @@ namespace Game
 		if (entity.Kind == EntityKind::Effect && !entity.Has(EntityFlags::Pending) && CreditOf(AbilityOf(entity)) == AbilityId::Firebomb && AbilityOf(entity) != AbilityId::FirebombFlame)
 			if (const PlayerInfo* info = m_Client.FindPlayer(entity.Owner); info && HasCard(info->Cards, CardId::StickyFire))
 				m_Flames.push_back({ Ground(entity.Position, 0.05f), StickyFirstDelay + StickyInterval * float(StickyPulses - 1) + 0.25f, m_FlameKeys++ });
+		if (entity.Kind == EntityKind::Effect && !entity.Has(EntityFlags::Pending) && AbilityOf(entity) == AbilityId::Comet)
+			if (const PlayerInfo* info = m_Client.FindPlayer(entity.Owner); info && HasCard(info->Cards, CardId::Aftershock))
+				MoltenCrater(Ground(entity.Position), GetAbility(AbilityId::Comet).ImpactRadius * entity.GetScale() * MoltenRadius, entity.NetId);
 		if (entity.Kind != EntityKind::Effect || entity.Has(EntityFlags::Pending))
 			return;
 		const AbilityId ability = AbilityOf(entity);
@@ -2973,7 +3080,7 @@ namespace Game
 		for (Flame& flame : m_Flames)
 		{
 			flame.Life -= dt;
-			m_Effects->Trail(Fx::Campfire, (6ull << 40) | flame.Key, flame.Position, dt, 0.85f);
+			m_Effects->Trail(Fx::Campfire, (6ull << 40) | flame.Key, flame.Position, dt, flame.Scale);
 		}
 		std::erase_if(m_Flames, [](const Flame& flame) { return flame.Life <= 0.0f; });
 		for (FireballBurst& burst : m_FireballBursts)
@@ -3148,7 +3255,7 @@ namespace Game
 				if (const std::optional<Fx> trail = TrailFor(ability))
 				{
 					const glm::vec3 tint = ability == AbilityId::PurpleFireball ? FireballFlameTint(entity.GetChargePower()) : glm::vec3(1.0f);
-					m_Effects->Trail(*trail, entity.NetId, ProjectilePoint(entity), dt, IsChargedShot(ability) ? entity.GetScale() : 1.0f, tint);
+					m_Effects->Trail(*trail, entity.NetId, ProjectilePoint(entity), ChronoStep(entity, dt), IsChargedShot(ability) ? entity.GetScale() : 1.0f, tint);
 				}
 				if (ability == AbilityId::FrostSpear && entity.GetScale() >= SpearLaneSize)
 				{
@@ -3186,7 +3293,7 @@ namespace Game
 				{
 					const float delay = GetAbility(AbilityOf(entity)).ImpactDelay;
 					if (const float age = PendingAge(entity); age >= 0.0f)
-						m_Effects->Trail(Fx::MeteorTrail, entity.NetId, MeteorPoint(entity, delay > 0.0f ? std::clamp(age / delay, 0.0f, 1.0f) : 1.0f), dt);
+						m_Effects->Trail(Fx::MeteorTrail, entity.NetId, MeteorPoint(entity, delay > 0.0f ? std::clamp(age / delay, 0.0f, 1.0f) : 1.0f), ChronoStep(entity, dt));
 				}
 				else if (entity.Has(EntityFlags::Pending) && CreditOf(AbilityOf(entity)) == AbilityId::Firebomb)
 					if (const std::optional<glm::vec3> bomb = LobPoint(entity, AgeOf(entity.NetId)))
@@ -3394,6 +3501,12 @@ namespace Game
 				if (entity.NetId == m_Client.GetPlayerNetId() && slot >= 0)
 					input.Windup = SwingWindup(m_Client.GetTraits().Skills[size_t(slot)], ability);
 			}
+			if (m_Chrono.Active && entity.Owner == m_Chrono.CasterId && m_Chrono.Clock < ChronoWake && !input.Dead)
+			{
+				input.Attacking = true;
+				input.Attack = PlayerAttackAnim(AbilityId::Chronobreak);
+				input.Windup = ChronoStill;
+			}
 			const bool stomping = std::any_of(m_NovaFields.begin(), m_NovaFields.end(), [&](const NovaField& field) { return field.Owner == entity.Owner && field.Erupt >= 0.0f && field.Erupt < NovaStompSeconds; });
 			if (!input.Attacking && !input.Dead && stomping)
 			{
@@ -3444,7 +3557,7 @@ namespace Game
 			}
 			if (fx.Last.Kind == EntityKind::Player && fx.Last.Has(EntityFlags::Attacking) && fx.Last.Variant < uint8_t(AbilityId::Count))
 				fx.Cast = AbilityId(fx.Last.Variant);
-			fx.Animator.Update(*m_Characters, input, fx.Stop > 0.0f ? 0.0f : dt);
+			fx.Animator.Update(*m_Characters, input, fx.Stop > 0.0f ? 0.0f : ChronoStep(fx.Last, dt));
 		}
 		for (Corpse& corpse : m_Corpses)
 		{
@@ -3608,6 +3721,8 @@ namespace Game
 		renderer.Begin(m_Camera, m_Lighting, m_Overview ? 0.0f : m_CameraTarget.y, !m_Overview && !m_Lighting.Floating && level->Kind != MapKind::Caldera);
 		renderer.SetGroundRelief(m_LevelRenderer.GetRelief());
 		renderer.SetSight(m_CameraTarget, !m_Overview);
+		if (m_Chrono.Active || m_Chrono.Fade > 0.0f)
+			renderer.SetChrono(ChronoLook());
 		m_LevelRenderer.Draw(renderer, *level, ComputeView());
 		if (level->Kind == MapKind::Hub)
 			for (const EntityState& entity : m_Client.GetEntities())
@@ -3674,6 +3789,8 @@ namespace Game
 		DrawVoidWells(renderer);
 		DrawShields(renderer);
 		DrawWards(renderer);
+		if (m_Chrono.Active)
+			DrawChrono(renderer);
 		for (const EntityState& entity : m_Client.GetEntities())
 			DrawEntity(renderer, entity);
 		DrawCorpses(renderer);
@@ -3879,7 +3996,7 @@ namespace Game
 		const CharacterLook& look = m_Characters->ForPlayer(LookOf(entity));
 		const bool dead = entity.Has(EntityFlags::Dead);
 		const glm::vec3 color = ColorOf(entity.Owner);
-		const glm::vec4 accent(glm::pow(color, glm::vec3(2.2f)), PlayerRim);
+		const glm::vec4 accent = ChronoAccent(entity, glm::vec4(glm::pow(color, glm::vec3(2.2f)), PlayerRim));
 		const CharacterPose pose = DrawCharacterModel(renderer, *m_Characters, look, *animator, base, entity.Facing, look.Scale, CharacterTint(entity), 0.0f, accent, HitLight(entity), BodyDissolve(entity), dead ? 0u : MeshHero);
 		if (dead)
 		{
@@ -5520,12 +5637,6 @@ namespace Game
 			mark.Intensity = (aiming ? 0.45f : 0.5f + 0.25f * progress) * (ability == AbilityId::Firebomb ? 1.0f : 0.75f);
 			mark.Appear = aiming ? 1.0f : std::clamp(age / 0.15f, 0.0f, 1.0f);
 			break;
-		case AbilityId::Aftershock:
-			mark.Kind = SpellMarkKind::Aftershock;
-			mark.Color = { 1.0f, 0.32f, 0.08f };
-			mark.Intensity = 0.5f + 0.25f * progress;
-			mark.Appear = std::clamp(age / 0.12f, 0.0f, 1.0f);
-			break;
 		case AbilityId::GeodeToss:
 			mark.Kind = SpellMarkKind::Comet;
 			mark.Color = { 1.0f, 0.6f, 0.22f };
@@ -5537,12 +5648,6 @@ namespace Game
 			mark.Color = { 1.0f, 0.3f, 0.12f };
 			mark.Intensity = 0.55f + 0.35f * progress;
 			mark.Appear = std::clamp(age / 0.15f, 0.0f, 1.0f);
-			break;
-		case AbilityId::Resonance:
-			mark.Kind = SpellMarkKind::Resonance;
-			mark.Color = { 1.0f, 0.72f, 0.28f };
-			mark.Intensity = 0.42f + 0.3f * progress;
-			mark.Appear = std::clamp(age / 0.25f, 0.0f, 1.0f);
 			break;
 		default:
 			return false;
@@ -5881,6 +5986,7 @@ namespace Game
 		DrawLavaWarning();
 		DrawSkyWarnings();
 		DrawWorldUi();
+		DrawLetterbox();
 		ui.SetLayer(UiLayer::Hud);
 		if (!(status.Mode == GameMode::Shardfall && IsRunOver(status.Run.Phase) && status.Run.PhaseClock >= 1.0f && !m_Paused))
 		{
@@ -5890,6 +5996,8 @@ namespace Game
 			DrawRunStreak();
 			DrawPerfectDodge();
 		}
+		if (m_App.GetSettings().ChronoStage == 2)
+			DrawChronoCards();
 		DrawConnectionWarning();
 		DrawBanner();
 		ui.SetLayer(UiLayer::Windows);
@@ -6839,7 +6947,7 @@ namespace Game
 		constexpr float SlotSize = 62.0f;
 		constexpr float SlotGap = 9.0f;
 		constexpr float OrbRadius = 58.0f;
-		const uint32_t shown = m_Client.GetSession().Mode == GameMode::Shardfall ? AbilitySlots : BrawlSlots + 1;
+		const uint32_t shown = m_Client.GetSession().Mode == GameMode::Shardfall ? AbilitySlots : BrawlSlots + (m_Client.GetTraits().Skills[BrawlSlots + 1].IsEmpty() ? 1u : 2u);
 		const float barWidth = float(shown + 1) * SlotSize + float(shown) * SlotGap;
 		const UiRect slots{ center - barWidth * 0.5f, size.y - 22.0f - SlotSize, barWidth, SlotSize };
 		const UiRect plate = slots.Expand(12.0f);
@@ -7077,7 +7185,7 @@ namespace Game
 		const PlayerState& state = m_Client.GetPredictedState();
 		const PlayerTraits& traits = m_Client.GetTraits();
 		const float slotSize = area.H;
-		const uint32_t shown = m_Client.GetSession().Mode == GameMode::Shardfall ? AbilitySlots : BrawlSlots + 1;
+		const uint32_t shown = m_Client.GetSession().Mode == GameMode::Shardfall ? AbilitySlots : BrawlSlots + (m_Client.GetTraits().Skills[BrawlSlots + 1].IsEmpty() ? 1u : 2u);
 		const float gap = (area.W - slotSize * float(shown + 1)) / float(shown);
 		const bool editing = CanEditSpells();
 		const UiPayload* drag = ui.GetDrag();

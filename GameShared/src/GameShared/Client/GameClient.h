@@ -117,6 +117,8 @@ namespace Game
 		double GetRenderTick() const { return m_RenderTick; }
 		double GetPresentTick() const { return m_PresentTick; }
 		float GetArenaClock(double tick) const;
+		ChronoStatus GetChrono(double tick) const;
+		float GetChronoScale(uint32_t playerId, double tick) const { return GetChrono(tick).ScaleFor(playerId); }
 		ArenaState GetPredictedArena() const { return ArenaFor(0); }
 		double GetInterpolationDelay() const { return m_InterpolationDelay; }
 		uint32_t GetLatestTick() const { return m_Snapshots.empty() ? 0 : m_Snapshots.back().Tick; }
@@ -187,7 +189,7 @@ namespace Game
 		void PredictRecast(AbilityId ability, const PlayerActions& actions, uint16_t recastTag, uint32_t slot);
 		void ReleaseHits();
 		void SendAction(ActionType action, uint32_t value, uint32_t target = 0, uint32_t extra = 0);
-		void StepPredictedEffects(float dt);
+		void StepPredictedEffects(float tick, const ChronoStatus& chrono);
 		void AdvanceClock(float dt);
 		void Interpolate();
 		void ComposeView(float alpha);

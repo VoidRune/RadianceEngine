@@ -1,8 +1,10 @@
 #pragma once
 #include "Rendering/Distortion.h"
+#include "Rendering/Fracture.h"
 #include <RadianceEngine/Graphics/RenderGraph.h>
 #include <RadianceEngine/Graphics/ResourceAllocator.h>
 #include <glm/glm.hpp>
+#include <array>
 #include <cstdint>
 #include <iterator>
 #include <memory>
@@ -39,6 +41,20 @@ namespace Game
 	inline constexpr float SupersampleFactors[] = { 1.0f, 1.0f, 1.5f, 2.0f };
 	static_assert(std::size(AntiAliasingNames) == size_t(AntiAliasing::Count) && std::size(SupersampleFactors) == size_t(AntiAliasing::Count));
 
+	struct ChronoView
+	{
+		glm::mat4 InverseViewProjection{ 1.0f };
+		glm::vec4 Caster{ 0.0f };
+		glm::vec4 Feet{ 0.0f };
+		glm::vec4 Grade{ 0.0f };
+		glm::vec4 Rift{ 0.0f };
+		glm::vec4 Tint{ 1.0f };
+		glm::vec4 Pull{ 0.0f };
+		glm::vec4 Release{ 0.0f };
+		FractureView Fracture;
+		bool Active = false;
+	};
+
 	struct ColorGrade
 	{
 		glm::vec3 Slope{ 1.0f };
@@ -60,7 +76,7 @@ namespace Game
 		PostProcess(const PostProcess&) = delete;
 		PostProcess& operator=(const PostProcess&) = delete;
 
-		void Render(Rdn::RenderGraph& graph, Rdn::RGImage scene, Rdn::RGImage emission, Rdn::RGImage target, Rdn::Extent2D source, Rdn::Extent2D output, const DistortionView& distortion = {}, Rdn::Extent2D display = {});
+		void Render(Rdn::RenderGraph& graph, Rdn::RGImage scene, Rdn::RGImage emission, Rdn::RGImage target, Rdn::Extent2D source, Rdn::Extent2D output, const DistortionView& distortion = {}, Rdn::Extent2D display = {}, const ChronoView& chrono = {}, Rdn::RGImage depth = {}, uint32_t frameIndex = 0);
 		void SetGrade(const ColorGrade& grade);
 		bool LoadGradingLut(const char* path, std::string& error);
 		const ColorGrade& GetGrade() const { return m_Grade; }
@@ -99,6 +115,8 @@ namespace Game
 		std::unique_ptr<Rdn::Sampler> m_Sampler;
 		std::unique_ptr<Rdn::Sampler> m_PointSampler;
 		std::unique_ptr<Rdn::GpuImage> m_GradingLut;
+		std::unique_ptr<Rdn::GpuRingBuffer> m_Chrono;
+		std::unique_ptr<RealityFracture> m_Fracture;
 		ColorGrade m_Grade;
 		bool m_CustomLut = false;
 	};

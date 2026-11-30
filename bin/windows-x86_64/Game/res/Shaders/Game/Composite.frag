@@ -5,6 +5,17 @@ layout(set = 0, binding = 1) uniform sampler2D Bloom;
 layout(set = 0, binding = 2) uniform sampler3D Grading;
 layout(set = 0, binding = 3) uniform sampler2D Distortion;
 layout(set = 0, binding = 4) uniform sampler2D SceneDepth;
+layout(set = 0, binding = 5) uniform ChronoBlock
+{
+	mat4 InverseViewProjection;
+	vec4 Caster;
+	vec4 Feet;
+	vec4 Grade;
+	vec4 Rift;
+	vec4 Tint;
+	vec4 Pull;
+	vec4 Release;
+} chrono;
 
 layout(push_constant) uniform PushConstants
 {
@@ -28,6 +39,7 @@ const uint TonemapSoftClip = 3u;
 const uint FlagGrading = 1u;
 const uint FlagRaw = 2u;
 const uint FlagDistort = 4u;
+const uint FlagChrono = 8u;
 const vec3 DangerEdge = vec3(0.3, 0.015, 0.025);
 
 vec3 LinearToSrgb(vec3 color)
@@ -87,9 +99,160 @@ vec3 Aces(vec3 color)
 	return clamp(outputMatrix * (a / b), 0.0, 1.0);
 }
 
+float ChronoHash(vec2 p)
+{
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+
+float ChronoNoise(vec2 p)
+{
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(ChronoHash(i), ChronoHash(i + vec2(1.0, 0.0)), f.x), mix(ChronoHash(i + vec2(0.0, 1.0)), ChronoHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+float ChronoFbm(vec2 p)
+{
+	float value = 0.5 * ChronoNoise(p);
+	value += 0.25 * ChronoNoise(p * 2.03 + vec2(5.2, 1.3));
+	value += 0.125 * ChronoNoise(p * 4.01 + vec2(1.7, 9.2));
+	return value / 0.875;
+}
+
+float ChronoCapsule(vec3 p, vec3 a, vec3 b)
+{
+	vec3 ab = b - a;
+	float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
+	return length(p - (a + ab * t));
+}
+
+vec3 ApplyChrono(vec3 display, vec2 uv)
+{
+	const vec3 gold = vec3(1.0, 0.76, 0.38);
+	const vec3 cyan = vec3(0.55, 0.92, 1.0);
+	float depth = textureLod(SceneDepth, uv, 0.0).r;
+	bool sky = depth >= 0.99999;
+	vec4 world = chrono.InverseViewProjection * vec4(uv * 2.0 - 1.0, depth, 1.0);
+	vec3 p = world.xyz / world.w;
+	float time = chrono.Rift.z;
+
+	float bubble = 0.0;
+	if (!sky && chrono.Feet.w > 0.0)
+	{
+		float ragged = (ChronoFbm(p.xz * 1.4 + vec2(time * 0.35, -time * 0.25)) - 0.5) * 0.7 * chrono.Feet.w;
+		bubble = 1.0 - smoothstep(chrono.Feet.w * 0.45, chrono.Feet.w, ChronoCapsule(p, chrono.Feet.xyz, chrono.Caster.xyz) + ragged);
+	}
+	float luma = dot(display, vec3(0.2126, 0.7152, 0.0722));
+	float magic = 0.75 * smoothstep(0.55, 0.9, luma) * smoothstep(0.1, 0.3, max(display.r, display.b) - display.g);
+	float alive = max(bubble, magic);
+
+	float curved = mix(luma, luma * luma * (3.0 - 2.0 * luma), 0.5);
+	curved = clamp((curved - 0.5) * 1.12 + 0.5, 0.0, 1.0);
+	vec3 split = mix(vec3(0.8, 0.9, 1.1), vec3(1.07, 1.0, 0.9), smoothstep(0.12, 0.78, curved));
+	vec3 frozen = curved * split;
+	frozen = mix(frozen, display * (curved / max(luma, 1e-3)), 0.1);
+	frozen += (ChronoHash(floor(gl_FragCoord.xy * 0.5)) - 0.5) * 0.025;
+	display = mix(display, frozen, chrono.Grade.y * (1.0 - alive));
+
+	float warm = chrono.Caster.w * chrono.Grade.y * bubble * (0.55 + 0.45 * (1.0 - bubble) * 4.0 * bubble);
+	vec3 hue = mix(gold, cyan, 0.25 * ChronoNoise(p.xz * 2.2 + time * 0.6));
+	display = mix(display, display * hue * 1.3 + hue * 0.025, clamp(warm, 0.0, 1.0) * 0.4);
+
+	if (chrono.Grade.x > 0.0)
+	{
+		vec3 inverted = 1.0 - display;
+		inverted = mix(inverted, vec3(dot(inverted, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.8, 1.0, 1.15), 0.45) * 0.72;
+		display = mix(display, inverted, chrono.Grade.x);
+	}
+
+	if (chrono.Pull.x > 0.0)
+	{
+		vec2 offset = (inUv - chrono.Rift.xy) * vec2(chrono.Rift.w, 1.0);
+		float d = length(offset);
+		float radius = chrono.Pull.x;
+		float inside = 1.0 - smoothstep(radius - 0.006, radius + 0.006, d);
+		vec3 negative = 1.0 - display;
+		negative = pow(negative * negative * (3.0 - 2.0 * negative), vec3(1.4));
+		negative = mix(negative, vec3(dot(negative, vec3(0.2126, 0.7152, 0.0722))), 0.25) * vec3(0.86, 0.8, 1.12);
+		display = mix(display, negative, inside);
+		vec3 rim = vec3(exp(-abs(d - radius * 1.012) / 0.0035), exp(-abs(d - radius) / 0.0035), exp(-abs(d - radius * 0.988) / 0.0035));
+		display += rim * chrono.Pull.y + vec3(0.7, 0.6, 1.0) * exp(-abs(d - radius) / 0.04) * 0.12 * chrono.Pull.y;
+	}
+
+	if (chrono.Pull.z > 0.0)
+	{
+		float aspect = chrono.Rift.w;
+		vec2 q = vec2(inUv.x * aspect, inUv.y);
+		float border = min(min(q.x, aspect - q.x), min(inUv.y, 1.0 - inUv.y));
+		float wander = ChronoFbm(q * 5.0 + 3.7) - 0.5;
+		float reach = chrono.Pull.z * 0.32;
+		float mask = 1.0 - smoothstep(reach * 0.55, reach, border + wander * 0.09);
+		if (mask > 0.0)
+		{
+			vec2 cell = q * 7.0 + vec2(wander * 0.6, -wander * 0.4);
+			vec2 base = floor(cell);
+			vec2 frac = fract(cell);
+			float near = 8.0;
+			float second = 8.0;
+			for (int y = -1; y <= 1; y++)
+				for (int x = -1; x <= 1; x++)
+				{
+					vec2 o = vec2(float(x), float(y));
+					vec2 h = vec2(ChronoHash(base + o), ChronoHash(base + o + 17.3));
+					float d = length(o + h - frac);
+					if (d < near)
+					{
+						second = near;
+						near = d;
+					}
+					else if (d < second)
+						second = d;
+				}
+			float gap = second - near;
+			float keep = smoothstep(0.35, 0.55, ChronoFbm(q * 9.0 - 1.3));
+			float line = (1.0 - smoothstep(0.0, 0.025, gap)) * keep * mask;
+			float glow = (1.0 - smoothstep(0.0, 0.09, gap)) * keep * mask;
+			display *= 1.0 - 0.8 * line;
+			display += mix(cyan, gold, 0.6 + 0.4 * sin(time * 3.0 + q.x * 4.0)) * glow * (0.12 + 0.25 * chrono.Pull.w);
+			display = mix(display, display * vec3(0.45, 0.42, 0.4), mask * 0.35);
+		}
+	}
+
+	if (chrono.Grade.w > 0.0)
+	{
+		vec2 centered = (inUv - 0.5) * vec2(1.0, 0.7);
+		float edge = smoothstep(0.38, 0.95, length(centered) * 1.6);
+		display = mix(display, display * vec3(0.5, 0.42, 0.33), edge * chrono.Grade.w);
+	}
+	if (chrono.Tint.w > 0.0)
+	{
+		float r = length((inUv - chrono.Rift.xy) * vec2(chrono.Rift.w, 1.0));
+		display = mix(display, vec3(0.97, 0.94, 1.0), chrono.Tint.w * (0.75 + 0.25 * exp(-r * 2.5)));
+	}
+	return clamp(display, 0.0, 1.0);
+}
+
+vec2 ChronoLens(vec2 screen)
+{
+	if (chrono.Pull.x <= 0.0)
+		return screen;
+	vec2 offset = (screen - chrono.Rift.xy) * vec2(chrono.Rift.w, 1.0);
+	float d = length(offset);
+	float band = (d - chrono.Pull.x) / 0.06;
+	float bulge = exp(-band * band) * 0.028 * chrono.Pull.y;
+	float inside = 1.0 - smoothstep(chrono.Pull.x - 0.02, chrono.Pull.x + 0.02, d);
+	vec2 away = d > 1e-4 ? offset / d : vec2(0.0);
+	return screen - away * bulge / vec2(chrono.Rift.w, 1.0) - (screen - chrono.Rift.xy) * 0.035 * inside * chrono.Pull.y;
+}
+
 void main()
 {
 	vec2 uv = inUv * pc.Crop.xy + pc.Crop.zw;
+	if ((pc.Flags & FlagChrono) != 0u)
+		uv = ChronoLens(inUv) * pc.Crop.xy + pc.Crop.zw;
 	vec3 color = max(textureLod(Scene, uv, 0.0).rgb, vec3(0.0));
 	if ((pc.Flags & FlagRaw) != 0u)
 	{
@@ -136,6 +299,20 @@ void main()
 	}
 	else
 		color += textureLod(Bloom, uv, 0.0).rgb * pc.BloomStrength;
+	if ((pc.Flags & FlagChrono) != 0u && chrono.Release.x > 0.0)
+	{
+		vec2 stride = (uv - (chrono.Rift.xy * pc.Crop.xy + pc.Crop.zw)) * (0.014 * chrono.Release.x);
+		vec3 smear = vec3(0.0);
+		for (int i = 1; i <= 7; i++)
+			smear += max(textureLod(Scene, uv - stride * float(i), 0.0).rgb, vec3(0.0));
+		color = mix(color, (color + smear) / 8.0, min(chrono.Release.x * 1.5, 1.0));
+	}
+	if ((pc.Flags & FlagChrono) != 0u && chrono.Grade.z > 0.0)
+	{
+		vec2 away = (uv - (chrono.Rift.xy * pc.Crop.xy + pc.Crop.zw)) * chrono.Grade.z;
+		color.r = max(textureLod(Scene, uv + away, 0.0).r, 0.0) + textureLod(Bloom, uv + away, 0.0).r * pc.BloomStrength;
+		color.b = max(textureLod(Scene, uv - away, 0.0).b, 0.0) + textureLod(Bloom, uv - away, 0.0).b * pc.BloomStrength;
+	}
 	color *= pc.Exposure;
 	vec3 display;
 	if (pc.Tonemapper == TonemapAgX)
@@ -153,6 +330,8 @@ void main()
 		float size = float(textureSize(Grading, 0).x);
 		display = textureLod(Grading, display * ((size - 1.0) / size) + 0.5 / size, 0.0).rgb;
 	}
+	if ((pc.Flags & FlagChrono) != 0u)
+		display = ApplyChrono(display, uv);
 	if (pc.Danger.x > 0.0 || pc.Danger.y > 0.0)
 	{
 		display = mix(display, vec3(dot(display, vec3(0.2126, 0.7152, 0.0722))), pc.Danger.y);

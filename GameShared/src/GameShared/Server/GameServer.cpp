@@ -837,6 +837,8 @@ namespace Game
 					state.Flags |= uint16_t(EntityFlags::Stunned);
 				if (controller->State.Static > 0.0f)
 					state.Flags |= uint16_t(EntityFlags::Static);
+				if (controller->State.Quake > 0.0f)
+					state.Flags |= uint32_t(EntityFlags::Quaking);
 				if (IsWarded(controller->State))
 				{
 					state.Flags |= uint16_t(EntityFlags::Warded);

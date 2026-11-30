@@ -8,6 +8,7 @@
 #include "Rendering/Crawlers.h"
 #include "Rendering/Effects.h"
 #include "Rendering/Lighting.h"
+#include "Rendering/PostProcess.h"
 #include "Rendering/SpellVisuals.h"
 #include "UI/UiTypes.h"
 #include <GameShared/Client/GameClient.h>
@@ -143,11 +144,11 @@ namespace Game
 			CrystalSwordLook SwordFrom;
 			CrystalSwordLook SwordNow;
 			CrystalSwordLook SwordDrawn;
-			Vec2 SwordMove;
 			Vec2 SwordStrikePoint;
 			float SwordStrikeFacing = 0.0f;
 			float SwordStrikeReach = 0.0f;
 			float SwordFacing = 0.0f;
+			glm::vec3 SwordBase{ 0.0f };
 			glm::vec3 SwordGripSpeed{ 0.0f };
 			glm::vec3 SwordAimSpeed{ 0.0f };
 			glm::vec3 SwordFlatSpeed{ 0.0f };
@@ -215,6 +216,38 @@ namespace Game
 			EntityState Entity;
 			CharacterAnimator Animator;
 			float Age = 0.0f;
+		};
+
+		struct ChronoMoment
+		{
+			bool Active = false;
+			float Clock = -1.0f;
+			float Real = 0.0f;
+			float World = 1.0f;
+			float Caster = 1.0f;
+			uint32_t CasterId = NoPlayer;
+			glm::vec3 Origin{ 0.0f };
+			float Pose = 1.0f;
+			float Release = ChronoRelease;
+			float Lag = ChronoVictimLag;
+			float Swirl = 0.0f;
+			float Spin = 0.0f;
+			float Grey = 0.0f;
+			float Fade = 0.0f;
+			float StopAt = -1.0f;
+			float ReleaseAt = -1.0f;
+			bool Burst = false;
+			bool Popped = false;
+			bool Flaked = false;
+			bool Slammed = false;
+			bool Woke = false;
+			bool Swelled = false;
+			uint32_t Seed = 1;
+			glm::vec3 Feet{ 0.0f };
+			float Stride = 0.0f;
+			uint32_t StepCount = 0;
+			float Creak = 0.0f;
+			std::array<glm::vec4, 24> Cracks{};
 		};
 
 		struct DamageNumber
@@ -409,6 +442,20 @@ namespace Game
 		glm::vec3 BodyBase(const EntityState& entity, float lift = 0.0f) const;
 		void DrawStunStars(WorldRenderer& renderer, const glm::vec3& center) const;
 		void UpdateAnimators(float dt);
+		void UpdateChrono(float dt);
+		void BeginChrono(uint32_t caster);
+		void EndChrono();
+		float ChronoStep(const EntityState& entity, float flow) const;
+		ChronoView ChronoLook() const;
+		void DrawChrono(WorldRenderer& renderer) const;
+		glm::vec3 ChronoCasterFeet() const;
+		float ChronoFraming() const;
+		float ChronoGlass(const EntityState& entity) const;
+		glm::vec4 ChronoAccent(const EntityState& entity, const glm::vec4& accent) const;
+		bool ChronoVictim(const EntityState& entity) const;
+		void DrawLetterbox();
+		void ChronoStageInput(PlayerInput& input);
+		void DrawChronoCards();
 		void OnEntityAppeared(const EntityState& entity);
 		void EmitContinuous(float dt);
 		AbilityId AbilityOf(const EntityState& entity) const;
@@ -418,6 +465,7 @@ namespace Game
 		void DrawMeteor(WorldRenderer& renderer, const EntityState& entity, float progress) const;
 		void DrawCometFall(WorldRenderer& renderer, const glm::vec3& target, const glm::vec3& position, const glm::vec3& direction, float scale, float progress, uint32_t seed) const;
 		void CometLanded(const glm::vec3& ground, float radius, float scale, uint32_t seed);
+		void MoltenCrater(const glm::vec3& ground, float radius, uint32_t seed);
 		void UpdateCometChunks(float dt);
 		void DrawCometChunks(WorldRenderer& renderer) const;
 		const EntityState* FindBody(uint32_t owner) const;
@@ -461,6 +509,7 @@ namespace Game
 		void SwordStruck(const EntityState& strike);
 		void SwordHit(const HitEvent& hit);
 		void ShatterSword(EntityFx& fx, const EntityState& entity, float area);
+		void EruptCrystals(const EntityState& strike);
 		void UpdateSwordDebris(float dt);
 		void DrawSwordDebris(WorldRenderer& renderer) const;
 		void DrawObsidianCharge(WorldRenderer& renderer, const EntityState& entity) const;
@@ -664,6 +713,9 @@ namespace Game
 		std::optional<glm::vec3> m_AimPoint;
 		std::unordered_map<uint32_t, EntityFx> m_Fx;
 		std::vector<Corpse> m_Corpses;
+		ChronoMoment m_Chrono;
+		float m_RealDt = 0.0f;
+		float m_ChronoStageClock = 0.0f;
 		std::unique_ptr<CharacterLibrary> m_Characters;
 		std::unique_ptr<EffectSystem> m_Effects;
 		std::unique_ptr<CosmeticVisuals> m_Cosmetics;
@@ -729,6 +781,8 @@ namespace Game
 			glm::vec3 Position{ 0.0f };
 			float Life = 0.0f;
 			uint32_t Key = 0;
+			float Scale = 0.85f;
+			bool Molten = false;
 		};
 		std::vector<Flame> m_Flames;
 		struct FireballBurst

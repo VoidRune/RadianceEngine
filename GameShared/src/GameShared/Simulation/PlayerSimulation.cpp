@@ -766,6 +766,7 @@ namespace Game
 			state.WardLeft = 0.0f;
 		Cool(state.WardShatter, dt);
 		Cool(state.Static, dt);
+		Cool(state.Quake, dt);
 		Cool(state.ManaStall, dt);
 		Cool(state.Snap, dt);
 		Cool(state.Tempo, dt);
@@ -1039,7 +1040,7 @@ namespace Game
 			}
 		}
 
-		const float speed = traits.MoveSpeed * (castingSlot >= 0 ? traits.Skills[size_t(castingSlot)].MoveScale : 1.0f) * (state.Chill > 0.0f ? ChilledMoveScale : 1.0f);
+		const float speed = traits.MoveSpeed * (castingSlot >= 0 ? traits.Skills[size_t(castingSlot)].MoveScale : 1.0f) * (state.Chill > 0.0f ? ChilledMoveScale : 1.0f) * (state.Quake > 0.0f ? QuakeMoveScale : 1.0f);
 		Vec2 delta = move * (speed * dt * PushControl(state)) + lunge + state.Push * dt;
 		const bool dashing = state.DashDistance > 0.0f;
 		if (dashing)

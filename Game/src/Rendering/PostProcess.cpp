@@ -22,6 +22,7 @@ namespace Game
 		constexpr uint32_t FlagGrading = 1;
 		constexpr uint32_t FlagRaw = 2;
 		constexpr uint32_t FlagDistort = 4;
+		constexpr uint32_t FlagChrono = 8;
 		constexpr float ChromaticSplit = 0.16f;
 
 		struct DownConstants
@@ -50,6 +51,18 @@ namespace Game
 			std::array<LensDisk, MaxLenses> Lenses;
 		};
 		static_assert(sizeof(CompositeConstants) == 128);
+
+		struct ChronoGpu
+		{
+			glm::mat4 InverseViewProjection;
+			glm::vec4 Caster;
+			glm::vec4 Feet;
+			glm::vec4 Grade;
+			glm::vec4 Rift;
+			glm::vec4 Tint;
+			glm::vec4 Pull;
+			glm::vec4 Release;
+		};
 
 		struct UpscaleConstants
 		{
@@ -115,6 +128,15 @@ namespace Game
 			.PushDescriptorSets = { 0 },
 		});
 		m_TargetFormat = targetFormat;
+		m_Fracture = std::make_unique<RealityFracture>(m_Device, m_Allocator, targetFormat);
+		m_Chrono = std::make_unique<Rdn::GpuRingBuffer>();
+		m_Allocator.CreateGpuRingBuffer(m_Chrono.get(), Rdn::GpuRingBufferDesc{
+			.ElementSize = uint32_t(sizeof(ChronoGpu)),
+			.ElementCount = m_Device.GetFramesInFlightCount(),
+			.UsageFlags = Rdn::BufferUsage::UniformBuffer,
+			.MemoryProperty = Rdn::MemoryProperty::HostVisible | Rdn::MemoryProperty::HostCoherent,
+			.Mapped = true,
+		});
 		const auto fullscreen = [&](const char* path, Rdn::Format format) -> std::unique_ptr<Rdn::Pipeline>
 		{
 			Rdn::Shader* shader = compile(path);
@@ -176,6 +198,8 @@ namespace Game
 		for (Rdn::GpuImage* image : { m_GradingLut.get(), m_SmaaArea.get(), m_SmaaSearch.get() })
 			if (image)
 				m_Allocator.ReleaseResource(image);
+		if (m_Chrono)
+			m_Allocator.ReleaseResource(m_Chrono.get());
 		for (const std::unique_ptr<Rdn::Shader>& shader : m_Shaders)
 			m_Allocator.ReleaseResource(shader.get());
 	}
@@ -284,7 +308,7 @@ namespace Game
 		m_Allocator.SetImageData(m_GradingLut.get(), texels.data(), texels.size() * sizeof(uint16_t), Rdn::ImageLayout::ShaderReadOnlyOptimal);
 	}
 
-	void PostProcess::Render(Rdn::RenderGraph& graph, Rdn::RGImage scene, Rdn::RGImage emission, Rdn::RGImage target, Rdn::Extent2D extent, Rdn::Extent2D output, const DistortionView& distortion, Rdn::Extent2D display)
+	void PostProcess::Render(Rdn::RenderGraph& graph, Rdn::RGImage scene, Rdn::RGImage emission, Rdn::RGImage target, Rdn::Extent2D extent, Rdn::Extent2D output, const DistortionView& distortion, Rdn::Extent2D display, const ChronoView& chrono, Rdn::RGImage chronoDepth, uint32_t frameIndex)
 	{
 		if (!m_Composite)
 			return;
@@ -357,16 +381,21 @@ namespace Game
 		const glm::vec2 rendered(float(extent.Width), float(extent.Height));
 		const glm::vec2 visible(float(output.Width), float(output.Height));
 		const bool distort = distortion.Active && !Raw;
-		const CompositeConstants constants{ BloomStrength, Exposure * SceneExposure * TonemapperExposure[size_t(Tonemap)], uint32_t(Tonemap), (Grading ? FlagGrading : 0u) | (Raw ? FlagRaw : 0u) | (distort ? FlagDistort : 0u),
+		const bool frozen = chrono.Active && !Raw && chronoDepth.Valid();
+		if (frozen)
+			m_Chrono->Write(frameIndex, ChronoGpu{ chrono.InverseViewProjection, chrono.Caster, chrono.Feet, chrono.Grade, chrono.Rift, chrono.Tint, chrono.Pull, chrono.Release });
+		const CompositeConstants constants{ BloomStrength, Exposure * SceneExposure * TonemapperExposure[size_t(Tonemap)], uint32_t(Tonemap), (Grading ? FlagGrading : 0u) | (Raw ? FlagRaw : 0u) | (distort ? FlagDistort : 0u) | (frozen ? FlagChrono : 0u),
 			glm::vec4(visible / rendered, glm::floor((rendered - visible) * 0.5f) / rendered), glm::vec4(Vignette, Desaturation, 0.0f, 0.0f),
 			glm::vec4(distortion.Near, distortion.Far, ChromaticSplit, float(distort ? distortion.LensCount : 0u)), distortion.Lenses };
 		const Rdn::RGImage bloom = lower;
 		const Rdn::RGImage offsets = distort ? distortion.Offsets : scene;
-		const Rdn::RGImage depth = distort ? distortion.Depth : scene;
+		const Rdn::RGImage depth = distort ? distortion.Depth : frozen ? chronoDepth : scene;
+		const bool shattered = frozen && chrono.Fracture.Active && m_Fracture && m_Fracture->IsReady();
+		const Rdn::RGImage composed = shattered ? world("Fracture source") : target;
 		graph.AddPass("Composite", Rdn::PassType::Graphics,
 			[&](Rdn::PassBuilder& builder)
 			{
-				builder.AddColorAttachment(target, Rdn::AttachmentLoadOp::DontCare, Rdn::AttachmentStoreOp::Store);
+				builder.AddColorAttachment(composed, Rdn::AttachmentLoadOp::DontCare, Rdn::AttachmentStoreOp::Store);
 				builder.UseImage(scene, Rdn::RGImageUsage::Sampled);
 				builder.UseImage(bloom, Rdn::RGImageUsage::Sampled);
 				if (distort)
@@ -374,6 +403,8 @@ namespace Game
 					builder.UseImage(offsets, Rdn::RGImageUsage::Sampled);
 					builder.UseImage(depth, Rdn::RGImageUsage::Sampled);
 				}
+				else if (frozen)
+					builder.UseImage(depth, Rdn::RGImageUsage::Sampled);
 			},
 			[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
 			{
@@ -381,10 +412,13 @@ namespace Game
 				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Composite->GetLayout(), 0, Rdn::DescriptorWrite()
 					.AddWrite(sampled(0, context.GetImageView(scene))).AddWrite(sampled(1, context.GetImageView(bloom))).AddWrite(sampled(2, m_GradingLut->GetImageView()))
 					.AddWrite(sampled(3, context.GetImageView(offsets)))
-					.AddWrite(Rdn::ImageWrite(4, Rdn::DescriptorType::CombinedImageSampler, context.GetImageView(depth), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_PointSampler->GetHandle())));
+					.AddWrite(Rdn::ImageWrite(4, Rdn::DescriptorType::CombinedImageSampler, context.GetImageView(depth), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_PointSampler->GetHandle()))
+					.AddWrite(Rdn::BufferWrite(5, Rdn::DescriptorType::UniformBuffer, m_Chrono->GetHandle(), m_Chrono->GetOffset(frameIndex), sizeof(ChronoGpu))));
 				cmd.PushConstants(Rdn::ShaderStage::Vertex | Rdn::ShaderStage::Fragment, m_Composite->GetLayout(), &constants, sizeof(constants));
 				cmd.Draw(3, 1, 0, 0);
 			});
+		if (shattered)
+			m_Fracture->Render(graph, composed, target, output, frameIndex, chrono.Fracture);
 		Rdn::RGImage resolved = target;
 		if (smaa)
 		{

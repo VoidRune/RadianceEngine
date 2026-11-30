@@ -76,6 +76,11 @@ namespace Game
 		Brood,
 		Stoked,
 		Cinderfuse,
+		Chronobreak,
+		LongerSilence,
+		Unburdened,
+		GlassPrison,
+		Shatterpoint,
 		Count,
 	};
 
@@ -91,6 +96,7 @@ namespace Game
 		Rare,
 		Legendary,
 		Apex,
+		Forbidden,
 	};
 
 	enum class CardTag : uint8_t
@@ -145,7 +151,7 @@ namespace Game
 
 	inline constexpr CardDef Cards[] = {
 		{ CardId::SplittingEmber, CardKind::Upgrade, CardRarity::Common, AbilityId::EmberBolt, "Splitting Ember", "At the end of its range, Ember Bolt splits into three bolts that deal 60% damage.", TagFire },
-		{ CardId::Aftershock, CardKind::Upgrade, CardRarity::Rare, AbilityId::Comet, "Aftershock", "Half a second after the comet lands, a shockwave 60% wider bursts out of the crater for half damage.", TagFire },
+		{ CardId::Aftershock, CardKind::Upgrade, CardRarity::Rare, AbilityId::Comet, "Molten Crater", "The comet's crater stays molten for 2 seconds, burning rivals inside it for 3 every half second.", TagFire },
 		{ CardId::TwinComets, CardKind::Upgrade, CardRarity::Common, AbilityId::Comet, "Twin Comets", "A second comet lands on the same spot half a second later.", TagFire },
 		{ CardId::Afterimage, CardKind::Upgrade, CardRarity::Rare, AbilityId::Warp, "Afterimage", "Warp leaves a shockwave where you left that hits for 16.", TagMana },
 		{ CardId::IceShrapnel, CardKind::Upgrade, CardRarity::Common, AbilityId::GlacialNova, "Ice Shrapnel", "When the erupted spikes shatter, their shards burst outward for 50% damage.", TagFrost },
@@ -181,7 +187,7 @@ namespace Game
 		{ CardId::Precise, CardKind::Wild, CardRarity::Common, AbilityId::Count, "Precise", "Your spells have a 15% chance to deal double damage.", TagGuard },
 		{ CardId::WideSigils, CardKind::Wild, CardRarity::Common, AbilityId::Count, "Wide Sigils", "Your area spells and explosions cover 25% more ground.", TagFire },
 		{ CardId::Epicenter, CardKind::Wild, CardRarity::Rare, AbilityId::Count, "Epicenter", "Your area spells and explosions cover 45% more ground, but deal 15% less damage.", TagFire },
-		{ CardId::ResonantGround, CardKind::Wild, CardRarity::Legendary, AbilityId::Count, "Resonant Ground", "A second after your area spells land, the ground there pulses again at half strength.", TagFire | TagStorm },
+		{ CardId::ResonantGround, CardKind::Wild, CardRarity::Legendary, AbilityId::Count, "Resonant Ground", "Your area spells shake the ground: rivals they hit stagger and move 30% slower for 1.5 seconds.", TagFire | TagStorm },
 		{ CardId::SwiftRunes, CardKind::Wild, CardRarity::Common, AbilityId::Count, "Swift Runes", "Your spells recharge 20% faster.", TagMana },
 		{ CardId::Flow, CardKind::Wild, CardRarity::Rare, AbilityId::Count, "Flow", "Every hit you land takes 0.6 s off your other spells' cooldowns.", TagMana | TagStorm },
 		{ CardId::Rewind, CardKind::Wild, CardRarity::Legendary, AbilityId::Count, "Rewind", "Each spell you cast has a 20% chance to skip its cooldown.", TagMana },
@@ -209,7 +215,12 @@ namespace Game
 		{ CardId::HurledEdge, CardKind::Upgrade, CardRarity::Rare, AbilityId::CrystalSword, "Hurled Edge", "Your third strike hurls the Crystal Sword instead: it spins through every rival in a long line and shatters where it stops.", TagBlood },
 		{ CardId::Brood, CardKind::Upgrade, CardRarity::Rare, AbilityId::Ashlings, "Ember Brood", "You kindle five ashlings instead of three.", TagFire },
 		{ CardId::Stoked, CardKind::Upgrade, CardRarity::Common, AbilityId::Ashlings, "Stoked Embers", "Your ashlings burn bigger and take 75% more punishment before they go out.", TagFire | TagGuard },
-		{ CardId::Cinderfuse, CardKind::Upgrade, CardRarity::Rare, AbilityId::Ashlings, "Cinderfuse", "Your ashlings explode when they pounce, dealing 50% more damage to everyone around the target. Each explosion spends the ashling.", TagFire },
+		{ CardId::Cinderfuse, CardKind::Upgrade, CardRarity::Rare, AbilityId::Ashlings, "Cinderfuse", "Your ashlings explode when they pounce, dealing double damage to everyone around the target. Each explosion spends the ashling.", TagFire },
+		{ CardId::Chronobreak, CardKind::Wild, CardRarity::Forbidden, AbilityId::Count, "Chronobreak", "Press F to stop time. After a heartbeat you alone wake inside it while everything else hangs still, and you move on at a heavy, slowed pace. Once per round." },
+		{ CardId::LongerSilence, CardKind::Wild, CardRarity::Forbidden, AbilityId::Count, "Longer Silence", "Chronobreak holds the world still for 0.75 seconds longer.", 0, InBrawl, AbilityId::Count, AbilityId::Count, CardId::Chronobreak },
+		{ CardId::Unburdened, CardKind::Wild, CardRarity::Forbidden, AbilityId::Count, "Unburdened", "Inside your Chronobreak you move, cast and recover at 85% speed instead of 65%.", 0, InBrawl, AbilityId::Count, AbilityId::Count, CardId::Chronobreak },
+		{ CardId::GlassPrison, CardKind::Wild, CardRarity::Forbidden, AbilityId::Count, "Glass Prison", "Rivals stay sealed in glass half a second longer after your Chronobreak ends.", 0, InBrawl, AbilityId::Count, AbilityId::Count, CardId::Chronobreak },
+		{ CardId::Shatterpoint, CardKind::Wild, CardRarity::Forbidden, AbilityId::Count, "Shatterpoint", "Rivals frozen by your Chronobreak take 20% more damage from you.", 0, InBrawl, AbilityId::Count, AbilityId::Count, CardId::Chronobreak },
 	};
 	static_assert(std::size(Cards) == size_t(CardId::Count));
 
@@ -289,6 +300,50 @@ namespace Game
 		return held ? CardId(LowestCard(held)) : CardId::Count;
 	}
 
+	inline constexpr CardMask ForbiddenMask = []
+	{
+		CardMask mask = 0;
+		for (const CardDef& card : Cards)
+			if (card.Rarity == CardRarity::Forbidden && card.NeedsCard == CardId::Count)
+				mask |= CardBit(card.Id);
+		return mask;
+	}();
+
+	inline constexpr CardMask ForbiddenUpgradeMask = []
+	{
+		CardMask mask = 0;
+		for (const CardDef& card : Cards)
+			if (card.Rarity == CardRarity::Forbidden && card.NeedsCard != CardId::Count)
+				mask |= CardBit(card.Id);
+		return mask;
+	}();
+
+	inline bool IsForbidden(CardId id)
+	{
+		return HasCard(ForbiddenMask, id);
+	}
+
+	inline CardId HeldForbidden(CardMask mask)
+	{
+		const CardMask held = mask & ForbiddenMask;
+		return held ? CardId(LowestCard(held)) : CardId::Count;
+	}
+
+	inline AbilityId ForbiddenSpell(CardId id)
+	{
+		switch (id)
+		{
+		case CardId::Chronobreak:
+			return AbilityId::Chronobreak;
+		default:
+			return AbilityId::Count;
+		}
+	}
+
+	inline constexpr uint8_t ForbiddenFromRound = 4;
+	inline constexpr float ForbiddenChance = 0.03f;
+	inline constexpr float ForbiddenUpgradeChance = 0.35f;
+
 	inline constexpr size_t CardChoices = 3;
 	inline constexpr uint32_t MaxUpgradesPerSpell = 2;
 	inline constexpr float CardRarityByOffer[][3] = { { 70.0f, 25.0f, 5.0f }, { 60.0f, 30.0f, 10.0f }, { 50.0f, 35.0f, 15.0f }, { 40.0f, 40.0f, 20.0f } };
@@ -311,8 +366,11 @@ namespace Game
 	inline constexpr float SplitRadiusScale = 0.8f;
 	inline constexpr float TwinDelay = 0.5f;
 	inline constexpr float TwinScale = 0.7f;
-	inline constexpr float AftershockDelay = 0.5f;
-	inline constexpr float AftershockRadius = 1.6f;
+	inline constexpr float MoltenFirstDelay = 0.25f;
+	inline constexpr float MoltenInterval = 0.5f;
+	inline constexpr uint32_t MoltenPulses = 4;
+	inline constexpr float MoltenRadius = 0.7f;
+	inline constexpr float MoltenSeconds = 2.0f;
 	inline constexpr float AfterimageDelay = 0.05f;
 	inline constexpr float AfterimageRadius = 2.4f;
 	inline constexpr float AfterimagePush = 14.0f;
@@ -415,8 +473,16 @@ namespace Game
 	inline constexpr float WideSigilsArea = 0.25f;
 	inline constexpr float EpicenterArea = 0.45f;
 	inline constexpr float EpicenterDamage = 0.85f;
-	inline constexpr float ResonanceDelay = 1.0f;
-	inline constexpr float ResonanceScale = 0.5f;
+	inline constexpr float QuakeSeconds = 1.5f;
+	inline constexpr float QuakeMoveScale = 0.7f;
+	inline constexpr float AreaLimit = 2.0f;
+
+	inline float GrowArea(float scale, float bonus)
+	{
+		if (scale < 1.0f || bonus <= 1.0f)
+			return scale * bonus;
+		return AreaLimit - (AreaLimit - scale) * std::max(AreaLimit - bonus, 0.0f) / (AreaLimit - 1.0f);
+	}
 	inline constexpr float SwiftRunesCooldown = 0.8f;
 	inline constexpr float FlowRefund = 0.6f;
 	inline constexpr float FlowSpacing = 0.15f;

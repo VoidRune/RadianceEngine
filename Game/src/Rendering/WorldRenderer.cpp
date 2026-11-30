@@ -1095,6 +1095,7 @@ namespace Game
 	void WorldRenderer::Begin(const WorldCamera& camera, const SceneLighting& lighting, float focusHeight, bool fadeBelowFocus)
 	{
 		m_Relief = nullptr;
+		m_Chrono = {};
 		for (std::vector<BoxInstance>& instances : m_Instances)
 			instances.clear();
 		for (std::vector<BoxInstance>& casters : m_ShadowCasters)
@@ -1342,7 +1343,7 @@ namespace Game
 			stamp.Heat = 0.3f * std::clamp(decal.Params.x, 0.0f, 1.0f) * alpha;
 			break;
 		case DecalShape::Cracks:
-			if (decal.Params.x <= 0.0f)
+			if (decal.Params.x <= 0.0f || decal.Params.y > 0.0f)
 				return;
 			stamp.Kind = GrassStampKind::Burn;
 			stamp.Strength = 0.5f * alpha;
@@ -1660,7 +1661,7 @@ namespace Game
 		m_Post->Raw = IsRawView(m_View);
 		m_Post->SceneExposure = m_Lighting.Exposure;
 		const DistortionView distortion = IsRawView(m_View) ? DistortionView{} : m_Distortion->Render(graph, gbuffer.Depth, extent, frameIndex, camera, m_Particles->GetTime());
-		m_Post->Render(graph, scene, gbuffer.Emission, target, extent, output, distortion, display);
+		m_Post->Render(graph, scene, gbuffer.Emission, target, extent, output, distortion, display, m_Chrono, gbuffer.Depth, frameIndex);
 	}
 
 	void WorldRenderer::RenderBackFaces(Rdn::RenderGraph& graph, Rdn::RGImage target, uint32_t boxCount, uint32_t modelCount, uint32_t paletteCount, uint32_t frameIndex)

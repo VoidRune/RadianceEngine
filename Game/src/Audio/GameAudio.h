@@ -59,6 +59,17 @@ namespace Game
 		void PlayHeartbeat(Vec2 position, float strength);
 		void PlayPour(Vec2 position, float distance);
 		void PlaySizzle(Vec2 position, float strength);
+		void StartChrono(Vec2 position, bool own);
+		void StopChrono();
+		void SlamChrono();
+		void WakeChrono();
+		void StepChrono(Vec2 position);
+		void StrainChrono(float strain);
+		void FlakeChrono(Vec2 position);
+		void SwellChrono();
+		void ReleaseChrono(Vec2 position);
+		void TickChrono(float world, float swell);
+		void EndChrono();
 		uint32_t GetPlayedCount() const { return m_Played; }
 		void SetTrace(bool trace) { m_Trace = trace; }
 
@@ -120,6 +131,12 @@ namespace Game
 		Timbre::Snapshot m_Downed;
 		Timbre::Snapshot m_Overlay;
 		Timbre::Snapshot m_Danger;
+		Timbre::Snapshot m_Chrono;
+		std::vector<Timbre::Voice> m_ChronoDrones;
+		Timbre::Voice m_ChronoWind;
+		Timbre::Voice m_ChronoSwell;
+		float m_ChronoNear = 1.0f;
+		bool m_ChronoOn = false;
 		std::unordered_map<uint32_t, Tracked> m_Tracked;
 		std::unordered_map<uint32_t, float> m_LastSwing;
 		std::set<std::pair<uint32_t, uint32_t>> m_FrameVolleys;

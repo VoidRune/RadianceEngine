@@ -5,6 +5,7 @@
 #include <RadianceEngine/Core/Log.h>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace Game
 {
@@ -626,7 +627,8 @@ namespace Game
 				break;
 			CollectBodies(ahead, m_Bodies);
 			AddRivalBodies(state, m_Bodies);
-			SimulatePlayer(*m_Level, motion, state, traits, input, GetTickSeconds(), m_Bodies, ArenaFor(ahead));
+			if (const float chrono = GetChronoScale(GetPlayerId(), double(GetLatestTick()) + double(ahead)); chrono > 0.0f)
+				SimulatePlayer(*m_Level, motion, state, traits, input, GetTickSeconds() * chrono, m_Bodies, ArenaFor(ahead));
 			ahead++;
 		}
 
@@ -664,7 +666,14 @@ namespace Game
 	{
 		const BrawlStatus& brawl = m_Status.Brawl;
 		const bool running = brawl.Phase == BrawlPhase::Countdown || brawl.Phase == BrawlPhase::Fight || brawl.Phase == BrawlPhase::Over;
-		return brawl.Clock + (running ? float(tick - double(GetLatestTick())) * GetTickSeconds() : 0.0f);
+		return brawl.Clock + (running ? float(tick - double(GetLatestTick())) * GetTickSeconds() * m_Status.Chrono.WorldScale() : 0.0f);
+	}
+
+	ChronoStatus GameClient::GetChrono(double tick) const
+	{
+		if (!m_Status.Chrono.Active())
+			return {};
+		return { m_Status.Chrono.Clock + float(tick - double(GetLatestTick())) * GetTickSeconds(), m_Status.Chrono.Caster, m_Status.Chrono.Perks };
 	}
 
 	void GameClient::PredictTick(PlayerInput input)
@@ -689,13 +698,14 @@ namespace Game
 
 		const float dt = GetTickSeconds();
 		m_PreviousMotion = m_PredictedMotion;
-		if (m_HasPrediction && !frozen)
+		const float chrono = GetChronoScale(GetPlayerId(), double(GetLatestTick()) + double(m_PendingInputs.size() - 1));
+		if (m_HasPrediction && !frozen && chrono > 0.0f)
 		{
 			const PlayerTraits& traits = GetTraits();
 			const uint32_t ahead = uint32_t(m_PendingInputs.size() - 1);
 			CollectBodies(ahead, m_Bodies);
 			AddRivalBodies(m_PredictedState, m_Bodies);
-			const PlayerActions actions = SimulatePlayer(*m_Level, m_PredictedMotion, m_PredictedState, traits, input, dt, m_Bodies, ArenaFor(ahead));
+			const PlayerActions actions = SimulatePlayer(*m_Level, m_PredictedMotion, m_PredictedState, traits, input, dt * chrono, m_Bodies, ArenaFor(ahead));
 			if (actions.Teleported())
 			{
 				m_PreviousMotion = m_PredictedMotion;
@@ -719,7 +729,7 @@ namespace Game
 				if (actions.HasReleased(slot))
 					PredictAbility(traits.Skills[slot], tag, actions, traits);
 		}
-		StepPredictedEffects(dt);
+		StepPredictedEffects(dt, GetChrono(double(GetLatestTick()) + double(m_PendingInputs.size() - 1)));
 	}
 
 	void GameClient::PredictRecast(AbilityId ability, const PlayerActions& actions, uint16_t recastTag, uint32_t slot)
@@ -769,6 +779,8 @@ namespace Game
 	{
 		const AbilityDef& ability = GetAbility(skill.Ability);
 		const Vec2 origin = m_PredictedMotion.Position;
+		if (ability.Id == AbilityId::Chronobreak)
+			return;
 		const uint8_t scale = uint8_t(std::clamp(std::lround(traits.AreaScale * skill.AreaScale * 16.0f), 1l, 255l));
 		switch (ability.Kind)
 		{
@@ -855,7 +867,7 @@ namespace Game
 		RememberTag(tag);
 	}
 
-	void GameClient::StepPredictedEffects(float dt)
+	void GameClient::StepPredictedEffects(float tick, const ChronoStatus& chrono)
 	{
 		std::vector<BodyCircle> walls;
 		if (!m_PredictedProjectiles.empty())
@@ -863,6 +875,9 @@ namespace Game
 		for (PredictedProjectile& projectile : m_PredictedProjectiles)
 		{
 			projectile.Previous = projectile.Position;
+			const float dt = tick * chrono.ShotScale(GetPlayerId());
+			if (dt <= 0.0f)
+				continue;
 			const Vec2 end = projectile.Position + projectile.Velocity * dt;
 			const float travel = std::min(CastSegment(*m_Level, projectile.Position, end, Block::Projectiles, &projectile.Floor), walls.empty() ? 1.0f : CastBodies(projectile.Position, end, projectile.Radius, walls));
 			projectile.Position = Lerp(projectile.Position, end, travel);
@@ -918,7 +933,7 @@ namespace Game
 		std::erase_if(m_PredictedProjectiles, [](const PredictedProjectile& projectile) { return projectile.Lifetime <= 0.0f; });
 		for (PredictedEffect& effect : m_PredictedEffects)
 		{
-			effect.Remaining -= dt;
+			effect.Remaining -= tick * chrono.ShotScale(GetPlayerId());
 			if (effect.Pending && effect.Remaining <= 0.0f)
 			{
 				effect.Pending = false;
@@ -1109,7 +1124,8 @@ namespace Game
 		self.NetId = m_Welcome.PlayerNetId;
 		self.Kind = EntityKind::Player;
 		self.Position = Lerp(m_PreviousMotion.Position, m_PredictedMotion.Position, alpha) + m_CorrectionOffset;
-		self.Facing = m_HasViewAim && m_PredictedState.Alive && !m_PredictedState.IsStunned() ? m_ViewAim : m_PredictedMotion.Facing;
+		const bool held = GetChronoScale(GetPlayerId(), double(GetLatestTick()) + double(m_PendingInputs.size())) <= 0.0f;
+		self.Facing = m_HasViewAim && m_PredictedState.Alive && !m_PredictedState.IsStunned() && !held ? m_ViewAim : m_PredictedMotion.Facing;
 		self.Owner = playerId;
 		self.Variant = uint8_t(AbilityId::Count);
 		self.Health = m_LocalPlayer.MaxHealth > 0 ? uint8_t(std::clamp((m_LocalPlayer.Health * 255 + m_LocalPlayer.MaxHealth - 1) / m_LocalPlayer.MaxHealth, 0, 255)) : 255;
@@ -1123,6 +1139,8 @@ namespace Game
 			self.Flags |= uint16_t(EntityFlags::Stunned);
 		if (m_PredictedState.Static > 0.0f)
 			self.Flags |= uint16_t(EntityFlags::Static);
+		if (m_PredictedState.Quake > 0.0f)
+			self.Flags |= uint32_t(EntityFlags::Quaking);
 		if (IsWarded(m_PredictedState))
 		{
 			self.Flags |= uint16_t(EntityFlags::Warded);

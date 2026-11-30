@@ -174,6 +174,7 @@ namespace Game
 		primitive.Colors = glm::uvec4(PackColor(style.Color), glm::floatBitsToUint(style.Dissolve), 0u, 0u);
 		primitive.Info.y = style.Rarity;
 		primitive.Info.z = uint32_t(std::fmod(std::abs(style.Seed), 1.0f) * 1023.0f);
+		primitive.Info.w = style.Theme << 8;
 	}
 
 	void UiDrawList::Diamond(glm::vec2 center, float size, UiColor fill, UiColor border, float borderWidth)

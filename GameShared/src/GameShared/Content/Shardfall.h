@@ -661,7 +661,6 @@ namespace Game
 		CardId::Brimming,
 		CardId::LastStand,
 		CardId::Epicenter,
-		CardId::ResonantGround,
 		CardId::Rewind,
 		CardId::Tempo,
 		CardId::SnapCast,
@@ -1015,7 +1014,7 @@ namespace Game
 			traits.Skills[i + 1] = IsBrawlSpell(spell) ? MakeRunSkill(spell, loadout.Ranks[i + 1], loadout.Cards) : SkillTraits{};
 			if (spell == AbilityId::CrystalSword && HasCard(cards, CardId::ColossusBlade))
 			{
-				traits.Skills[i + 1].AreaScale *= ColossusArea;
+				traits.Skills[i + 1].AreaScale = GrowArea(traits.Skills[i + 1].AreaScale, ColossusArea);
 				traits.Skills[i + 1].CastTime *= ColossusPace;
 			}
 		}

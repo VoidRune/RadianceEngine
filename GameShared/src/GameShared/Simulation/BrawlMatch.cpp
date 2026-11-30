@@ -640,7 +640,7 @@ namespace Game
 		};
 		std::vector<Candidate> candidates;
 		for (const CardDef& card : Cards)
-			if (card.Rarity != CardRarity::Apex && CardFitsLoadout(loadout, card.Id) && (!m_Rules.RandomSpells || !NeedsChosenSpell(card)))
+			if (card.Rarity != CardRarity::Apex && card.Rarity != CardRarity::Forbidden && CardFitsLoadout(loadout, card.Id) && (!m_Rules.RandomSpells || !NeedsChosenSpell(card)))
 				candidates.push_back({ card.Id, size_t(card.Rarity), affinityOf(card) });
 		Random& random = world.GetRandom();
 		loadout.Offer.fill(CardId::Count);
@@ -682,6 +682,35 @@ namespace Game
 				if ((roll -= weight) < 0.0f || card == apexes.back().first)
 				{
 					loadout.Offer[loadout.Offer[1] != CardId::Count ? 1 : 0] = card;
+					break;
+				}
+		}
+		bool claimed = false;
+		for (uint32_t id = 0; id < MaxPlayers; id++)
+			if (id != playerId && (bool(m_Brawlers[id].Loadout.Cards & ForbiddenMask) || std::any_of(m_Brawlers[id].Loadout.Offer.begin(), m_Brawlers[id].Loadout.Offer.end(), [](CardId offered) { return offered != CardId::Count && IsForbidden(offered); })))
+				claimed = true;
+		if (m_Rules.Apex && !claimed && uint32_t(m_Brawl.Round) + 1 >= ForbiddenFromRound && (loadout.Cards & ForbiddenMask) == 0 && random.Float() < ForbiddenChance)
+		{
+			std::vector<CardId> forbidden;
+			for (const CardDef& card : Cards)
+				if (IsForbidden(card.Id) && CardFitsLoadout(loadout, card.Id))
+					forbidden.push_back(card.Id);
+			if (!forbidden.empty())
+				loadout.Offer[loadout.Offer[2] != CardId::Count ? 2 : loadout.Offer[1] != CardId::Count ? 1 : 0] = forbidden[random.Below(uint32_t(forbidden.size()))];
+		}
+		if (m_Rules.Apex && (loadout.Cards & ForbiddenUpgradeMask) == 0 && random.Float() < ForbiddenUpgradeChance)
+		{
+			std::vector<CardId> upgrades;
+			for (const CardDef& card : Cards)
+				if (HasCard(ForbiddenUpgradeMask, card.Id) && CardFitsLoadout(loadout, card.Id))
+					upgrades.push_back(card.Id);
+			if (!upgrades.empty())
+				for (size_t slot = CardChoices; slot-- > 0;)
+				{
+					const CardId held = loadout.Offer[slot];
+					if (held != CardId::Count && (IsForbidden(held) || GetCard(held).Rarity == CardRarity::Apex))
+						continue;
+					loadout.Offer[slot] = upgrades[random.Below(uint32_t(upgrades.size()))];
 					break;
 				}
 		}

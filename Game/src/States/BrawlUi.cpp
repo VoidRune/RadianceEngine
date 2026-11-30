@@ -397,6 +397,8 @@ namespace Game
 				return Hex(0xFFCF5A);
 			case CardRarity::Apex:
 				return Hex(0xFF7AC9);
+			case CardRarity::Forbidden:
+				return Hex(0x6FF3FF);
 			default:
 				return Hex(0x7FD6FF);
 			}
@@ -412,9 +414,16 @@ namespace Game
 				return "Legendary";
 			case CardRarity::Apex:
 				return "Apex";
+			case CardRarity::Forbidden:
+				return "Forbidden";
 			default:
 				return "Common";
 			}
+		}
+
+		uint32_t ForbiddenTheme(CardId id)
+		{
+			return id == CardId::Chronobreak || HasCard(ForbiddenUpgradeMask, id) ? 1u : 0u;
 		}
 
 		UiColor CardTint(const CardDef& card)
@@ -488,7 +497,7 @@ namespace Game
 			tooltip.Space(2.0f).Text(card.Description, Theme::Text, 15.0f).Space(4.0f);
 			if (card.Tags != 0)
 				tooltip.Pair("Tags", TagNames(card.Tags));
-			tooltip.Muted(card.Kind == CardKind::Upgrade ? std::string(RarityName(card.Rarity)) + " upgrade for " + GetAbility(card.Spell).Name : card.Rarity == CardRarity::Apex ? std::string("Apex card, one per player and announced to everyone") : std::string(RarityName(card.Rarity)) + " wild card");
+			tooltip.Muted(card.Kind == CardKind::Upgrade ? std::string(RarityName(card.Rarity)) + " upgrade for " + GetAbility(card.Spell).Name : card.Rarity == CardRarity::Forbidden ? std::string(HasCard(ForbiddenUpgradeMask, card.Id) ? "Forbidden upgrade for Chronobreak. You can hold only one." : "Forbidden card, only one in the whole match. A power that should not exist.") : card.Rarity == CardRarity::Apex ? std::string("Apex card, one per player and announced to everyone") : std::string(RarityName(card.Rarity)) + " wild card");
 		}
 
 		void DescribeSpell(UiTooltip& tooltip, AbilityId id, const SkillTraits* run = nullptr)
@@ -1408,6 +1417,7 @@ namespace Game
 		const bool apex = card.Rarity == CardRarity::Apex;
 		const bool legendary = card.Rarity == CardRarity::Legendary;
 		const UiColor rarity = apex ? WithAlpha(ApexColor(m_Time)) : RarityColor(card.Rarity);
+		const bool forbidden = card.Rarity == CardRarity::Forbidden;
 		const UiColor tint = apex ? rarity : CardTint(card);
 		const float lift = taken ? 1.0f : hover;
 		const UiRect face = rect.Translate({ 0.0f, -8.0f * lift });
@@ -1417,21 +1427,29 @@ namespace Game
 		const float iconSize = std::clamp(face.H * 0.24f, small ? 44.0f : 52.0f, 80.0f);
 		body.CutTop(face.H * 0.04f);
 		const UiRect iconRect = UiRect::Centered({ body.Center().x, body.Y + iconSize * 0.5f + 6.0f }, { iconSize, iconSize });
-		const float margin = burst > 0.0f ? 120.0f : legendary ? 58.0f : apex ? 52.0f : card.Rarity == CardRarity::Rare ? 36.0f : 28.0f;
-		draw.Card(face, { .Color = rarity, .Rarity = uint32_t(card.Rarity), .Margin = margin, .Hover = lift, .Fade = fade, .Taken = burst, .Reveal = reveal, .Dissolve = burnAway, .Mouse = ui.GetMouse(), .MedallionY = iconRect.Center().y, .MedallionRadius = iconSize * 0.68f, .Seed = float(id) * 0.6180339f });
+		const float margin = burst > 0.0f ? 120.0f : forbidden ? 72.0f : legendary ? 58.0f : apex ? 52.0f : card.Rarity == CardRarity::Rare ? 36.0f : 28.0f;
+		draw.Card(face, { .Color = rarity, .Rarity = uint32_t(card.Rarity), .Margin = margin, .Hover = lift, .Fade = fade, .Taken = burst, .Reveal = reveal, .Dissolve = burnAway, .Mouse = ui.GetMouse(), .MedallionY = iconRect.Center().y, .MedallionRadius = iconSize * 0.68f, .Seed = float(id) * 0.6180339f, .Theme = forbidden ? ForbiddenTheme(id) : 0u });
 		fade *= Smooth(0.0f, 0.35f, reveal) * (1.0f - Smooth(0.0f, 0.55f, burnAway));
-		TextStyle tagStyle = Theme::Bold(12.0f, WithAlpha(apex || legendary ? Lighten(rarity, 0.25f) : rarity, fade));
-		tagStyle.Tracking = apex ? 4.0f : 1.8f;
-		const std::string tag = card.Kind == CardKind::Upgrade ? "UPGRADE  \xC2\xB7  " + Upper(GetAbility(card.Spell).Name) : apex ? std::string("APEX") : std::string("WILD CARD");
+		TextStyle tagStyle = Theme::Bold(12.0f, WithAlpha(apex || legendary || forbidden ? Lighten(rarity, 0.25f) : rarity, fade));
+		tagStyle.Tracking = apex || forbidden ? 4.0f : 1.8f;
+		const std::string tag = card.Kind == CardKind::Upgrade ? "UPGRADE  \xC2\xB7  " + Upper(GetAbility(card.Spell).Name) : forbidden ? std::string("FORBIDDEN") : apex ? std::string("APEX") : std::string("WILD CARD");
 		draw.TextAligned(tagRect, tag, tagStyle, { 0.5f, 0.5f });
-		draw.Icon(IconFor(id), iconRect, { .Color = WithAlpha(Lighten(tint, 0.55f), fade), .ColorBottom = WithAlpha(tint, fade), .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f * fade), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f * fade), .GlowColor = WithAlpha(tint, (apex || legendary ? 0.35f : 0.18f) * fade) });
+		draw.Icon(IconFor(id), iconRect, { .Color = WithAlpha(Lighten(tint, 0.55f), fade), .ColorBottom = WithAlpha(tint, fade), .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f * fade), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f * fade), .GlowColor = WithAlpha(tint, (apex || legendary || forbidden ? 0.35f : 0.18f) * fade) });
 		body.CutTop(iconSize + 22.0f);
 		TextStyle nameStyle = Theme::Title(small ? 17.0f : 21.0f);
 		nameStyle.Color = WithAlpha(Theme::Text, fade);
 		nameStyle.ColorBottom = WithAlpha(nameStyle.ColorBottom, fade);
 		nameStyle.GlowColor = WithAlpha(nameStyle.GlowColor, fade);
 		nameStyle.ShadowColor = WithAlpha(nameStyle.ShadowColor, fade);
-		if (apex)
+		if (forbidden)
+		{
+			const float flicker = std::fmod(std::floor(m_Time * 9.0f) * 0.6180339f, 1.0f) > 0.82f ? 0.55f : 1.0f;
+			nameStyle.Color = WithAlpha(Rgba(0.9f, 1.0f, 1.0f), fade * flicker);
+			nameStyle.ColorBottom = WithAlpha(Lighten(rarity, 0.2f), fade * flicker);
+			nameStyle.GlowColor = WithAlpha(rarity, 0.55f * fade);
+			nameStyle.Shimmer = 0.9f;
+		}
+		else 		if (apex)
 		{
 			nameStyle.Color = WithAlpha(Rgba(1.0f, 0.96f, 0.98f), fade);
 			nameStyle.ColorBottom = WithAlpha(Lighten(rarity, 0.3f), fade);
@@ -1514,7 +1532,7 @@ namespace Game
 			const bool apex = card.Rarity == CardRarity::Apex;
 			const UiColor rarity = apex ? WithAlpha(ApexColor(m_Time)) : RarityColor(card.Rarity);
 			const UiColor tint = apex ? rarity : CardTint(card);
-			draw.Rect(tile, { .Fill = Theme::SlotTop, .FillBottom = Theme::SlotBottom, .Border = WithAlpha(rarity, apex ? 1.0f : 0.85f), .BorderWidth = apex ? 1.8f : 1.2f, .Glow = WithAlpha(rarity, apex ? 0.35f : 0.0f), .GlowSize = 10.0f, .Chamfer = 6.0f });
+			draw.Rect(tile, { .Fill = Theme::SlotTop, .FillBottom = Theme::SlotBottom, .Border = WithAlpha(rarity, apex ? 1.0f : 0.85f), .BorderWidth = apex || card.Rarity == CardRarity::Forbidden ? 1.8f : 1.2f, .Glow = WithAlpha(rarity, apex || card.Rarity == CardRarity::Forbidden ? 0.35f : 0.0f), .GlowSize = 10.0f, .Chamfer = 6.0f });
 			draw.Icon(IconFor(card.Id), tile.Shrink(size * 0.17f), { .Color = Lighten(tint, 0.5f), .ColorBottom = tint, .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
 			if (ui.Interact(Ui::MakeId("ownedcard", uint64_t(card.Id) + uint64_t(size * 1000.0f)), tile).Hovered)
 				DescribeCard(ui.Tooltip(), card.Id);

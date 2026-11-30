@@ -1590,6 +1590,26 @@ vec2 FireField(uint shape, vec2 uv, uint seed, vec4 params, float time)
 	return vec2(alpha, heat) * window;
 }
 
+float ShockFrontShape(vec2 uv, uint seed)
+{
+	float r = length(uv);
+	if (r > 1.0)
+		return 0.0;
+	float turn = atan(uv.y, uv.x) / Tau + 0.5;
+	float salt = float(seed & 1023u);
+	float lobes = PeriodicNoise(vec2(turn * 7.0 + salt, salt * 0.13), 7.0);
+	float fine = PeriodicNoise(vec2(turn * 23.0 + salt * 0.7, 5.0 + salt * 0.29), 23.0);
+	float gaps = PeriodicNoise(vec2(turn * 11.0 + salt * 1.3, 9.0 + salt * 0.41), 11.0);
+	float front = 0.8 + 0.08 * (lobes - 0.5) + 0.035 * (fine - 0.5);
+	float width = 0.035 + 0.06 * lobes;
+	float d = r - front;
+	float crest = exp(-d * d / (width * width * (d > 0.0 ? 0.35 : 2.5)));
+	float streak = PeriodicNoise(vec2(turn * 70.0 + salt, r * 1.6 + salt * 0.17), 70.0);
+	float wake = smoothstep(front - 0.4, front, r) * step(r, front) * pow(streak, 4.0) * 0.8;
+	float arcs = mix(0.25, 1.0, smoothstep(0.3, 0.65, gaps));
+	return clamp((crest * (0.75 + 0.5 * fine) + wake) * arcs, 0.0, 1.0) * (1.0 - smoothstep(0.93, 1.0, r));
+}
+
 float ParticleShape(uint shape, vec2 uv, uint seed, vec4 params, float pixel, float time)
 {
 	if (shape == ShapeFire || shape == ShapeFlameSheet || shape == ShapeFlameWall)
@@ -1608,8 +1628,7 @@ float ParticleShape(uint shape, vec2 uv, uint seed, vec4 params, float pixel, fl
 	{
 		if (params.x > 0.0)
 			return RingGlow(sqrt(r2), params.y, max(params.x, pixel * 0.6), pixel);
-		float distance = (sqrt(r2) - 0.78) / 0.12;
-		return exp(-distance * distance) * edge;
+		return ShockFrontShape(uv, seed);
 	}
 	if (shape == ShapeStar)
 	{

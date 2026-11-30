@@ -4,6 +4,9 @@
 const uint RarityRare = 1u;
 const uint RarityLegendary = 2u;
 const uint RarityApex = 3u;
+const uint RarityForbidden = 4u;
+const vec3 ChronoCyan = vec3(0.42, 0.97, 1.0);
+const vec3 ChronoGold = vec3(1.0, 0.74, 0.3);
 const float Unbounded = 4096.0;
 const float BurnWidth = 0.07;
 
@@ -174,6 +177,37 @@ vec4 Gem(vec2 p, float size, float pixel, bool prismatic, float time)
 	return vec4(color, 1.0) * coverage;
 }
 
+float Stepped(float time, float rate, float hover)
+{
+	return mix(floor(time * rate) / rate, time, hover);
+}
+
+vec3 ChronoStreaks(vec2 p, vec2 extent, float time, float hover, float seed)
+{
+	vec3 glow = vec3(0.0);
+	vec2 dir = normalize(vec2(0.8, -0.6));
+	vec2 side = vec2(-dir.y, dir.x);
+	float span = extent.x + extent.y;
+	for (int i = 0; i < 7; i++)
+	{
+		float k = float(i);
+		float h1 = Lattice(vec2(k * 3.7 + seed * 9.0, 1.3));
+		float h2 = Lattice(vec2(k * 5.1, seed * 4.0 + 2.2));
+		float h3 = Lattice(vec2(k * 1.9 + 7.0, seed * 3.0 + 0.4));
+		float phase = fract(time / (6.0 + 5.0 * h1) + h2);
+		float head = mix(-span, span, phase);
+		float behind = head - dot(p, dir);
+		float across = abs(dot(p, side) - (h3 - 0.5) * 1.8 * extent.y);
+		float reach = 80.0 + 90.0 * h1;
+		float tail = behind >= 0.0 ? pow(max(1.0 - behind / reach, 0.0), 1.6) : exp(behind / 1.5);
+		float width = 0.9 + 1.6 * clamp(behind / reach, 0.0, 1.0);
+		float life = sin(3.14159265 * phase);
+		vec3 tone = mix(ChronoGold, vec3(1.0, 0.95, 0.82), exp(-max(behind, 0.0) / 6.0));
+		glow += tone * tail * life * (exp(-across / width) * 1.3 + exp(-across / 7.0) * 0.12);
+	}
+	return glow * (0.7 + 0.45 * hover);
+}
+
 void main()
 {
 	Primitive primitive = primitives[inIndex];
@@ -202,10 +236,21 @@ void main()
 	vec2 room = primitive.Rect.zw - abs(p);
 	float window = smoothstep(0.0, 18.0, min(room.x, room.y));
 
+	uint theme = primitive.Info.w >> 8u;
+	bool chrono = rarity == RarityForbidden && theme <= 1u;
+
 	vec3 aura = vec3(0.0);
 	if (d > -4.0)
 	{
-		if (rarity == RarityApex)
+		if (chrono)
+		{
+			aura = ChronoGold * (exp(-outside / 12.0) * 0.45 + exp(-outside / 34.0) * 0.14);
+			float cells = max(floor(perimeter / 40.0), 1.0);
+			float drift = Noise(vec2(u * cells - time * 0.12, outside * 0.06 - time * 0.2), cells);
+			aura += mix(ChronoGold, ChronoCyan, smoothstep(0.75, 0.95, drift) * 0.7) * smoothstep(0.55, 0.9, drift) * exp(-outside / 22.0) * 0.8;
+			aura += vec3(1.0, 0.92, 0.7) * Twinkles(p, 23.0, time * 0.6, seed, 0.3) * smoothstep(2.0, 9.0, d) * exp(-outside / 46.0) * 1.3;
+		}
+		else if (rarity == RarityApex)
 		{
 			float angle = atan(p.y, p.x) / TwoPi;
 			aura = Prism(angle + time * 0.06) * (exp(-outside / 12.0) * 0.55 + exp(-outside / 32.0) * 0.18);
@@ -245,7 +290,20 @@ void main()
 		float inner = exp(min(d, 0.0) / 24.0);
 		vec3 face = mix(vec3(0.14, 0.105, 0.27), vec3(0.055, 0.04, 0.115), clamp(p.y / extent.y * 0.5 + 0.5, 0.0, 1.0));
 		face += color * inner * 0.07;
-		if (rarity == RarityApex)
+		if (chrono)
+		{
+			float breath = 0.5 + 0.5 * sin(time * 1.3);
+			vec2 q = p * 0.011;
+			float nebula = Fbm(q + vec2(seed * 3.0, 1.7), Unbounded);
+			float veil = Fbm(q * 2.3 + nebula + vec2(0.0, seed * 2.0), Unbounded);
+			face = mix(vec3(0.05, 0.04, 0.03), vec3(0.016, 0.014, 0.012), clamp(p.y / extent.y * 0.5 + 0.5, 0.0, 1.0));
+			face += vec3(0.26, 0.27, 0.3) * pow(nebula, 2.6) * 0.6 * fade;
+			face += ChronoGold * pow(smoothstep(0.5, 0.85, veil), 2.0) * 0.14 * fade;
+			face += vec3(1.0, 0.94, 0.8) * Twinkles(p, 17.0, seed * 40.0, seed + 0.31, 0.22) * 0.45 * fade;
+			face += ChronoGold * inner * (0.08 + 0.06 * breath) * fade;
+			face += ChronoStreaks(p, extent, time, hover, seed) * 1.1 * fade;
+		}
+		else if (rarity == RarityApex)
 		{
 			vec2 view = clamp(primitive.Uv.xy / extent, -1.5, 1.5) * hover + vec2(sin(time * 0.37), cos(time * 0.29)) * 0.6 * (1.0 - hover);
 			vec2 q = p / extent;
@@ -282,14 +340,20 @@ void main()
 		result = vec4(face, 1.0) * faceAlpha + result * (1.0 - faceAlpha);
 	}
 
-	float width = (rarity >= RarityLegendary ? 4.2 : 2.2) + 0.5 * hover;
+	float width = (chrono ? 3.2 : rarity >= RarityLegendary ? 4.2 : 2.2) + 0.5 * hover;
 	float band = Coverage(d, pixel) * Coverage(-d - width, pixel);
 	if (band > 0.0)
 	{
 		float v = clamp(-d / width * 2.0 - 1.0, -1.0, 1.0);
 		float bevel = 1.0 - v * v;
 		vec3 frame;
-		if (rarity == RarityApex)
+		if (chrono)
+		{
+			frame = mix(vec3(0.5, 0.33, 0.11), vec3(1.0, 0.9, 0.62), bevel);
+			frame += ChronoCyan * Glint(s, perimeter, time * 120.0 + seed * perimeter, 24.0) * 0.9;
+			frame += vec3(1.0, 0.95, 0.8) * Glint(s, perimeter, perimeter * 0.5 - time * 80.0, 18.0) * 0.6;
+		}
+		else if (rarity == RarityApex)
 		{
 			frame = mix(Prism(u * 2.0 - time * 0.22), vec3(1.0), 0.28 + 0.3 * bevel);
 			frame += vec3(0.8) * (Glint(s, perimeter, time * 160.0, 22.0) + Glint(s, perimeter, perimeter * 0.5 - time * 110.0, 16.0));
@@ -325,11 +389,18 @@ void main()
 	else
 	{
 		float line = Coverage(abs(d + 9.0) - 0.5, pixel) * coverage;
-		vec3 lineColor = rarity == RarityApex ? mix(Prism(u * 2.0 + time * 0.1), vec3(1.0), 0.4) : color;
+		vec3 lineColor = chrono ? mix(ChronoGold, ChronoCyan, 0.5 + 0.5 * sin(u * TwoPi * 2.0 - time * 0.8)) : rarity == RarityApex ? mix(Prism(u * 2.0 + time * 0.1), vec3(1.0), 0.4) : color;
 		result.rgb += lineColor * line * (0.22 + 0.1 * hover) * show * fade;
 	}
 
-	if (rarity >= RarityLegendary)
+	if (chrono)
+	{
+		vec2 crown = p + vec2(0.0, extent.y);
+		float arms = exp(-abs(crown.y) * 0.9) * max(1.0 - abs(crown.x) / 26.0, 0.0) + exp(-abs(crown.x) * 0.9) * max(1.0 - abs(crown.y) / 18.0, 0.0);
+		float twinkle = 0.75 + 0.25 * sin(time * 2.3);
+		result.rgb += (ChronoGold * arms * 0.6 + mix(ChronoCyan, vec3(1.0), 0.5) * exp(-max(length(crown) - 3.0, 0.0) / 4.0) * 0.9) * twinkle * energy * show * window;
+	}
+	else if (rarity >= RarityLegendary)
 	{
 		bool prismatic = rarity == RarityApex;
 		vec2 crown = p + vec2(0.0, extent.y);
@@ -347,6 +418,8 @@ void main()
 	{
 		float angle = atan(m.y, m.x + 1e-5) / TwoPi + 0.5;
 		vec3 ring = color;
+		if (chrono)
+			ring = ChronoGold;
 		if (rarity == RarityApex)
 			ring = mix(Prism(angle + time * 0.12), vec3(1.0), 0.3);
 		else if (rarity == RarityLegendary)
@@ -362,6 +435,8 @@ void main()
 			arcs = 0.5 + 0.5 * max(cos(TwoPi * (2.0 * angle + time * 0.2)), 0.0);
 		else if (rarity < RarityRare)
 			arcs = 0.55 + 0.45 * max(cos(TwoPi * (angle - time * 0.12)), 0.0);
+		if (chrono)
+			arcs = 0.5 + 0.5 * max(cos(TwoPi * (angle - time * 0.1)), 0.0);
 		float stroke = Coverage(abs(r - radius) - (rarity >= RarityLegendary ? 1.3 : 0.75), pixel) * show;
 		result = vec4(ring * arcs, 1.0) * stroke + result * (1.0 - stroke);
 		result.rgb += ring * exp(-max(r - radius, 0.0) / 9.0) * (1.0 - disc) * 0.22 * energy * show;
