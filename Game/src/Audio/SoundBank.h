@@ -119,6 +119,9 @@ namespace Game
 		EarthRise,
 		EarthCrumble,
 		EarthSkewer,
+		ShadeEnter,
+		ShadeLoop,
+		ShadeExit,
 		Count,
 	};
 

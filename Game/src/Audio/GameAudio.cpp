@@ -19,15 +19,40 @@ namespace Game
 		constexpr uint32_t MaxHitSounds = 4;
 		constexpr uint32_t MaxProjectileImpacts = 3;
 		constexpr uint8_t BossPhaseHealth[] = { 170, 85 };
+		constexpr float ShadeLoopSpeed = 12.0f;
+		constexpr float ShadeEnterVolume = 0.85f;
+		constexpr float ShadeExitVolume = 0.6f;
+		constexpr float ShadeLoopVolume = 0.32f;
+		constexpr glm::vec2 ShadeMuffleWorld{ -15.0f, 380.0f };
+		constexpr glm::vec2 ShadeMuffleAmbience{ -16.0f, 320.0f };
+		constexpr glm::vec2 ShadeMuffleMusic{ -10.0f, 520.0f };
+		constexpr glm::vec2 ShadeMuffleReverb{ 4.0f, 700.0f };
+		constexpr float ShadeUnmuffle = 0.15f;
+		constexpr float ShadeCut = 0.03f;
+		constexpr float ShadeDiveDip = -15.0f;
+		constexpr float ShadeDiveHold = 0.06f;
+		constexpr float ShadeDiveRelease = 0.35f;
+		constexpr float ShadeSurfaceAt = 0.09f;
+		constexpr float ShadeSurfaceCut = 0.035f;
+		constexpr float ShadeSurfaceDip = -7.0f;
+		constexpr float ShadeSurfaceRelease = 0.3f;
+		constexpr float ShadeCorridorDecay = 2.6f;
+		constexpr float ShadeCorridorDamping = 0.8f;
+		constexpr float ShadeCorridorPreDelay = 0.06f;
+		constexpr float ShadeEchoDelay = 0.19f;
+		constexpr float ShadeEchoFeedback = 0.45f;
+		constexpr float ShadeEchoWet = 0.6f;
+		constexpr float ShadeEchoIn = 0.1f;
+		constexpr float ShadeEchoOut = 0.6f;
 
-		bool Rose(uint16_t before, uint16_t after, EntityFlags flag)
+		bool Rose(uint32_t before, uint32_t after, EntityFlags flag)
 		{
-			return !(before & uint16_t(flag)) && (after & uint16_t(flag));
+			return !(before & uint32_t(flag)) && (after & uint32_t(flag));
 		}
 
-		bool Fell(uint16_t before, uint16_t after, EntityFlags flag)
+		bool Fell(uint32_t before, uint32_t after, EntityFlags flag)
 		{
-			return (before & uint16_t(flag)) && !(after & uint16_t(flag));
+			return (before & uint32_t(flag)) && !(after & uint32_t(flag));
 		}
 
 		AbilityId AbilityOf(const EntityState& entity)
@@ -97,6 +122,8 @@ namespace Game
 		m_Reverb->SetDry(0.0f);
 		m_Buses.Reverb.AddEffect(m_Reverb);
 		m_Buses.World.AddEffect(std::make_shared<Timbre::Compressor>(-16.0f, 2.5f, 6.0f, 140.0f, 1.5f));
+		m_Echo = std::make_shared<Timbre::Delay>(ShadeEchoDelay, ShadeEchoFeedback, 0.0f, 1.0f);
+		m_Buses.World.AddEffect(m_Echo);
 		m_Buses.Music.SetDucking({ .Trigger = m_Buses.Stingers, .VolumeDb = -9.0f, .ThresholdDb = -38.0f, .AttackSeconds = 0.05f, .ReleaseSeconds = 1.2f });
 		m_Buses.Ambience.SetDucking({ .Trigger = m_Buses.World, .VolumeDb = -4.0f, .ThresholdDb = -30.0f, .AttackSeconds = 0.3f, .ReleaseSeconds = 1.8f });
 
@@ -162,9 +189,15 @@ namespace Game
 		default:
 			break;
 		}
-		m_Reverb->SetDecayTime(space.Decay);
-		m_Reverb->SetDamping(space.Damping);
-		m_Reverb->SetPreDelay(space.PreDelay);
+		m_ReverbDecay = space.Decay;
+		m_ReverbDamping = space.Damping;
+		m_ReverbPreDelay = space.PreDelay;
+		if (!m_ShadeMuffle.IsActive())
+		{
+			m_Reverb->SetDecayTime(space.Decay);
+			m_Reverb->SetDamping(space.Damping);
+			m_Reverb->SetPreDelay(space.PreDelay);
+		}
 		m_ReverbLevel = space.Level;
 		m_Buses.Reverb.SetVolume(m_ReverbLevel * m_EffectsVolume, 1.0f);
 	}
@@ -185,8 +218,15 @@ namespace Game
 	void GameAudio::Reset()
 	{
 		EndChrono();
+		EndShade();
+		m_Plunge.Stop(0.1f);
+		m_Plunge = {};
+		m_PlungeTimer = -1.0f;
 		for (auto& [netId, tracked] : m_Tracked)
+		{
 			tracked.Loop.Stop(0.2f);
+			tracked.Shade.Stop(0.1f);
+		}
 		m_Tracked.clear();
 		m_LastSwing.clear();
 		m_Buses.World.StopAll(0.4f);
@@ -210,6 +250,23 @@ namespace Game
 		m_ThunderCooldown = std::max(m_ThunderCooldown - dt, 0.0f);
 		m_Music->Update(dt);
 		m_Soundscape->Update(dt, m_Focus, m_Ground);
+		if (m_SurfaceTimer >= 0.0f && (m_SurfaceTimer -= dt) < 0.0f)
+		{
+			Plunge(ShadeSurfaceDip, ShadeSurfaceCut, 0.0f, ShadeSurfaceRelease);
+			EndShade(ShadeSurfaceCut);
+		}
+		if (m_PlungeTimer >= 0.0f && (m_PlungeTimer -= dt) < 0.0f)
+		{
+			m_Plunge.Stop(m_PlungeRelease);
+			m_Plunge = {};
+		}
+		const float target = m_ShadeMuffle.IsActive() ? ShadeEchoWet : 0.0f;
+		if (target != m_EchoWet)
+		{
+			const float rate = target > m_EchoWet ? ShadeEchoWet / ShadeEchoIn : ShadeEchoWet / ShadeEchoOut;
+			m_EchoWet = target > m_EchoWet ? std::min(m_EchoWet + rate * dt, target) : std::max(m_EchoWet - rate * dt, target);
+			m_Echo->SetWet(m_EchoWet);
+		}
 	}
 
 	Timbre::Voice GameAudio::PlayAt(Cue cue, Vec2 position, float volume, float pitch, float delay, float lift)
@@ -324,6 +381,9 @@ namespace Game
 			if (primed)
 				OnVanish(it->second, client);
 			it->second.Loop.Stop(0.12f);
+			it->second.Shade.Stop(0.08f);
+			if (it->first == m_Self)
+				EndShade();
 			it = m_Tracked.erase(it);
 		}
 
@@ -767,9 +827,10 @@ namespace Game
 			if (Fell(before.Flags, entity.Flags, EntityFlags::Attacking) && before.Variant == uint8_t(AbilityId::ObsidianBlades))
 				CancelObsidian(entity, self);
 			GuardSounds(entity, before, self);
+			ShadeSounds(entity, before, tracked, self, dt);
 			if (!dead && !revived && moved > 3.0f)
 				PlayAt(Cue::TeleportIn, entity.Position, 0.6f);
-			else if (!dead && !entity.Has(EntityFlags::Dashing))
+			else if (!dead && !entity.Has(EntityFlags::Dashing) && !entity.Has(EntityFlags::Shade))
 				PlayFootstep(entity, tracked, moved, self ? 0.9f : 0.6f);
 			return;
 		}
@@ -847,6 +908,88 @@ namespace Game
 		else
 			tracked.Idle += dt;
 		PlayMonsterStep(entity, tracked, moved);
+	}
+
+	void GameAudio::ShadeSounds(const EntityState& entity, const EntityState& before, Tracked& tracked, bool self, float dt)
+	{
+		const bool dead = entity.Has(EntityFlags::Dead);
+		const bool unseen = !self && entity.Has(EntityFlags::Unseen);
+		const float loud = self ? 1.0f : unseen ? 0.4f : 0.7f;
+		const Timbre::Vec3 at(entity.Position.x, GroundAt(entity.Position) + 1.0f, entity.Position.y);
+		if (Rose(before.Flags, entity.Flags, EntityFlags::Shade) && !dead)
+		{
+			tracked.ShadeSpeed = 1.0f;
+			if (self)
+			{
+				PlayFlat(Cue::ShadeEnter, m_Buses.Stingers, ShadeEnterVolume);
+				tracked.Shade = m_Bank->Play(Cue::ShadeLoop, { .Volume = 0.0f, .Looping = true, .Bus = m_Buses.Stingers, .FadeIn = 0.15f, .Delay = 0.08f });
+				m_SurfaceTimer = -1.0f;
+				m_ShadeMuffle.Stop();
+				Plunge(ShadeDiveDip, ShadeCut, ShadeDiveHold, ShadeDiveRelease);
+				m_ShadeMuffle = m_Engine.StartSnapshot({ .Buses = {
+					{ m_Buses.World, ShadeMuffleWorld.x, ShadeMuffleWorld.y },
+					{ m_Buses.Ambience, ShadeMuffleAmbience.x, ShadeMuffleAmbience.y },
+					{ m_Buses.Music, ShadeMuffleMusic.x, ShadeMuffleMusic.y },
+					{ m_Buses.Reverb, ShadeMuffleReverb.x, ShadeMuffleReverb.y } } }, ShadeCut);
+				m_Reverb->SetDecayTime(std::max(m_ReverbDecay, ShadeCorridorDecay));
+				m_Reverb->SetDamping(ShadeCorridorDamping);
+				m_Reverb->SetPreDelay(ShadeCorridorPreDelay);
+			}
+			else
+			{
+				PlayAt(Cue::ShadeEnter, entity.Position, 0.6f * loud);
+				if (!unseen)
+					tracked.Shade = m_Bank->Play(Cue::ShadeLoop, { .Volume = 0.0f, .Looping = true, .Position = at, .FadeIn = 0.15f, .Delay = 0.08f });
+			}
+		}
+		else if (Fell(before.Flags, entity.Flags, EntityFlags::Shade))
+		{
+			tracked.Shade.Stop(dead ? 0.05f : 0.08f);
+			tracked.Shade = {};
+			if (self && dead)
+				EndShade();
+			else if (self && m_ShadeMuffle.IsActive())
+				m_SurfaceTimer = ShadeSurfaceAt;
+			if (!dead)
+			{
+				if (self)
+					PlayFlat(Cue::ShadeExit, m_Buses.Stingers, ShadeExitVolume);
+				else
+					PlayAt(Cue::ShadeExit, entity.Position, 0.6f * loud);
+			}
+		}
+		if (!tracked.Shade.IsPlaying() || dt <= 0.0f)
+			return;
+		const float speed = std::clamp(Length(entity.Position - before.Position) / (dt * ShadeLoopSpeed), 0.0f, 1.0f);
+		tracked.ShadeSpeed += (speed - tracked.ShadeSpeed) * (1.0f - std::exp(-dt / 0.06f));
+		const float drive = tracked.ShadeSpeed;
+		tracked.Shade.SetVolume((self ? ShadeLoopVolume : 0.5f * ShadeLoopVolume) * (0.7f + 0.3f * drive), 0.05f);
+		tracked.Shade.SetPitch(0.96f + 0.06f * drive);
+		if (!self)
+			tracked.Shade.SetPosition(at);
+	}
+
+	void GameAudio::Plunge(float dip, float cut, float hold, float release)
+	{
+		m_Plunge.Stop();
+		m_Plunge = m_Engine.StartSnapshot({ .Buses = {
+			{ m_Buses.World, dip, 0.0f },
+			{ m_Buses.Ambience, dip, 0.0f },
+			{ m_Buses.Music, 0.5f * dip, 0.0f } } }, cut);
+		m_PlungeTimer = cut + hold;
+		m_PlungeRelease = release;
+	}
+
+	void GameAudio::EndShade(float fade)
+	{
+		m_SurfaceTimer = -1.0f;
+		if (!m_ShadeMuffle.IsActive())
+			return;
+		m_ShadeMuffle.Stop(fade);
+		m_ShadeMuffle = {};
+		m_Reverb->SetDecayTime(m_ReverbDecay);
+		m_Reverb->SetDamping(m_ReverbDamping);
+		m_Reverb->SetPreDelay(m_ReverbPreDelay);
 	}
 
 	void GameAudio::OnVanish(const Tracked& tracked, const GameClient& client)
@@ -1200,7 +1343,8 @@ namespace Game
 			PlayAt(Cue::Cloth, at, 0.55f);
 			break;
 		case AbilityId::Warp:
-			PlayAt(Cue::TeleportOut, at, 0.75f);
+			if (entity.Owner == NoPlayer)
+				PlayAt(Cue::TeleportOut, at, 0.75f);
 			break;
 		case AbilityId::Comet:
 			PlayAt(Cue::Explosion, at, 0.9f, 0.95f);

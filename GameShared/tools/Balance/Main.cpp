@@ -328,7 +328,7 @@ namespace
 				{
 					if (const Transform* place = world.GetEntities().TryGet<Transform>(entity))
 						lastPlace[controller.PlayerId] = place->Position;
-					if (controller.State.DashDistance > 0.0f)
+					if (controller.State.IsDashing())
 						dashedAt[controller.PlayerId] = match.GetBrawl().Clock;
 				}
 				if (struck)

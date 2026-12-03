@@ -440,7 +440,7 @@ namespace Game
 			case AbilityId::Comet:
 				return "Zone";
 			case AbilityId::Warp:
-				return "Blink";
+				return "Shade";
 			case AbilityId::GlacialNova:
 				return "Burst";
 			case AbilityId::GravityWell:

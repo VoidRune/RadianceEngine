@@ -112,6 +112,10 @@ namespace Game
 		Vec2 DashDirection;
 		float DashDistance = 0.0f;
 		float DashSpeed = 0.0f;
+		float Shade = 0.0f;
+		float ShadeGrace = 0.0f;
+		float ShadeAge = 0.0f;
+		float ShadeSettle = 0.0f;
 		Vec2 Push;
 		float Ward = 0.0f;
 		float WardLeft = 0.0f;
@@ -176,6 +180,8 @@ namespace Game
 		bool IsCasting() const { return CastSlot >= 0; }
 		bool IsStunned() const { return Stun > 0.0f; }
 		bool IsFalling() const { return Fall > 0.0f; }
+		bool IsShaded() const { return Shade > 0.0f || ShadeGrace > 0.0f; }
+		bool IsDashing() const { return DashDistance > 0.0f || IsShaded(); }
 	};
 
 	struct Enemy

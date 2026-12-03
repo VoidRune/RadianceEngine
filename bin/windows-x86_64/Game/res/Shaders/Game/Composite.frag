@@ -15,6 +15,7 @@ layout(set = 0, binding = 5) uniform ChronoBlock
 	vec4 Tint;
 	vec4 Pull;
 	vec4 Release;
+	vec4 Shade;
 } chrono;
 
 layout(push_constant) uniform PushConstants
@@ -40,6 +41,7 @@ const uint FlagGrading = 1u;
 const uint FlagRaw = 2u;
 const uint FlagDistort = 4u;
 const uint FlagChrono = 8u;
+const uint FlagShade = 16u;
 const vec3 DangerEdge = vec3(0.3, 0.015, 0.025);
 
 vec3 LinearToSrgb(vec3 color)
@@ -120,6 +122,61 @@ float ChronoFbm(vec2 p)
 	value += 0.25 * ChronoNoise(p * 2.03 + vec2(5.2, 1.3));
 	value += 0.125 * ChronoNoise(p * 4.01 + vec2(1.7, 9.2));
 	return value / 0.875;
+}
+
+const vec3 ShadeVeil = vec3(0.016, 0.014, 0.05);
+const vec3 ShadeStrand = vec3(0.3, 0.28, 1.0);
+const vec3 ShadeMoonTint = vec3(0.7, 0.82, 1.3);
+const vec3 ShadeMoonLift = vec3(0.006, 0.01, 0.03);
+const float ShadeMoonDesat = 0.5;
+const float ShadeMoonMids = 0.84;
+
+vec3 ShadeMoonlight(vec3 display, float amount)
+{
+	float luma = dot(display, vec3(0.2126, 0.7152, 0.0722));
+	float chroma = max(display.r, max(display.g, display.b)) - min(display.r, min(display.g, display.b));
+	float keep = 0.6 * smoothstep(0.45, 0.8, luma) * smoothstep(0.12, 0.3, chroma);
+	vec3 moon = mix(display, vec3(luma), ShadeMoonDesat);
+	moon *= mix(ShadeMoonMids, 1.0, smoothstep(0.55, 0.95, luma));
+	float low = 1.0 - smoothstep(0.02, 0.5, luma);
+	moon = mix(moon, moon * ShadeMoonTint + ShadeMoonLift, low);
+	return mix(display, moon, min(amount, 1.0) * (1.0 - keep));
+}
+
+vec3 ShadeRelease(vec3 display, float release)
+{
+	float luma = dot(display, vec3(0.2126, 0.7152, 0.0722));
+	return clamp(mix(vec3(luma), display, 1.0 + 0.22 * release) * (1.0 + 0.05 * release), 0.0, 1.0);
+}
+
+vec2 ShadeLens(vec2 screen, float time)
+{
+	vec2 d = screen - 0.5;
+	float r2 = dot(d, d) * 2.0;
+	float swim = ChronoNoise(screen * 3.0 + vec2(time * 0.35, -time * 0.27)) - 0.5;
+	return 0.5 + d * (1.0 - chrono.Shade.y * r2 * (1.0 + 0.35 * swim)) / (1.0 + chrono.Shade.x);
+}
+
+vec3 ApplyShade(vec3 display, vec2 screen, float amount, float time)
+{
+	display = ShadeMoonlight(display, amount);
+	vec2 q = (screen - 0.5) * 2.0;
+	float e = length(q * vec2(0.92, 1.0));
+	float angle = atan(q.y, q.x);
+	vec2 ring = vec2(cos(angle), sin(angle));
+	float boundary = mix(1.6, 0.92, amount) + (ChronoFbm(ring * 1.8 + vec2(time * 0.25, -time * 0.18)) - 0.5) * 0.18;
+	float dist = e - boundary;
+	float veil = 0.06 + 0.64 * smoothstep(-0.18, 0.35, dist);
+	display = mix(display, ShadeVeil, veil * amount);
+	float strands = 0.0;
+	for (int i = 0; i < 4; i++)
+	{
+		float fi = float(i);
+		float wave = 0.05 * sin(angle * (7.0 + 3.0 * fi) + time * (1.3 + 0.4 * fi) + fi * 1.7) + 0.06 * (ChronoNoise(ring * 3.0 + vec2(time * 0.6 + fi * 3.1, fi)) - 0.5);
+		float d = (dist - (0.08 + 0.08 * fi) - wave) / (0.006 + 0.004 * fi);
+		strands += exp(-d * d) * smoothstep(0.4, 0.75, ChronoNoise(ring * (3.0 + fi) + vec2(-time * (0.8 + 0.3 * fi), fi * 7.3)));
+	}
+	return display + ShadeStrand * (strands * 0.35 * amount);
 }
 
 float ChronoCapsule(vec3 p, vec3 a, vec3 b)
@@ -250,9 +307,14 @@ vec2 ChronoLens(vec2 screen)
 
 void main()
 {
-	vec2 uv = inUv * pc.Crop.xy + pc.Crop.zw;
+	vec2 screen = inUv;
 	if ((pc.Flags & FlagChrono) != 0u)
-		uv = ChronoLens(inUv) * pc.Crop.xy + pc.Crop.zw;
+		screen = ChronoLens(screen);
+	bool shade = (pc.Flags & FlagShade) != 0u;
+	if (shade)
+		screen = ShadeLens(screen, pc.Danger.w);
+	vec2 uv = screen * pc.Crop.xy + pc.Crop.zw;
+	vec2 bend = vec2(0.0);
 	vec3 color = max(textureLod(Scene, uv, 0.0).rgb, vec3(0.0));
 	if ((pc.Flags & FlagRaw) != 0u)
 	{
@@ -264,6 +326,7 @@ void main()
 	{
 		vec2 size = vec2(textureSize(Scene, 0));
 		vec2 offset = textureLod(Distortion, uv, 0.0).rg;
+		bend = offset;
 		float split = pc.Distort.z * smoothstep(3.0, 16.0, length(offset * size));
 		if (split > 0.0)
 		{
@@ -313,6 +376,13 @@ void main()
 		color.r = max(textureLod(Scene, uv + away, 0.0).r, 0.0) + textureLod(Bloom, uv + away, 0.0).r * pc.BloomStrength;
 		color.b = max(textureLod(Scene, uv - away, 0.0).b, 0.0) + textureLod(Bloom, uv - away, 0.0).b * pc.BloomStrength;
 	}
+	if (shade && chrono.Shade.w > 0.0)
+	{
+		vec2 d = inUv - 0.5;
+		vec2 away = d * (dot(d, d) * 2.0 * chrono.Shade.w) * pc.Crop.xy;
+		color.r = max(textureLod(Scene, uv + bend + away, 0.0).r, 0.0) + textureLod(Bloom, uv + bend + away, 0.0).r * pc.BloomStrength;
+		color.b = max(textureLod(Scene, uv + bend - away, 0.0).b, 0.0) + textureLod(Bloom, uv + bend - away, 0.0).b * pc.BloomStrength;
+	}
 	color *= pc.Exposure;
 	vec3 display;
 	if (pc.Tonemapper == TonemapAgX)
@@ -338,5 +408,9 @@ void main()
 		float edge = smoothstep(0.3, 1.0, length(inUv - 0.5) * 1.41421);
 		display = mix(display, DangerEdge, edge * pc.Danger.x);
 	}
+	if (pc.Danger.z > 0.0)
+		display = ApplyShade(display, inUv, pc.Danger.z, pc.Danger.w);
+	if (shade && chrono.Shade.z > 0.0)
+		display = ShadeRelease(display, chrono.Shade.z);
 	outColor = vec4(display, 1.0);
 }

@@ -965,6 +965,8 @@ namespace Game
 			traits.WeaveStacks = ArchmageStacks;
 		if (HasCard(cards, CardId::MindOverMatter))
 			traits.StallRegen = MindOverMatterRegen;
+		traits.ShadeTime = ShadeSeconds + (HasCard(cards, CardId::LongShadow) ? LongShadowSeconds : 0.0f);
+		traits.ShadeUnseen = HasCard(cards, CardId::Unseen);
 	}
 
 	inline void ApplyCasting(PlayerTraits& traits, CardMask cards)

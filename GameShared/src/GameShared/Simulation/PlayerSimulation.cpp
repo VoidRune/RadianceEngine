@@ -152,6 +152,55 @@ namespace Game
 				state.Airborne = true;
 		}
 
+		bool ShadeOverHazard(const Level& level, const ArenaState& arena, Vec2 position)
+		{
+			if (IsOverVoid(level, position))
+				return true;
+			return (level.Skyborne || arena.Plan) && !IsSupported(level, arena, position);
+		}
+
+		void StartShade(PlayerState& state, const PlayerTraits& traits)
+		{
+			state.Shade = traits.ShadeTime;
+			state.ShadeGrace = ShadeGrace;
+			state.ShadeAge = 0.0f;
+			state.DashDistance = 0.0f;
+			state.Push = {};
+			state.CastSlot = -1;
+			state.CastTimer = 0.0f;
+			state.Invulnerable = std::max(state.Invulnerable, ShadeWard);
+		}
+
+		void StepShade(const Level& level, const ArenaState& next, Transform& transform, PlayerState& state, const PlayerTraits& traits, Vec2 move, float dt)
+		{
+			const float age = state.ShadeAge + 0.5f * dt;
+			const float launch = std::clamp(age / ShadeLaunchSeconds, 0.0f, 1.0f);
+			const float ease = launch * launch * (3.0f - 2.0f * launch);
+			const float peak = (age - ShadeOvershootAt) / ShadeOvershootWidth;
+			const float overshoot = ShadeOvershoot * std::exp(-peak * peak);
+			const float land = std::clamp(state.Shade / ShadeRampOut, 0.0f, 1.0f);
+			const float boost = ShadeBoostStart + (ShadeBoostEnd - ShadeBoostStart) * std::clamp(age / std::max(traits.ShadeTime, 1e-3f), 0.0f, 1.0f);
+			const float burst = 1.0f + (boost * ease + overshoot) * land;
+			const float speed = traits.MoveSpeed * burst * (state.Chill > 0.0f ? ChilledMoveScale : 1.0f);
+			state.ShadeAge += dt;
+			const Vec2 from = transform.Position;
+			transform.Position = MoveCircle(level, from, PlayerRadius, move * (speed * dt), {}, level.Floating);
+			if (CrossesVoid(level, from, transform.Position))
+				state.Airborne = true;
+			if (state.Shade > 0.0f)
+				state.Shade = std::max(state.Shade - dt, 0.0f);
+			else
+				state.ShadeGrace = std::max(state.ShadeGrace - dt, 0.0f);
+			if (state.Shade <= 0.0f && !ShadeOverHazard(level, next, transform.Position))
+				state.ShadeGrace = 0.0f;
+			if (!state.IsShaded())
+			{
+				state.ShadeSettle = ShadeSettleSeconds;
+				return;
+			}
+			state.Invulnerable = std::max(state.Invulnerable, ShadeWard);
+		}
+
 		void Topple(PlayerState& state, PlayerActions& actions, bool dashed)
 		{
 			if (dashed)
@@ -168,7 +217,7 @@ namespace Game
 		{
 			if (level.Skyborne)
 			{
-				if (state.DashDistance > 0.0f)
+				if (state.IsDashing())
 					return;
 				if (!IsSupported(level, next, transform.Position))
 					Topple(state, actions, dashed);
@@ -180,7 +229,7 @@ namespace Game
 				return;
 			if (IsOverVoid(level, transform.Position))
 			{
-				if (state.DashDistance > 0.0f)
+				if (state.IsDashing())
 					state.Airborne = true;
 				else
 					Topple(state, actions, dashed);
@@ -194,7 +243,7 @@ namespace Game
 			}
 			state.Airborne = false;
 			state.Footing = height;
-			if (state.DashDistance <= 0.0f && GetVoidClearance(level, transform.Position, LedgeClearance) >= LedgeClearance)
+			if (!state.IsDashing() && GetVoidClearance(level, transform.Position, LedgeClearance) >= LedgeClearance)
 				state.Ledge = transform.Position;
 		}
 
@@ -204,6 +253,8 @@ namespace Game
 			state.CastSlot = -1;
 			state.CastTimer = 0.0f;
 			state.DashDistance = 0.0f;
+			state.Shade = 0.0f;
+			state.ShadeGrace = 0.0f;
 			if (state.Fall < FallSeconds || (level.Skyborne && arena.Deadly))
 			{
 				const Vec2 drifted = transform.Position + state.Push * dt;
@@ -382,7 +433,12 @@ namespace Game
 				state.BarrageTimer = BarrageWindow;
 				state.BarrageCharges = skill.Recasts;
 			}
-			if (ability.Kind == AbilityKind::Dash)
+			if (skill.Ability == AbilityId::Warp)
+			{
+				if (!CaughtByStars(level, origin, skill.Ability, aim, aimDistance))
+					StartShade(state, traits);
+			}
+			else if (ability.Kind == AbilityKind::Dash)
 			{
 				if (!CaughtByStars(level, origin, skill.Ability, aim, aimDistance))
 				{
@@ -756,6 +812,7 @@ namespace Game
 				Cool(state.Cooldowns[slot], dt);
 		Cool(state.DodgeCooldown, dt);
 		Cool(state.Invulnerable, dt);
+		Cool(state.ShadeSettle, dt);
 		Cool(state.PortalCooldown, dt);
 		Cool(state.Stun, dt);
 		Cool(state.Chill, dt);
@@ -819,6 +876,8 @@ namespace Game
 		if (!state.Alive)
 		{
 			state.DashDistance = 0.0f;
+			state.Shade = 0.0f;
+			state.ShadeGrace = 0.0f;
 			state.CastSlot = -1;
 			state.CastTimer = 0.0f;
 			state.Push = {};
@@ -845,7 +904,9 @@ namespace Game
 		{
 			state.CastSlot = -1;
 			state.CastTimer = 0.0f;
-			if (state.DashDistance > 0.0f)
+			if (state.IsShaded())
+				StepShade(level, next, transform, state, traits, move, dt);
+			else if (state.DashDistance > 0.0f)
 			{
 				const float step = state.DashSpeed > 0.0f ? std::min(state.DashDistance, state.DashSpeed * dt) : state.DashDistance;
 				state.DashDistance = state.DashDistance - step > 1e-5f ? state.DashDistance - step : 0.0f;
@@ -863,7 +924,7 @@ namespace Game
 		}
 		transform.Facing = input.Aim;
 
-		if (input.Interact != 0 && state.PortalCooldown <= ReadyEpsilon && state.DashDistance <= 0.0f && IsInPortalRange(level, transform.Position, input.Interact - 1u))
+		if (input.Interact != 0 && state.PortalCooldown <= ReadyEpsilon && !state.IsDashing() && IsInPortalRange(level, transform.Position, input.Interact - 1u))
 		{
 			const Portal& portal = *level.FindPortal(input.Interact - 1u);
 			transform.Position = portal.Destination;
@@ -874,7 +935,7 @@ namespace Game
 			return actions;
 		}
 
-		if ((pressed & uint8_t(InputButton::Dodge)) && state.DodgeCooldown <= DodgeReady(traits) && state.DashDistance <= 0.0f)
+		if ((pressed & uint8_t(InputButton::Dodge)) && state.DodgeCooldown <= DodgeReady(traits) && !state.IsDashing())
 		{
 			const AbilityDef& roll = GetAbility(traits.Dodge.Ability);
 			state.CastSlot = -1;
@@ -886,7 +947,7 @@ namespace Game
 			state.Snap = traits.SnapWindow;
 		}
 
-		if (state.BarrageSlot >= 0 && state.DashDistance <= 0.0f && state.BarrageAge >= state.BarrageReach && (pressed & uint8_t(SlotButton(uint32_t(state.BarrageSlot)))) != 0)
+		if (state.BarrageSlot >= 0 && !state.IsDashing() && state.BarrageAge >= state.BarrageReach && (pressed & uint8_t(SlotButton(uint32_t(state.BarrageSlot)))) != 0)
 		{
 			const uint32_t slot = uint32_t(state.BarrageSlot);
 			const AbilityDef& spike = GetAbility(AbilityId::EarthSpike);
@@ -908,7 +969,7 @@ namespace Game
 			const uint8_t button = uint8_t(SlotButton(slot));
 			if ((pressed & button) != 0)
 				state.SwingQueued = true;
-			if (state.CastSlot < 0 && state.DashDistance <= 0.0f && state.ComboAge >= state.ComboReach && (state.SwingQueued || input.IsDown(SlotButton(slot))) && traits.Skills[slot].Usable)
+			if (state.CastSlot < 0 && !state.IsDashing() && state.ComboAge >= state.ComboReach && (state.SwingQueued || input.IsDown(SlotButton(slot))) && traits.Skills[slot].Usable)
 			{
 				if (state.Mana + ReadyEpsilon < SwingCost(state, traits, slot, SwingOf(state, traits, slot)) && traits.BloodRate <= 0.0f)
 					EndCombo(state);
@@ -923,7 +984,7 @@ namespace Game
 				}
 			}
 		}
-		if (state.RecastSlot >= 0 && state.DashDistance <= 0.0f && (pressed & uint8_t(SlotButton(uint32_t(state.RecastSlot)))) != 0)
+		if (state.RecastSlot >= 0 && !state.IsDashing() && (pressed & uint8_t(SlotButton(uint32_t(state.RecastSlot)))) != 0)
 		{
 			const uint32_t slot = uint32_t(state.RecastSlot);
 			actions.Recast |= uint8_t(1u << slot);
@@ -945,7 +1006,7 @@ namespace Game
 
 		int32_t castingSlot = -1;
 		Vec2 lunge;
-		if (state.DashDistance <= 0.0f)
+		if (!state.IsDashing())
 		{
 			if (state.CastSlot >= 0 && Interrupts(state, traits, pressed))
 				RaiseGuard(state, actions, traits, uint32_t(GuardSlot(traits)));
@@ -1040,10 +1101,14 @@ namespace Game
 			}
 		}
 
-		const float speed = traits.MoveSpeed * (castingSlot >= 0 ? traits.Skills[size_t(castingSlot)].MoveScale : 1.0f) * (state.Chill > 0.0f ? ChilledMoveScale : 1.0f) * (state.Quake > 0.0f ? QuakeMoveScale : 1.0f);
+		const float speed = traits.MoveSpeed * (1.0f - (1.0f - ShadeSettleScale) * state.ShadeSettle / ShadeSettleSeconds) * (castingSlot >= 0 ? traits.Skills[size_t(castingSlot)].MoveScale : 1.0f) * (state.Chill > 0.0f ? ChilledMoveScale : 1.0f) * (state.Quake > 0.0f ? QuakeMoveScale : 1.0f);
 		Vec2 delta = move * (speed * dt * PushControl(state)) + lunge + state.Push * dt;
-		const bool dashing = state.DashDistance > 0.0f;
-		if (dashing)
+		const bool dashing = state.IsDashing();
+		if (state.IsShaded())
+		{
+			StepShade(level, next, transform, state, traits, move, dt);
+		}
+		else if (dashing)
 		{
 			const float step = state.DashSpeed > 0.0f ? std::min(state.DashDistance, state.DashSpeed * dt) : state.DashDistance;
 			delta = state.DashDirection * step;

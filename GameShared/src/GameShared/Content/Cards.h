@@ -13,7 +13,8 @@ namespace Game
 		SplittingEmber,
 		Aftershock,
 		TwinComets,
-		Afterimage,
+		LongShadow,
+		Unseen,
 		IceShrapnel,
 		Implosion,
 		Pinball,
@@ -153,7 +154,8 @@ namespace Game
 		{ CardId::SplittingEmber, CardKind::Upgrade, CardRarity::Common, AbilityId::EmberBolt, "Splitting Ember", "At the end of its range, Ember Bolt splits into three bolts that deal 60% damage.", TagFire },
 		{ CardId::Aftershock, CardKind::Upgrade, CardRarity::Rare, AbilityId::Comet, "Molten Crater", "The comet's crater stays molten for 2 seconds, burning rivals inside it for 3 every half second.", TagFire },
 		{ CardId::TwinComets, CardKind::Upgrade, CardRarity::Common, AbilityId::Comet, "Twin Comets", "A second comet lands on the same spot half a second later.", TagFire },
-		{ CardId::Afterimage, CardKind::Upgrade, CardRarity::Rare, AbilityId::Warp, "Afterimage", "Warp leaves a shockwave where you left that hits for 16.", TagMana },
+		{ CardId::LongShadow, CardKind::Upgrade, CardRarity::Common, AbilityId::Warp, "Long Shadow", "Your Shadow Step lasts 0.25 s longer.", TagMana },
+		{ CardId::Unseen, CardKind::Upgrade, CardRarity::Rare, AbilityId::Warp, "Unseen", "During Shadow Step you vanish completely. Rivals see no body and no trail, only a faint shimmer in the air.", TagMana },
 		{ CardId::IceShrapnel, CardKind::Upgrade, CardRarity::Common, AbilityId::GlacialNova, "Ice Shrapnel", "When the erupted spikes shatter, their shards burst outward for 50% damage.", TagFrost },
 		{ CardId::Implosion, CardKind::Upgrade, CardRarity::Rare, AbilityId::GravityWell, "Implosion", "When the eye closes the void bursts, hitting everyone inside for 5.", TagMana },
 		{ CardId::Pinball, CardKind::Upgrade, CardRarity::Rare, AbilityId::ArcLightning, "Pinball", "Every jump hits half again as hard as the one before.", TagStorm },
@@ -198,7 +200,7 @@ namespace Game
 		{ CardId::ManaSingularity, CardKind::Wild, CardRarity::Apex, AbilityId::Count, "Mana Singularity", "Spells cost no mana and deal 1% more damage for every 2 mana you hold. Hits drain your mana as well as your health.", TagMana },
 		{ CardId::MindOverMatter, CardKind::Wild, CardRarity::Apex, AbilityId::Count, "Mind over Matter", "Half of every hit drains your mana instead of your health. After a hit, your mana comes back 75% slower for 2 seconds.", TagMana | TagGuard },
 		{ CardId::BloodMagic, CardKind::Wild, CardRarity::Apex, AbilityId::Count, "Blood Magic", "No mana: spells cost 1 health per 5 mana and heal you for all the damage they deal. You get 20% more health, and overhealing builds a blood shield worth up to 20% more. Under 30% health you regenerate 1 health a second.", TagBlood },
-		{ CardId::Refraction, CardKind::Wild, CardRarity::Apex, AbilityId::Count, "Refraction", "Every spell refracts into two extra copies at 50% strength: projectiles fan out beside it and area spells land around your target. Cooldowns are 40% longer. Warp, wards, Crystal Sword and Frost Nova don't refract.", TagStorm },
+		{ CardId::Refraction, CardKind::Wild, CardRarity::Apex, AbilityId::Count, "Refraction", "Every spell refracts into two extra copies at 50% strength: projectiles fan out beside it and area spells land around your target. Cooldowns are 40% longer. Shadow Step, wards, Crystal Sword and Frost Nova don't refract.", TagStorm },
 		{ CardId::UnstableArcana, CardKind::Wild, CardRarity::Apex, AbilityId::Count, "Unstable Arcana", "Every spell you cast surges at random: double damage, 75% more area, two extra copies, or no cooldown.", 0 },
 		{ CardId::Archmage, CardKind::Wild, CardRarity::Apex, AbilityId::Count, "Archmage", "Each spell unlike your last adds a Weave, up to 4. Per Weave: +30% damage, 15% faster cooldowns, 12.5% cheaper spells. At 4 your next new spell is instant and restarts the weave. Repeating a spell or 5 s idle unravels it.", TagStorm | TagMana },
 		{ CardId::Multishot, CardKind::Wild, CardRarity::Common, AbilityId::Count, "Multishot", "Your projectile spells fire one more projectile, each 10% weaker.", TagMana, InRun },
@@ -371,9 +373,6 @@ namespace Game
 	inline constexpr uint32_t MoltenPulses = 4;
 	inline constexpr float MoltenRadius = 0.7f;
 	inline constexpr float MoltenSeconds = 2.0f;
-	inline constexpr float AfterimageDelay = 0.05f;
-	inline constexpr float AfterimageRadius = 2.4f;
-	inline constexpr float AfterimagePush = 14.0f;
 	inline constexpr float ShrapnelDelay = 0.55f;
 	inline constexpr float ShrapnelScale = 0.5f;
 	inline constexpr float ShrapnelReach = 1.2f;
@@ -500,7 +499,6 @@ namespace Game
 	inline constexpr float SeekerDamage = 0.6f;
 	inline constexpr float SeekerPush = 0.85f;
 	inline constexpr float TwinDamage = 1.0f;
-	inline constexpr float AfterimageDamage = 1.4f;
 	inline constexpr uint8_t ApexFromRound = 4;
 	inline constexpr float ApexChance = 0.12f;
 	inline constexpr float ApexCatchUp = 0.25f;

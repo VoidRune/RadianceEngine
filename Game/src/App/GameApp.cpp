@@ -233,6 +233,8 @@ namespace Game
 		m_Settings.FireStage = options.FireStage;
 		m_Settings.EmoteStage = options.EmoteStage;
 		m_Settings.SwordStage = options.SwordStage;
+		m_Settings.ShadeStage = options.ShadeStage;
+		m_Settings.ShadeStageUnseen = options.ShadeStageUnseen;
 		m_Settings.AshlingStage = options.AshlingStage;
 		m_Settings.ChronoStage = options.ChronoStage;
 		m_Settings.StageTime = options.StageTime;

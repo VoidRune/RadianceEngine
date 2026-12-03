@@ -20,6 +20,7 @@ namespace Game
 		Wisp,
 		Swipe,
 		Blaze,
+		Shade,
 	};
 
 	struct TrailStyle
@@ -39,6 +40,7 @@ namespace Game
 		float Soft = 0.2f;
 		float Taper = 0.15f;
 		float Spacing = 0.12f;
+		float Ripple = 0.0f;
 	};
 
 	class TrailRenderer

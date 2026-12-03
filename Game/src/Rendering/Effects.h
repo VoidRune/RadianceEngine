@@ -51,6 +51,7 @@ namespace Game
 		Leaf,
 		Spray,
 		Mist,
+		ShadeFlame,
 		Count,
 	};
 
@@ -198,6 +199,10 @@ namespace Game
 		ChronoRelease,
 		ChronoAir,
 		ChronoFlake,
+		ShadeMelt,
+		ShadeSparks,
+		ShadeFlame,
+		ShadeReform,
 		Count,
 	};
 
@@ -217,6 +222,7 @@ namespace Game
 
 		void Burst(Fx fx, const glm::vec3& position, const glm::vec3& direction = { 0.0f, 1.0f, 0.0f }, float scale = 1.0f, const glm::vec3& tint = glm::vec3(1.0f));
 		void Trail(Fx fx, uint64_t key, const glm::vec3& position, float dt, float scale = 1.0f, const glm::vec3& tint = glm::vec3(1.0f));
+		void Along(Fx fx, uint64_t key, const glm::vec3& from, const glm::vec3& to, float dt, float scale = 1.0f, const glm::vec3& tint = glm::vec3(1.0f));
 		void Stream(Fx fx, const glm::vec3& center, const glm::vec3& direction, float rate, float dt);
 		void Converge(uint64_t key, const glm::vec3& target, float radius, float rate, float life, float dt, float size = 1.0f, ParticleKind kind = ParticleKind::Mote, const glm::vec3& tint = glm::vec3(1.0f), float swirl = 0.0f, float arrive = 1.0f);
 		void FlameRing(const glm::vec3& center, float radius, float power, const glm::vec3& hue, float spin);

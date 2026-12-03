@@ -44,6 +44,15 @@ float Glints(float s, float v, float seed, float density, float time)
 	return star * step(0.45, h) * (0.55 + 0.45 * sin(time * 17.0 + h * 40.0));
 }
 
+const vec3 SilkLight = vec3(-0.36, 0.55, 0.75);
+const float SilkCap = 0.45;
+const float SilkCapFade = 0.35;
+
+float Silk(vec2 g, float time, float seed)
+{
+	return 0.55 * sin(g.x * 2.1 + g.y * 1.4 + time * 3.0 + seed) + 0.3 * sin(g.x * 3.9 - g.y * 2.6 + time * 4.6 + seed * 1.7) + 0.7 * (Noise(vec2(g.x * 1.2 + time * 0.9, g.y * 1.8 + seed)) - 0.5);
+}
+
 void main()
 {
 	TrailStyle style = Styles[inTrail];
@@ -103,6 +112,31 @@ void main()
 		body = smoothstep(0.05, 0.7, window * (0.35 + 0.9 * n)) * (0.45 + 0.55 * age);
 		core = Glints(s, v, seed, 5.0, time * 0.6) * (1.0 - age) * (1.0 - age) + exp(-v2 * 10.0) * (1.0 - age) * (1.0 - age) * 0.6;
 	}
+	else if (look == TrailShade)
+	{
+		float d = abs(v);
+		float aa = max(fwidth(v), 1e-3) * 1.5;
+		float ragged = Noise(vec2(s * 1.1 + time * 1.4, seed + (v > 0.0 ? 3.1 : 7.7)));
+		float edge = 1.0 - 0.22 * ragged * (0.3 + 0.7 * age);
+		float inside = 1.0 - smoothstep(edge - aa, edge, d);
+		float x = d / edge;
+		vec2 g = vec2(s, v);
+		float h = Silk(g, time, seed);
+		vec3 n = normalize(vec3((h - Silk(g + vec2(0.04, 0.0), time, seed)) * 14.0, (h - Silk(g + vec2(0.0, 0.04), time, seed)) * 14.0, 1.0));
+		float light = max(dot(n, SilkLight), 0.0);
+		float fold = smoothstep(0.35, 0.95, h * 0.5 + 0.5);
+		tone = inColor.rgb * (0.2 + 0.6 * light) * mix(0.5, 1.0, fold);
+		body = inside * mix(1.0, 0.85, x * x);
+		float energy = exp(-inAge.y / 1.1);
+		float filament = pow(Noise(vec2(s * 0.45 + time * 0.6, v * 8.0 + seed)), 6.0) * 2.5 * energy;
+		float rim = pow(smoothstep(0.85, 1.0, x), 2.0);
+		core = (smoothstep(0.88, 0.98, light) * fold * 0.45 + rim * 0.4 + filament * 0.7) * inside * mix(0.35, 1.0, pow(1.0 - age, 1.5));
+		float cap = SilkCap * (1.0 - sqrt(max(1.0 - v2, 0.0)));
+		float lead = inAge.y - cap + (Noise(vec2(v * 3.0 + seed, time * 2.5)) - 0.5) * 0.25;
+		float head = smoothstep(0.0, SilkCapFade, lead);
+		body *= head;
+		core *= head;
+	}
 	else if (look == TrailWisp)
 	{
 		float y1 = 0.45 * sin(s * 2.3 + seed * 3.0);
@@ -117,8 +151,11 @@ void main()
 		body = exp(-v2 * 3.5) * (0.75 + 0.25 * Noise(vec2(s * 1.5, v * 4.0 + seed)));
 		core = exp(-v2 * 16.0) * (1.0 - age) * (1.0 - age);
 	}
-	body *= window;
-	core *= window;
+	if (look != TrailShade)
+	{
+		body *= window;
+		core *= window;
+	}
 
 	vec2 screen = gl_FragCoord.xy * pc.Screen.zw;
 	float near = pc.Camera.x;

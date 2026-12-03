@@ -2,6 +2,7 @@
 #include "Trail.glsl"
 
 layout(std430, set = 0, binding = 0) readonly buffer PointBuffer { TrailPoint Points[]; };
+layout(std430, set = 0, binding = 1) readonly buffer StyleBuffer { TrailStyle Styles[]; };
 
 layout(location = 0) out vec2 outUv;
 layout(location = 1) out vec4 outColor;
@@ -21,13 +22,28 @@ void main()
 	vec2 corner = Corners[gl_VertexIndex];
 	TrailPoint p = corner.x > 0.5 ? Points[gl_InstanceIndex + 1] : a;
 	vec3 position = p.PositionWidth.xyz;
-	vec3 view = normalize(pc.Eye.xyz - position);
-	vec3 side = cross(p.Tangent.xyz, view);
-	float facing = length(side);
-	side = facing > 1e-4 ? side / facing : pc.Right.xyz;
+	float radius = p.PositionWidth.w;
+	float ripple = Styles[uint(p.Extra.z + 0.5)].Pattern.w;
+	vec3 side;
+	float facing = 1.0;
+	if (ripple > 0.0)
+	{
+		vec2 along = p.Tangent.xz;
+		along = dot(along, along) > 1e-8 ? normalize(along) : vec2(1.0, 0.0);
+		side = vec3(-along.y, 0.0, along.x);
+		float phase = p.Extra.x * 1.7 + pc.Eye.w * 3.2 + Styles[uint(p.Extra.z + 0.5)].Pattern.z * 0.37;
+		position += side * (ripple * sin(phase) * (0.3 + 0.7 * p.Extra.y));
+		radius *= 1.0 + 0.22 * sin(phase * 1.9 + 1.3);
+	}
+	else
+	{
+		vec3 view = normalize(pc.Eye.xyz - position);
+		side = cross(p.Tangent.xyz, view);
+		facing = length(side);
+		side = facing > 1e-4 ? side / facing : pc.Right.xyz;
+	}
 	float w = (pc.ViewProjection * vec4(position, 1.0)).w;
 	float pixel = max(w, 1e-3) / pc.Camera.z;
-	float radius = p.PositionWidth.w;
 	float drawn = max(radius, 1.25 * pixel);
 	vec4 color = p.Color;
 	color.a *= (radius / drawn) * smoothstep(0.04, 0.25, facing);

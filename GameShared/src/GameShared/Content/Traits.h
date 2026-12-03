@@ -56,6 +56,8 @@ namespace Game
 		float StallRegen = 0.0f;
 		uint8_t DodgeCharges = 1;
 		float OvercastCost = 0.0f;
+		float ShadeTime = ShadeSeconds;
+		bool ShadeUnseen = false;
 
 		bool operator==(const PlayerTraits&) const = default;
 	};

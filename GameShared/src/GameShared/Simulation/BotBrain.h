@@ -168,6 +168,7 @@ namespace Game
 		bool Recover(const BotArena& arena, PlayerInput& input);
 		bool Evade(const World& world, const BotArena& arena, PlayerInput& input);
 		bool Blink(const BotArena& arena, PlayerInput& input, Vec2 direction);
+		void Glide(PlayerInput& input, uint32_t slot, Vec2 target);
 		bool Brace(PlayerInput& input, Vec2 threat, float until, float wear);
 		bool RaiseWard(PlayerInput& input, Vec2 threat);
 		bool FollowUp(const BotArena& arena, PlayerInput& input, BotTally& tally);
@@ -225,6 +226,8 @@ namespace Game
 		Vec2 m_Goal;
 		bool m_HasGoal = false;
 		Vec2 m_Sidestep;
+		Vec2 m_Glide;
+		float m_GlideUntil = 0.0f;
 		float m_SidestepTime = 0.0f;
 		uint32_t m_Target = NoPlayer;
 		float m_Strafe = 1.0f;

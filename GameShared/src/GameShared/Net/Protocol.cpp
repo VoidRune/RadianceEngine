@@ -102,6 +102,8 @@ namespace Game
 			writer.Write(traits.WeaveStacks);
 			writer.Write(traits.StallRegen);
 			writer.Write(traits.OvercastCost);
+			writer.Write(traits.ShadeTime);
+			writer.Write(uint8_t(traits.ShadeUnseen ? 1 : 0));
 		}
 
 		bool ReadTraits(ByteReader& reader, PlayerTraits& traits)
@@ -133,6 +135,8 @@ namespace Game
 			traits.WeaveStacks = reader.Read<uint8_t>();
 			traits.StallRegen = reader.Read<float>();
 			traits.OvercastCost = reader.Read<float>();
+			traits.ShadeTime = reader.Read<float>();
+			traits.ShadeUnseen = reader.Read<uint8_t>() != 0;
 			return !reader.Failed();
 		}
 
@@ -334,6 +338,10 @@ namespace Game
 			writer.Write(state.DashDirection);
 			writer.Write(state.DashDistance);
 			writer.Write(state.DashSpeed);
+			writer.Write(state.Shade);
+			writer.Write(state.ShadeGrace);
+			writer.Write(state.ShadeAge);
+			writer.Write(state.ShadeSettle);
 			writer.Write(state.Push);
 			writer.Write(state.Ward);
 			writer.Write(state.WardLeft);
@@ -398,6 +406,10 @@ namespace Game
 			state.DashDirection = reader.ReadVec2();
 			state.DashDistance = reader.Read<float>();
 			state.DashSpeed = reader.Read<float>();
+			state.Shade = reader.Read<float>();
+			state.ShadeGrace = reader.Read<float>();
+			state.ShadeAge = reader.Read<float>();
+			state.ShadeSettle = reader.Read<float>();
 			state.Push = reader.ReadVec2();
 			state.Ward = reader.Read<float>();
 			state.WardLeft = reader.Read<float>();

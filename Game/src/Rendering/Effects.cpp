@@ -538,6 +538,21 @@ namespace Game
 					{ .Kind = K::Streak, .Count = 12.0f, .Outward = true, .Radius = 0.45f, .Cone = FullSphere, .Speed = { 5.0f, 9.0f }, .Life = { 0.12f, 0.24f }, .Size = { 0.014f, 0.022f }, .Tint = { 0.6f, 0.68f, 0.8f } },
 					{ .Kind = K::Mote, .Count = 14.0f, .Outward = true, .Radius = 0.5f, .Cone = FullSphere, .Speed = { 0.8f, 2.4f }, .Life = { 0.35f, 0.7f }, .Size = { 0.014f, 0.028f }, .Tint = { 0.75f, 0.8f, 0.9f } },
 				});
+				set(Fx::ShadeMelt, {
+					{ .Kind = K::Streak, .Count = 16.0f, .Shape = SpawnShape::Disc, .Outward = true, .Radius = 0.25f, .Direction = { 0.0f, 0.2f, 0.0f }, .Cone = 0.35f, .Speed = { 4.0f, 8.0f }, .Life = { 0.12f, 0.24f }, .Size = { 0.012f, 0.02f }, .Tint = { 0.12f, 0.1f, 0.48f } },
+				});
+				set(Fx::ShadeSparks, {
+					{ .Kind = K::VioletEmber, .Count = 0.0f, .Density = 3.0f, .Shape = SpawnShape::Segment, .Radius = 0.3f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.9f, .Speed = { 0.2f, 0.6f }, .Life = { 0.4f, 0.8f }, .Size = { 0.012f, 0.022f }, .Tint = { 0.42f, 0.42f, 0.9f }, .Inherit = -0.1f },
+				});
+				set(Fx::ShadeFlame, {
+					{ .Kind = K::ShadeFlame, .Count = 120.0f, .Shape = SpawnShape::Segment, .Radius = 0.17f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.35f, .Speed = { 0.4f, 1.1f }, .Life = { 0.24f, 0.42f }, .Size = { 0.3f, 0.5f }, .Inherit = 0.95f },
+					{ .Kind = K::ShadeFlame, .Count = 30.0f, .Shape = SpawnShape::Segment, .Radius = 0.24f, .Direction = { 0.0f, 1.0f, 0.0f }, .Cone = 0.3f, .Speed = { 0.9f, 1.8f }, .Life = { 0.32f, 0.55f }, .Size = { 0.42f, 0.62f }, .Tint = { 0.7f, 0.7f, 0.8f }, .Inherit = 0.9f },
+				});
+				set(Fx::ShadeReform, {
+					{ .Kind = K::Flash, .Count = 1.0f, .Life = { 0.12f, 0.12f }, .Size = { 0.8f, 0.8f }, .Tint = { 0.16f, 0.14f, 0.6f } },
+					{ .Kind = K::Streak, .Count = 12.0f, .Aimed = true, .Radius = 0.25f, .Cone = 0.6f, .Speed = { 4.0f, 7.0f }, .Life = { 0.12f, 0.22f }, .Size = { 0.012f, 0.02f }, .Tint = { 0.12f, 0.1f, 0.48f } },
+					{ .Kind = K::VioletEmber, .Count = 14.0f, .Outward = true, .Radius = 0.3f, .Direction = { 0.0f, 0.6f, 0.0f }, .Cone = 1.2f, .Speed = { 1.2f, 2.8f }, .Life = { 0.25f, 0.5f }, .Size = { 0.012f, 0.022f }, .Tint = { 0.42f, 0.42f, 0.9f } },
+				});
 				set(Fx::ChronoRelease, {
 					{ .Kind = K::Flash, .Count = 1.0f, .Life = { 0.22f, 0.22f }, .Size = { 0.9f, 0.9f }, .Tint = { 0.5f, 0.34f, 0.12f } },
 					{ .Kind = K::Mote, .Count = 46.0f, .Outward = true, .Radius = 0.3f, .Cone = FullSphere, .Speed = { 1.5f, 5.5f }, .Life = { 0.5f, 1.1f }, .Size = { 0.016f, 0.034f }, .Tint = chronoGold },
@@ -754,6 +769,13 @@ namespace Game
 		ParticleMaterial& hueFlame = hued(ParticleKind::HueFlame, ParticleShape::Fire, 0.4f, 0.7f);
 		hueFlame.Physics = { 0.3f, 3.0f, 1.0f, 1.4f };
 		hueFlame.Look.w = 0.35f;
+		ParticleMaterial& shadeFlame = define(ParticleKind::ShadeFlame, ParticleShape::Fire, ParticleAlign::Billboard, 0.0f, 0.4f);
+		SetColors(shadeFlame, { 0.035f, 0.075f, 0.25f, 0.0f }, { 0.02f, 0.044f, 0.165f, 0.94f }, { 0.008f, 0.016f, 0.065f, 0.88f }, { 0.004f, 0.008f, 0.03f, 0.0f }, { 0.0f, 0.12f, 0.6f, 1.0f });
+		shadeFlame.Sizes = { 0.6f, 1.0f, 0.85f, 0.4f };
+		shadeFlame.SizeTimes = { 0.0f, 0.25f, 0.6f, 1.0f };
+		shadeFlame.Physics = { 3.5f, 3.0f, 3.0f, 1.6f };
+		shadeFlame.Motion.y = 0.3f;
+		shadeFlame.Look.w = 0.08f;
 		ParticleMaterial& hueRise = hued(ParticleKind::HueFlameRise, ParticleShape::Fire, 0.4f, 0.6f);
 		hueRise.Physics = { 3.0f, 2.5f, 4.0f, 1.4f };
 		hueRise.Look.w = 0.08f;
@@ -1128,6 +1150,40 @@ namespace Game
 			m_Particles.Spawn(spawn);
 		}
 		state.Last = position;
+	}
+
+	void EffectSystem::Along(Fx fx, uint64_t key, const glm::vec3& from, const glm::vec3& to, float dt, float scale, const glm::vec3& tint)
+	{
+		if (size_t(fx) >= size_t(Fx::Count))
+			return;
+		const FxLayers& layers = FxTable()[size_t(fx)];
+		const uint64_t id = (key << 8) | uint64_t(fx);
+		const auto [it, inserted] = m_Trails.try_emplace(id);
+		TrailState& state = it->second;
+		if (inserted)
+		{
+			state.Last = from;
+			state.Carry.assign(layers.size(), 0.0f);
+		}
+		state.Touched = true;
+		const glm::vec3 travel = from - state.Last;
+		const glm::vec3 velocity = dt > 1e-4f && glm::length(travel) < 4.0f ? travel / dt : glm::vec3(0.0f);
+		const float length = glm::length(to - from);
+		for (size_t i = 0; i < layers.size(); i++)
+		{
+			const FxLayer& layer = layers[i];
+			state.Carry[i] += layer.Count * length * dt;
+			const uint32_t count = uint32_t(state.Carry[i]);
+			if (count == 0)
+				continue;
+			state.Carry[i] -= float(count);
+			ParticleSpawn spawn = MakeSpawn(layer, from, Up, scale, tint);
+			spawn.Segment = to - from;
+			spawn.Velocity = velocity * layer.Inherit;
+			spawn.Count = count;
+			m_Particles.Spawn(spawn);
+		}
+		state.Last = from;
 	}
 
 	void EffectSystem::Stream(Fx fx, const glm::vec3& center, const glm::vec3& direction, float rate, float dt)

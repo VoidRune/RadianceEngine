@@ -59,6 +59,7 @@ namespace Game
 	inline constexpr uint32_t MeshDeep = 268435456;
 	inline constexpr uint32_t MeshHeartbeat = 536870912;
 	inline constexpr uint32_t MeshWorn = 1073741824;
+	inline constexpr uint32_t MeshShade = 2147483648u;
 	inline constexpr uint32_t MaterialTranslucent = 256;
 
 	struct LevelMeshDesc

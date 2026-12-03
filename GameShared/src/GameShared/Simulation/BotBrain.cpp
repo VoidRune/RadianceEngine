@@ -658,7 +658,7 @@ namespace Game
 
 	bool BotBrain::Ready(uint32_t slot) const
 	{
-		return m_State && m_Traits && slot < AbilitySlots && m_State->CastSlot < 0 && m_State->DashDistance <= 0.0f && !m_State->IsStunned() && CanCast(*m_State, *m_Traits, slot);
+		return m_State && m_Traits && slot < AbilitySlots && m_State->CastSlot < 0 && !m_State->IsDashing() && !m_State->IsStunned() && CanCast(*m_State, *m_Traits, slot);
 	}
 
 	const BotBrain::Rival* BotBrain::FindRival(uint32_t playerId) const
@@ -740,7 +740,7 @@ namespace Game
 			rival.Marked = match.GetMarkedBy(other.PlayerId) == m_PlayerId;
 			rival.Mobility = Mobility(other);
 			rival.Warded = IsWarded(other.State);
-			rival.Shielded = other.State.Invulnerable > 0.0f || other.State.DashDistance > 0.0f;
+			rival.Shielded = other.State.Invulnerable > 0.0f || other.State.IsDashing();
 			rival.CanDodge = other.State.DodgeCooldown <= 0.6f;
 			rival.Points = match.GetPoints(other.PlayerId);
 			m_Rivals.push_back(rival);
@@ -854,7 +854,7 @@ namespace Game
 
 	void BotBrain::PressDodge(const BotArena& arena, PlayerInput& input, Vec2 direction, bool path)
 	{
-		if (!m_State || m_State->DodgeCooldown > 0.0f || (m_State->HeldButtons & uint8_t(InputButton::Dodge)) != 0 || m_State->DashDistance > 0.0f || LengthSquared(direction) < 1e-8f)
+		if (!m_State || m_State->DodgeCooldown > 0.0f || (m_State->HeldButtons & uint8_t(InputButton::Dodge)) != 0 || m_State->IsDashing() || LengthSquared(direction) < 1e-8f)
 			return;
 		const float reach = GetAbility(AbilityId::Roll).DashDistance;
 		const float footing = arena.Footing(m_Position);
@@ -933,8 +933,7 @@ namespace Game
 		for (uint32_t slot = 1; slot < AbilitySlots && lava && act; slot++)
 			if (SpellIn(slot) == AbilityId::Warp && Ready(slot) && distance > 1.3f && arena.Footing(safe) >= RefugeFooting)
 			{
-				Cast(input, slot, AngleOf(offset), std::min(distance + overshoot, GetAbility(AbilityId::Warp).Range));
-				m_CastTarget = NoPlayer;
+				Glide(input, slot, m_Position + heading * std::min(distance + overshoot, GetAbility(AbilityId::Warp).Range));
 				return true;
 			}
 		if ((lava || collapse < 0.5f) && distance > 1.0f && act)
@@ -974,8 +973,7 @@ namespace Game
 				if (SpellIn(slot) == AbilityId::Warp && Ready(slot) && bestClearance < 0.6f && m_FlingComposed)
 				{
 					const Vec2 safe = SafePoint(arena, GetAbility(AbilityId::Warp).Range, EscapeClearance);
-					Cast(input, slot, AngleOf(safe - m_Position), Length(safe - m_Position) + 0.4f);
-					m_CastTarget = NoPlayer;
+					Glide(input, slot, safe + Normalize(safe - m_Position) * 0.4f);
 					return true;
 				}
 		if (bestClearance > danger + 0.3f && m_FlingComposed)
@@ -985,7 +983,7 @@ namespace Game
 
 	bool BotBrain::Evade(const World& world, const BotArena& arena, PlayerInput& input)
 	{
-		if (IsWarded(*m_State) || m_State->Invulnerable > 0.0f || m_State->DashDistance > 0.0f)
+		if (IsWarded(*m_State) || m_State->Invulnerable > 0.0f || m_State->IsDashing())
 			return false;
 		const SkillParams& params = ParamsOf(m_Profile.Skill);
 		const float speed = m_Traits->MoveSpeed;
@@ -1098,7 +1096,7 @@ namespace Game
 	bool BotBrain::Brace(PlayerInput& input, Vec2 threat, float until, float wear)
 	{
 		const int32_t slot = GuardSlot(*m_Traits);
-		if (slot < 0 || m_State->DashDistance > 0.0f || m_State->IsStunned() || LengthSquared(threat) < 1e-6f)
+		if (slot < 0 || m_State->IsDashing() || m_State->IsStunned() || LengthSquared(threat) < 1e-6f)
 			return false;
 		const bool up = IsGuarding(*m_State, *m_Traits);
 		const float left = GuardLeft(*m_State, *m_Traits);
@@ -1135,11 +1133,20 @@ namespace Game
 				const Vec2 landing = m_Position + direction * reach;
 				if (arena.Footing(landing) < EscapeClearance || arena.Clearance(landing) < std::min(EscapeClearance, arena.Clearance(m_Position)))
 					return false;
-				Cast(input, slot, AngleOf(direction), reach);
-				m_CastTarget = NoPlayer;
+				Glide(input, slot, landing);
 				return true;
 			}
 		return false;
+	}
+
+	void BotBrain::Glide(PlayerInput& input, uint32_t slot, Vec2 target)
+	{
+		const Vec2 offset = target - m_Position;
+		Cast(input, slot, AngleOf(offset), Length(offset));
+		m_CastTarget = NoPlayer;
+		m_Glide = target;
+		m_GlideUntil = m_Time + m_Traits->ShadeTime + ShadeGrace;
+		input.Move = Normalize(offset);
 	}
 
 	bool BotBrain::FollowUp(const BotArena& arena, PlayerInput& input, BotTally& tally)
@@ -1900,6 +1907,8 @@ namespace Game
 			}
 			if (!urgent)
 				Steer(input);
+			if (m_State->IsShaded() && m_Time < m_GlideUntil && LengthSquared(m_Glide - m_Position) > 0.09f)
+				input.Move = Normalize(m_Glide - m_Position);
 			const bool charging = m_State->CastSlot >= 0 && m_Casting == m_State->CastSlot && IsCharged(m_Traits->Skills[size_t(m_Casting)]);
 			if (charging && m_Time < m_ChargeUntil)
 				input.Buttons |= uint8_t(SlotButton(uint32_t(m_Casting)));

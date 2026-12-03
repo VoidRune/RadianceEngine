@@ -645,6 +645,8 @@ namespace Game
 		DismissAshlings(*this, victim);
 		controller->State.Alive = false;
 		controller->State.DashDistance = 0.0f;
+		controller->State.Shade = 0.0f;
+		controller->State.ShadeGrace = 0.0f;
 		controller->State.CastSlot = -1;
 		controller->State.Stun = 0.0f;
 		controller->State.Chill = 0.0f;
@@ -1784,6 +1786,8 @@ namespace Game
 		{
 			PlayerState& state = controller.State;
 			state.DashDistance = 0.0f;
+			state.Shade = 0.0f;
+			state.ShadeGrace = 0.0f;
 			state.Push = {};
 			state.Fall = 0.0f;
 			state.Airborne = false;

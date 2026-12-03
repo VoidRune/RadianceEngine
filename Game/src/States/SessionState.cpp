@@ -67,6 +67,19 @@ namespace Game
 		constexpr float SwordSwingStop = 0.035f;
 		constexpr float SwordStageCycle = 4.0f;
 		constexpr float SwordStageHold = 1.5f;
+		constexpr float ShadeStageCycle = 9.0f;
+		constexpr float ShadeViewIn = 0.08f;
+		constexpr float ShadeViewOut = 0.1f;
+		constexpr float ShadeReleaseSeconds = 0.32f;
+		constexpr float ShadeZoom = 0.015f;
+		constexpr float ShadeZoomPunch = 0.011f;
+		constexpr float ShadeZoomKick = 0.008f;
+		constexpr float ShadeWarp = 0.028f;
+		constexpr float ShadeSplit = 0.0018f;
+		constexpr float ShadePunchSeconds = 0.25f;
+		constexpr float ShadePunch = 0.3f;
+		constexpr float ShadeStageCast = 1.0f;
+		constexpr float ShadeStageSteer = 0.75f;
 		constexpr float AshlingStageCycle = 3.2f;
 		constexpr float SwordCleaveStop = 0.065f;
 		constexpr float SwordFinishLinger = 0.3f;
@@ -497,6 +510,8 @@ namespace Game
 		PostProcess& post = m_App.GetWorldRenderer().GetPost();
 		post.Vignette = 0.0f;
 		post.Desaturation = 0.0f;
+		post.Shade = 0.0f;
+		post.ShadeLook = glm::vec4(0.0f);
 		m_App.GetGameAudio().EndChrono();
 		m_Server.reset();
 		m_App.GetSteam().CloseLobby(m_LobbyTicket);
@@ -1032,6 +1047,21 @@ namespace Game
 			ChronoStageInput(input);
 		if (m_App.GetSettings().SwordStage && std::fmod(m_SwordStageClock, SwordStageCycle) < SwordStageHold)
 			input.Buttons |= uint8_t(InputButton::Skill1);
+		if (m_App.GetSettings().ShadeStage)
+		{
+			const float phase = std::fmod(m_ShadeStageClock, ShadeStageCycle);
+			const int32_t round = int32_t(m_ShadeStageClock / ShadeStageCycle) % 3;
+			const float side = round == 0 ? 1.0f : -1.0f;
+			if (phase >= ShadeStageCast && phase < ShadeStageCast + 0.4f)
+				input.Buttons |= uint8_t(InputButton::Skill1);
+			if (round != 2 && phase >= ShadeStageCast && phase < ShadeStageCast + ShadeStageSteer)
+			{
+				const float bend = (phase - ShadeStageCast) / ShadeStageSteer;
+				input.Move = Vec2(side * std::cos(bend * 1.3f), -std::sin(bend * 1.3f));
+			}
+			else
+				input.Move = {};
+		}
 		if (m_App.GetSettings().AshlingStage != 0 && m_App.GetSettings().AshlingStage != 3 && m_Client.GetTraits().Skills[1].Ability == AbilityId::Ashlings && std::fmod(m_AshlingStageClock, AshlingStageCycle) < 0.12f)
 			input.Buttons |= uint8_t(InputButton::Skill1);
 		if (const EntityState* self = m_App.GetSettings().AshlingStage != 0 && m_App.GetSettings().AshlingStage != 3 ? m_Client.FindEntity(m_Client.GetPlayerNetId()) : nullptr)
@@ -1202,6 +1232,13 @@ namespace Game
 			if (m_Client.GetTraits().Skills[1].Ability != AbilityId::CrystalSword && std::fmod(m_SwordStageClock, 1.0f) < dt)
 				m_Client.PickBrawlSpell(0, AbilityId::CrystalSword);
 		}
+		if (m_App.GetSettings().ShadeStage)
+		{
+			m_ZoomTarget = m_Zoom = CameraZoomMin;
+			m_ShadeStageClock += dt;
+			if (m_Client.GetTraits().Skills[1].Ability != AbilityId::Warp && std::fmod(m_ShadeStageClock, 1.0f) < dt)
+				m_Client.PickBrawlSpell(0, AbilityId::Warp);
+		}
 		if (m_App.GetSettings().AshlingStage)
 		{
 			m_ZoomTarget = m_Zoom = m_App.GetSettings().AshlingStage == 2 ? 1.0f : CameraZoomMin;
@@ -1359,7 +1396,7 @@ namespace Game
 				OnEntityAppeared(entity);
 			if (entity.Kind == EntityKind::Ashling)
 				AshlingMoments(fx, entity, inserted, dt);
-			else if (!inserted && entity.Kind == EntityKind::Player && entity.Has(EntityFlags::Dashing) && !fx.Last.Has(EntityFlags::Dashing) && !entity.Has(EntityFlags::Dead))
+			else if (!inserted && entity.Kind == EntityKind::Player && entity.Has(EntityFlags::Dashing) && !fx.Last.Has(EntityFlags::Dashing) && !entity.Has(EntityFlags::Dead) && !entity.Has(EntityFlags::Shade))
 				m_Effects->Burst(Fx::Dodge, Ground(entity.Position, 0.1f));
 			if (!inserted && entity.Kind == EntityKind::Player && entity.Has(EntityFlags::Quaking) && !entity.Has(EntityFlags::Dead))
 				m_Effects->Trail(Fx::Tremor, entity.NetId, Ground(entity.Position, 0.05f), dt);
@@ -1372,6 +1409,8 @@ namespace Game
 				ObsidianMoments(fx, entity, clocked);
 				SwordMoments(fx, entity, clocked);
 			}
+			if (entity.Kind == EntityKind::Player)
+				ShadeMoments(fx, entity, inserted, dt);
 			if (IsFighterKind(entity.Kind))
 				ShieldMoments(entity, dt);
 			if (!inserted && entity.Kind == EntityKind::GeodeBrute && entity.Has(EntityFlags::Shattered) && !fx.Last.Has(EntityFlags::Shattered))
@@ -1450,6 +1489,14 @@ namespace Game
 			fx.Last = entity;
 			fx.Seen = true;
 		}
+		const auto self = m_Fx.find(m_Client.GetPlayerNetId());
+		const bool shaded = self != m_Fx.end() && self->second.Last.Has(EntityFlags::Shade) && !self->second.Last.Has(EntityFlags::Dead);
+		m_ShadeView = shaded ? std::min(m_ShadeView + dt / ShadeViewIn, 1.0f) : std::max(m_ShadeView - dt / ShadeViewOut, 0.0f);
+		m_ShadePunch = std::max(m_ShadePunch - dt / ShadePunchSeconds, 0.0f);
+		m_ShadeRelease = std::max(m_ShadeRelease - dt / ShadeReleaseSeconds, 0.0f);
+		if (m_ShadeWas && !shaded && self != m_Fx.end() && !self->second.Last.Has(EntityFlags::Dead))
+			m_ShadeRelease = 1.0f;
+		m_ShadeWas = shaded;
 		for (const HitEvent& hit : m_Client.GetNewHits())
 		{
 			if (hit.Ability == uint8_t(AbilityId::PerfectDodge))
@@ -3011,6 +3058,8 @@ namespace Game
 		if (entity.Kind == EntityKind::Effect && !entity.Has(EntityFlags::Pending) && AbilityOf(entity) == AbilityId::Comet)
 			if (const PlayerInfo* info = m_Client.FindPlayer(entity.Owner); info && HasCard(info->Cards, CardId::Aftershock))
 				MoltenCrater(Ground(entity.Position), GetAbility(AbilityId::Comet).ImpactRadius * entity.GetScale() * MoltenRadius, entity.NetId);
+		if (entity.Kind == EntityKind::Effect && AbilityOf(entity) == AbilityId::Warp && entity.Owner != NoPlayer)
+			return;
 		if (entity.Kind != EntityKind::Effect || entity.Has(EntityFlags::Pending))
 			return;
 		const AbilityId ability = AbilityOf(entity);
@@ -3482,7 +3531,7 @@ namespace Game
 		input.Height = entity.Kind == EntityKind::Player ? BodyBase(entity).y : GroundHeight(entity.Position);
 		input.Facing = entity.Facing;
 		input.Dead = entity.Has(EntityFlags::Dead);
-		input.Dashing = entity.Has(EntityFlags::Dashing);
+		input.Dashing = entity.Has(EntityFlags::Dashing) && !entity.Has(EntityFlags::Shade);
 		input.Stunned = entity.Has(EntityFlags::Stunned) || entity.Has(EntityFlags::Falling) || entity.Has(EntityFlags::Lifted);
 		input.Attacking = entity.Has(EntityFlags::Attacking);
 		if (entity.Kind == EntityKind::Player)
@@ -3717,6 +3766,12 @@ namespace Game
 		const float beat = std::pow(std::max(std::cos(2.0f * Pi * m_Heartbeat), 0.0f), 6.0f);
 		post.Vignette = m_Danger * DangerVignette * (0.5f + 0.5f * m_DangerLevel) * (0.6f + 0.4f * beat);
 		post.Desaturation = m_Danger * DangerDesaturation * (0.4f + 0.6f * m_DangerLevel);
+		const float shadeHold = m_ShadeView * (2.0f - m_ShadeView);
+		post.Shade = shadeHold + ShadePunch * m_ShadePunch * m_ShadePunch;
+		const float kick = m_ShadeRelease > 0.0f ? std::sin(Pi * std::sqrt(1.0f - m_ShadeRelease)) : 0.0f;
+		const float zoom = ShadeZoom * shadeHold + ShadeZoomPunch * m_ShadePunch * m_ShadePunch - ShadeZoomKick * kick;
+		post.ShadeLook = glm::vec4(zoom, std::max(ShadeWarp * shadeHold, -zoom), m_ShadeRelease * m_ShadeRelease, ShadeSplit * shadeHold);
+		post.ShadeTime = m_Time;
 		post.BloomStrength = level->Kind == MapKind::Caldera ? CalderaBloom : DefaultBloom;
 		renderer.Begin(m_Camera, m_Lighting, m_Overview ? 0.0f : m_CameraTarget.y, !m_Overview && !m_Lighting.Floating && level->Kind != MapKind::Caldera);
 		renderer.SetGroundRelief(m_LevelRenderer.GetRelief());
@@ -3993,11 +4048,26 @@ namespace Game
 		if (const PlayerInfo* info = m_Client.FindPlayer(entity.Owner); info && info->Spectator && entity.Has(EntityFlags::Dead))
 			return;
 		const glm::vec3 base = BodyBase(entity);
+		const ModelDissolve vanish = ShadeVanish(entity);
+		if (IsUnseen(entity))
+		{
+			DrawUnseen(renderer, entity, base);
+			return;
+		}
 		const CharacterLook& look = m_Characters->ForPlayer(LookOf(entity));
 		const bool dead = entity.Has(EntityFlags::Dead);
 		const glm::vec3 color = ColorOf(entity.Owner);
-		const glm::vec4 accent = ChronoAccent(entity, glm::vec4(glm::pow(color, glm::vec3(2.2f)), PlayerRim));
-		const CharacterPose pose = DrawCharacterModel(renderer, *m_Characters, look, *animator, base, entity.Facing, look.Scale, CharacterTint(entity), 0.0f, accent, HitLight(entity), BodyDissolve(entity), dead ? 0u : MeshHero);
+		const float shade = dead ? 0.0f : ShadeOf(entity);
+		glm::vec4 tint = CharacterTint(entity);
+		glm::vec4 accent = ShadeSight(entity, ChronoAccent(entity, glm::vec4(glm::pow(color, glm::vec3(2.2f)), PlayerRim)));
+		glm::vec4 flash = HitLight(entity);
+		ModelDissolve dissolve = BodyDissolve(entity);
+		uint32_t flags = dead ? 0u : MeshHero;
+		if (shade > 0.0f)
+			ShadeBody(entity, shade, flash, dissolve, flags);
+		if (dissolve.Amount <= 0.0f && vanish.Amount > 0.0f)
+			dissolve = vanish;
+		const CharacterPose pose = DrawCharacterModel(renderer, *m_Characters, look, *animator, base, entity.Facing, look.Scale, tint, 0.0f, accent, flash, dissolve, flags);
 		if (dead)
 		{
 			if (m_Client.GetSession().Mode == GameMode::Shardfall && !IsRunOver(m_Client.GetStatus().Run.Phase))
@@ -4012,10 +4082,13 @@ namespace Game
 		}
 		const auto lifted = m_BodyHeights.find(entity.NetId);
 		m_Cosmetics->Forget(m_Time);
-		m_Cosmetics->Draw(renderer, *m_Effects, { .Key = entity.NetId, .Style = LookOf(entity).Style, .Base = base, .Facing = entity.Facing, .Scale = look.Scale, .Grounded = lifted == m_BodyHeights.end() || !lifted->second.Aloft, .Pose = &pose, .Rig = &m_Characters->GetRig(look.Skeleton) }, m_Time);
+		if (vanish.Amount < 0.35f)
+			m_Cosmetics->Draw(renderer, *m_Effects, { .Key = entity.NetId, .Style = LookOf(entity).Style, .Base = base, .Facing = entity.Facing, .Scale = look.Scale, .Grounded = lifted == m_BodyHeights.end() || !lifted->second.Aloft, .Pose = &pose, .Rig = &m_Characters->GetRig(look.Skeleton) }, m_Time);
 		if (const auto sworded = m_Fx.find(entity.NetId); sworded != m_Fx.end())
 			DrawFloatingSword(renderer, entity, sworded->second);
-		if (entity.Has(EntityFlags::Dashing))
+		if (shade > 0.0f)
+			DrawShade(renderer, entity, look, pose, base, shade);
+		else if (entity.Has(EntityFlags::Dashing))
 			renderer.DrawTrail(uint64_t(entity.NetId) | (22ull << 40), base + glm::vec3(0.0f, 0.95f * look.Scale, 0.0f), DashTrail(color));
 		if (look.Tip)
 		{
@@ -4038,7 +4111,7 @@ namespace Game
 		if (body != m_BodyHeights.end() && body->second.Aloft)
 			return;
 		DrawContactShadow(renderer, base, ContactRadius * look.Scale, ContactStrength);
-		DrawGroundRing(renderer, base, 0.42f, color, 1.2f, 0.022f, 0.0f, 0.0f, PlayerPattern(entity.Owner));
+		DrawGroundRing(renderer, base, 0.42f, color, 1.2f * (1.0f - shade), 0.022f, 0.0f, 0.0f, PlayerPattern(entity.Owner));
 		if (m_Client.IsHostile(entity) && !brawl)
 			DrawGroundRing(renderer, base, 0.56f, { 1.0f, 0.25f, 0.18f }, 1.6f, 0.03f, 12.0f, 0.15f);
 		DrawPreyMark(renderer, entity, base);
@@ -5412,7 +5485,7 @@ namespace Game
 			tint = glm::vec4(glm::vec3(tint) * glm::vec3(1.35f, 0.6f, 0.5f), tint.a);
 		const bool flier = entity.Kind == EntityKind::MirrorMoth || entity.Kind == EntityKind::LensWisp;
 		const glm::vec3 body = base + glm::vec3(0.0f, flier ? FlierHover + 0.08f * std::sin(m_Time * 3.1f + float(entity.NetId)) : 0.0f, 0.0f);
-		const CharacterPose pose = DrawCharacterModel(renderer, *m_Characters, *look, *animator, body, entity.Facing, look->Scale * size, tint, (elite ? 0.12f : 0.0f) + (fighter ? 0.06f : 0.0f), glm::vec4(0.0f), HitLight(entity));
+		const CharacterPose pose = DrawCharacterModel(renderer, *m_Characters, *look, *animator, body, entity.Facing, look->Scale * size, tint, (elite ? 0.12f : 0.0f) + (fighter ? 0.06f : 0.0f), ShadeSight(entity, glm::vec4(0.0f)), HitLight(entity));
 		if (fighter)
 			DrawFighterAura(renderer, entity, body, size);
 		if (fighter && attacking && entity.Variant < uint8_t(AbilityId::Count))
@@ -5965,6 +6038,8 @@ namespace Game
 			}
 			break;
 		case AbilityKind::Dash:
+			if (ability == AbilityId::Warp && entity.Owner != NoPlayer)
+				break;
 			DrawFloatingRing(renderer, base + glm::vec3(0.0f, 0.5f, 0.0f), 0.3f + 0.6f * t, color * (1.0f * (1.0f - t)), 0.04f);
 			break;
 		}
@@ -6280,6 +6355,8 @@ namespace Game
 			const bool dummy = entity.Kind == EntityKind::Dummy && entity.Health < 255;
 			if (!(enemy && (entity.Health < 255 || elite)) && !teammate && !dummy && !mine)
 				continue;
+			if (entity.Kind == EntityKind::Player && IsUnseen(entity))
+				continue;
 			const std::optional<glm::vec2> point = screen(entity.Kind == EntityKind::Player ? BodyBase(entity, BarHeight(entity)) : Ground(entity.Position, BarHeight(entity)));
 			if (!point || !onScreen(*point))
 				continue;
@@ -6292,7 +6369,8 @@ namespace Game
 			const float fraction = float(entity.Health) / 255.0f;
 			const auto fx = m_Fx.find(entity.NetId);
 			const float trail = fx != m_Fx.end() ? std::max(fx->second.Trail, fraction) : fraction;
-			const UiColor color = mine ? Hex(0xF0485E) : marked ? Hex(0xE04A3C) : dummy ? Hex(0xFF8A3A) : !enemy ? WithAlpha(ColorOf(entity.Owner)) : elite ? WithAlpha(EliteGold) : Hex(0xE04A3C);
+			const UiColor hue = mine ? Hex(0xF0485E) : marked ? Hex(0xE04A3C) : dummy ? Hex(0xFF8A3A) : !enemy ? WithAlpha(ColorOf(entity.Owner)) : elite ? WithAlpha(EliteGold) : Hex(0xE04A3C);
+			const UiColor color = body && entity.Has(EntityFlags::Shade) ? glm::mix(hue, Hex(0x6E6684), 0.8f) : hue;
 			const float low = body && fraction < 0.3f ? 0.6f + 0.4f * std::sin(m_Time * 8.0f) : 0.0f;
 			UiColor edge = elite ? WithAlpha(EliteGold, 0.9f) : mine ? WithAlpha(Theme::GoldLight, 0.75f) : WithAlpha(Lighten(color, 0.2f), body ? 0.55f : 0.3f);
 			if (low > 0.0f)

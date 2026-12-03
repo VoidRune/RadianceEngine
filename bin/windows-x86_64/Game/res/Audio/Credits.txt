@@ -166,3 +166,9 @@ Sfx/Spell (EarthCrack, EarthRise, EarthCrumble, EarthSkewer)
     explosion recordings listed above, mixed with synthesized fracture and grind noise
     (Game/tools/Audio/earthsfx.py)
     License: CC0
+
+Sfx/Spell (ShadeEnter, ShadeLoop, ShadeExit)
+    Heavily slowed whoosh recordings listed above, low-pass filtered and mixed with
+    synthesized sub sweeps and low filtered noise
+    (Game/tools/Audio/shadesfx.py)
+    License: CC0

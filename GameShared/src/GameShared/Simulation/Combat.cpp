@@ -36,7 +36,7 @@ namespace Game
 		bool IsEvading(const EntityRegistry& entities, Entity entity, const Health& health)
 		{
 			const PlayerController* controller = entities.TryGet<PlayerController>(entity);
-			return controller && controller->State.Alive && controller->State.Invulnerable > 0.0f && !health.IsDead();
+			return controller && controller->State.Alive && controller->State.Invulnerable > 0.0f && !controller->State.IsShaded() && !health.IsDead();
 		}
 
 		bool StrikeTouches(const PendingStrike& strike, Vec2 center, float facing, Vec2 position, float radius, Vec2& from)

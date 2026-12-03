@@ -424,6 +424,52 @@ float FilterRoughness(vec3 n, float roughness)
 	return sqrt(sqrt(clamp(alpha2 + kernel, 0.0, 1.0)));
 }
 
+const uint MeshShade = 2147483648u;
+const vec3 InkDeep = vec3(0.003, 0.003, 0.012);
+const vec3 InkSheen = vec3(0.008, 0.008, 0.032);
+const vec3 InkEdge = vec3(0.24, 0.48, 1.5);
+const float InkRiseHeight = 1.9;
+
+float InkHash(vec3 p)
+{
+	p = fract(p * 0.3183099 + 0.1) * 17.0;
+	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+float InkNoise(vec3 p)
+{
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	vec3 u = f * f * (3.0 - 2.0 * f);
+	float near = mix(mix(InkHash(i), InkHash(i + vec3(1.0, 0.0, 0.0)), u.x), mix(InkHash(i + vec3(0.0, 1.0, 0.0)), InkHash(i + vec3(1.0, 1.0, 0.0)), u.x), u.y);
+	float far = mix(mix(InkHash(i + vec3(0.0, 0.0, 1.0)), InkHash(i + vec3(1.0, 0.0, 1.0)), u.x), mix(InkHash(i + vec3(0.0, 1.0, 1.0)), InkHash(i + vec3(1.0, 1.0, 1.0)), u.x), u.y);
+	return mix(near, far, u.z);
+}
+
+void ApplyInk(vec3 burnGlow)
+{
+	vec4 shade = unpackUnorm4x8(inFlash);
+	vec3 local = inWorld - inCenter;
+	vec3 p = local * 3.0;
+	float smoke = InkNoise(p + InkNoise(p * 0.7 + 3.1) * 1.5) * 0.65 + InkNoise(p * 2.3) * 0.35;
+	vec3 n = normalize(inNormal);
+	vec3 toEye = normalize(pc.Eye.xyz - inWorld);
+	vec2 radial = local.xz;
+	float outline = clamp(1.0 - abs(dot(radial, toEye.xz)) / max(length(radial) * length(toEye.xz), 1e-4), 0.0, 1.0);
+	outline = pow(outline, 3.5) * smoothstep(0.04, 0.08, length(radial)) * smoothstep(0.5, 0.85, 1.0 - abs(dot(n, toEye)));
+	vec3 color = mix(InkDeep, InkSheen, smoke) + InkEdge * (outline * 1.3 * shade.g);
+	float wrap = 1.0 - abs(dot(n, toEye));
+	float rise = 1.0 - clamp(local.y / InkRiseHeight, 0.0, 1.0);
+	float field = 0.38 * wrap + 0.32 * (InkNoise(local * 5.0) * 0.6 + InkNoise(local * 11.0 + 4.7) * 0.4) + 0.3 * rise;
+	float front = field - (1.0 - shade.r * 1.12);
+	float ink = smoothstep(-0.015, 0.015, front);
+	float seam = (1.0 - smoothstep(0.0, 0.04, abs(front))) * (1.0 - step(0.999, shade.r));
+	outAlbedo = mix(outAlbedo, vec4(0.0, 0.0, 0.0, 1.0), ink);
+	if (ink > 0.5)
+		outSurface = PackSurface(n, 1.0, 0.0);
+	outEmission.rgb = mix(outEmission.rgb, color, ink) + InkEdge * (seam * 1.2) + burnGlow * ink;
+}
+
 void main()
 {
 	float sight = inCut.y > 0.0 ? SightDistance(inWorld, pc.Eye.xyz, pc.Sight) : 2.0;
@@ -828,4 +874,12 @@ void main()
 	outAlbedo = vec4(albedo * (1.0 - glow), occlusion);
 	outSurface = PackSurface(n, roughness, metallic);
 	outEmission = vec4(emitted * (1.0 - fade), PackSunShadow(PackEmissionTag((flags & MeshHero) != 0u, translucency * (1.0 - glow)), SunVisibility));
+	if ((flags & MeshShade) != 0u)
+	{
+#ifdef DISSOLVE
+		ApplyInk(inBurn.rgb * (burn * burn));
+#else
+		ApplyInk(vec3(0.0));
+#endif
+	}
 }

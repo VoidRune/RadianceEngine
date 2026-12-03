@@ -640,7 +640,7 @@ namespace Game
 		CardId::SplittingEmber,
 		CardId::Aftershock,
 		CardId::TwinComets,
-		CardId::Afterimage,
+		CardId::LongShadow,
 		CardId::IceShrapnel,
 		CardId::Implosion,
 		CardId::Pinball,
@@ -848,7 +848,7 @@ namespace Game
 		{ AbilityId::EarthSpike, { MilestoneKind::Area, 0.3f, CardId::Count, "30% bigger spike" }, { MilestoneKind::Area, 0.3f, CardId::Count, "30% bigger again" } },
 		{ AbilityId::CrystalSword, { MilestoneKind::Area, 0.3f, CardId::Count, "30% longer strikes" }, { MilestoneKind::Card, 0.0f, CardId::ShatteringFinale, "the cleave bursts into crystal shards" } },
 		{ AbilityId::StormStrike, { MilestoneKind::Area, 0.3f, CardId::Count, "30% wider strike" }, { MilestoneKind::Card, 0.0f, CardId::ForkedLightning, "a second bolt follows" } },
-		{ AbilityId::Warp, { MilestoneKind::Cooldown, 0.7f, CardId::Count, "recharges 30% faster" }, { MilestoneKind::Card, 0.0f, CardId::Afterimage, "leaves a shockwave where you left" } },
+		{ AbilityId::Warp, { MilestoneKind::Cooldown, 0.7f, CardId::Count, "recharges 30% faster" }, { MilestoneKind::Card, 0.0f, CardId::LongShadow, "the shade lasts 0.25 s longer" } },
 		{ AbilityId::DiamondWard, { MilestoneKind::Durability, 0.3f, CardId::Count, "holds 30% more" }, { MilestoneKind::Card, 0.0f, CardId::ThornedMirror, "reflections hit 50% harder" } },
 		{ AbilityId::HexShield, { MilestoneKind::Durability, 0.3f, CardId::Count, "holds 30% more" }, { MilestoneKind::Durability, 0.3f, CardId::Count, "holds 30% more again" } },
 	};

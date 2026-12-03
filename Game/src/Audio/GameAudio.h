@@ -81,6 +81,8 @@ namespace Game
 			float Idle = 0.0f;
 			float SinceHit = 1e9f;
 			Timbre::Voice Loop;
+			Timbre::Voice Shade;
+			float ShadeSpeed = 0.0f;
 			bool Seen = false;
 			bool LeftFoot = false;
 		};
@@ -121,6 +123,9 @@ namespace Game
 		void PlayHits();
 		void ObserveLocalPlayer(const GameClient& client);
 		void ObserveStatus(const GameClient& client);
+		void ShadeSounds(const EntityState& entity, const EntityState& before, Tracked& tracked, bool self, float dt);
+		void EndShade(float fade = 0.15f);
+		void Plunge(float dip, float cut, float hold, float release);
 
 		Timbre::AudioEngine& m_Engine;
 		AudioBuses m_Buses;
@@ -132,6 +137,13 @@ namespace Game
 		Timbre::Snapshot m_Overlay;
 		Timbre::Snapshot m_Danger;
 		Timbre::Snapshot m_Chrono;
+		Timbre::Snapshot m_ShadeMuffle;
+		Timbre::Snapshot m_Plunge;
+		std::shared_ptr<Timbre::Delay> m_Echo;
+		float m_EchoWet = 0.0f;
+		float m_PlungeTimer = -1.0f;
+		float m_PlungeRelease = 0.0f;
+		float m_SurfaceTimer = -1.0f;
 		std::vector<Timbre::Voice> m_ChronoDrones;
 		Timbre::Voice m_ChronoWind;
 		Timbre::Voice m_ChronoSwell;
@@ -156,6 +168,9 @@ namespace Game
 		float m_MusicVolume = 1.0f;
 		float m_EffectsVolume = 1.0f;
 		float m_ReverbLevel = 0.0f;
+		float m_ReverbDecay = 1.0f;
+		float m_ReverbDamping = 0.5f;
+		float m_ReverbPreDelay = 0.02f;
 		float m_LastGrowl = -10.0f;
 		float m_LastBossVoice = -10.0f;
 		float m_NextThunder = 0.0f;

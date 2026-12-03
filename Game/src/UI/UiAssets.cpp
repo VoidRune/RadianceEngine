@@ -173,7 +173,8 @@ namespace Game
 		case CardId::SplittingEmber: return UiIcon::SplitArrows;
 		case CardId::Aftershock: return UiIcon::EarthCrack;
 		case CardId::TwinComets: return UiIcon::MeteorImpact;
-		case CardId::Afterimage: return UiIcon::Teleport;
+		case CardId::LongShadow: return UiIcon::Teleport;
+		case CardId::Unseen: return UiIcon::Eye;
 		case CardId::IceShrapnel: return UiIcon::Shard;
 		case CardId::Implosion: return UiIcon::MagicSwirl;
 		case CardId::Pinball: return UiIcon::ArcingBolt;

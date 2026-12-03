@@ -302,7 +302,7 @@ namespace Game
 			m_Styles.push_back({
 				.Core = style.Core,
 				.Look = glm::vec4(float(style.Look), style.Emission, style.Additive, std::max(style.Soft, 1e-3f)),
-				.Pattern = glm::vec4(style.Tiling, style.Scroll, float(trail.Seed & 0xFFFFu), 0.0f),
+				.Pattern = glm::vec4(style.Tiling, style.Scroll, float(trail.Seed & 0xFFFFu), style.Ripple),
 			});
 		}
 		const uint32_t vertices = uint32_t(m_Vertices.size());

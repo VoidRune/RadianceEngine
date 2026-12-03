@@ -665,7 +665,7 @@ namespace Game
 			client.EmoteAge += m_World->GetTickSeconds();
 			const PlayerController* controller = m_World->GetEntities().TryGet<PlayerController>(client.Player);
 			const Transform* transform = m_World->GetEntities().TryGet<Transform>(client.Player);
-			if (!controller || !transform || !controller->State.Alive || controller->State.IsCasting() || controller->State.IsStunned() || controller->State.DashDistance > 0.0f
+			if (!controller || !transform || !controller->State.Alive || controller->State.IsCasting() || controller->State.IsStunned() || controller->State.IsDashing()
 				|| !EmoteHolds(UnpackEmote(client.EmoteCode), client.EmoteAge, Length(transform->Position - client.EmoteOrigin)))
 				client.EmoteCode = 0;
 		}
@@ -829,8 +829,10 @@ namespace Game
 					if (m_World->IsShardfall())
 						state.Charge = PackCharge(m_World->GetRun().GetRevive(controller->PlayerId));
 				}
-				if (controller->State.Invulnerable > 0.0f || controller->State.DashDistance > 0.0f)
+				if (controller->State.Invulnerable > 0.0f || controller->State.IsDashing())
 					state.Flags |= uint16_t(EntityFlags::Dashing);
+				if (controller->State.IsShaded())
+					state.Flags |= uint32_t(EntityFlags::Shade) | (controller->Traits.ShadeUnseen ? uint32_t(EntityFlags::Unseen) : 0u);
 				if (controller->State.Chill > 0.0f)
 					state.Flags |= uint16_t(EntityFlags::Chilled);
 				if (controller->State.Stun > 0.0f)

@@ -1125,14 +1125,16 @@ namespace Game
 		self.Kind = EntityKind::Player;
 		self.Position = Lerp(m_PreviousMotion.Position, m_PredictedMotion.Position, alpha) + m_CorrectionOffset;
 		const bool held = GetChronoScale(GetPlayerId(), double(GetLatestTick()) + double(m_PendingInputs.size())) <= 0.0f;
-		self.Facing = m_HasViewAim && m_PredictedState.Alive && !m_PredictedState.IsStunned() && !held ? m_ViewAim : m_PredictedMotion.Facing;
+		self.Facing = m_HasViewAim && m_PredictedState.Alive && !m_PredictedState.IsStunned() && !m_PredictedState.IsShaded() && !held ? m_ViewAim : m_PredictedMotion.Facing;
 		self.Owner = playerId;
 		self.Variant = uint8_t(AbilityId::Count);
 		self.Health = m_LocalPlayer.MaxHealth > 0 ? uint8_t(std::clamp((m_LocalPlayer.Health * 255 + m_LocalPlayer.MaxHealth - 1) / m_LocalPlayer.MaxHealth, 0, 255)) : 255;
 		if (!m_PredictedState.Alive)
 			self.Flags |= uint16_t(EntityFlags::Dead);
-		if (m_PredictedState.Invulnerable > 0.0f || m_PredictedState.DashDistance > 0.0f)
+		if (m_PredictedState.Invulnerable > 0.0f || m_PredictedState.IsDashing())
 			self.Flags |= uint16_t(EntityFlags::Dashing);
+		if (m_PredictedState.IsShaded())
+			self.Flags |= uint32_t(EntityFlags::Shade) | (GetTraits().ShadeUnseen ? uint32_t(EntityFlags::Unseen) : 0u);
 		if (m_PredictedState.Chill > 0.0f)
 			self.Flags |= uint16_t(EntityFlags::Chilled);
 		if (m_PredictedState.Stun > 0.0f)
@@ -1157,7 +1159,7 @@ namespace Game
 			self.Flags |= server->Flags & (ServerFlags | uint32_t(EntityFlags::BloodShield));
 		if (GetTraits().WeaveStacks > 0 && m_PredictedState.Weave >= GetTraits().WeaveStacks)
 			self.Flags |= uint32_t(EntityFlags::Archmage);
-		if (!m_PredictedState.Alive || m_PredictedState.IsCasting() || m_PredictedState.IsStunned() || m_PredictedState.DashDistance > 0.0f || !EmoteHolds(UnpackEmote(m_Emote), m_EmoteAge, Length(m_PredictedMotion.Position - m_EmoteOrigin)))
+		if (!m_PredictedState.Alive || m_PredictedState.IsCasting() || m_PredictedState.IsStunned() || m_PredictedState.IsDashing() || !EmoteHolds(UnpackEmote(m_Emote), m_EmoteAge, Length(m_PredictedMotion.Position - m_EmoteOrigin)))
 			m_Emote = 0;
 		if (m_Emote != 0)
 		{

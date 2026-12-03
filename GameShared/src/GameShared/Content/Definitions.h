@@ -171,7 +171,7 @@ namespace Game
 		{ .Id = AbilityId::EmberBolt, .Name = "Ember Bolt", .Description = "A quick bolt of fire that shoves whoever it hits.", .Damages = Element::Fire, .Spell = true, .CastTime = 0.18f, .CastMove = 0.65f, .Cooldown = 0.9f, .ProjectileSpeed = 11.5f, .ProjectileRadius = 0.24f, .ProjectileRange = 6.5f, .EffectDuration = 0.2f, .Push = 11.5f, .BrawlDamage = 6, .BrawlMana = 8.0f },
 		{ .Id = AbilityId::Gust, .Name = "Gust", .Description = "A blast of wind in front of you that hurls rivals away.", .Kind = AbilityKind::Melee, .Spell = true, .CastTime = 0.18f, .CastMove = 0.55f, .Cooldown = 7.5f, .Reach = 3.3f, .HalfArc = 0.7f, .EffectDuration = 0.3f, .Push = 13.0f, .BrawlDamage = 10, .BrawlMana = 25.0f },
 		{ .Id = AbilityId::Comet, .Name = "Comet", .Description = "Calls a comet down on the target area. The impact flings everyone near it.", .Kind = AbilityKind::Ground, .Damages = Element::Fire, .Spell = true, .CastTime = 0.35f, .CastMove = 0.35f, .Cooldown = 5.0f, .EffectDuration = 0.4f, .ImpactRadius = 2.8f, .ImpactDelay = 0.7f, .Range = 6.5f, .Push = 22.0f, .BrawlDamage = 20, .BrawlMana = 30.0f },
-		{ .Id = AbilityId::Warp, .Name = "Warp", .Description = "Teleports you up to 5 units toward the cursor. Your way back out of the lava.", .Kind = AbilityKind::Dash, .Spell = true, .CastTime = 0.08f, .CastMove = 0.0f, .Cooldown = 15.0f, .DashDistance = 5.0f, .Invulnerability = 0.15f, .Range = 5.0f, .BrawlDamage = 0, .BrawlMana = 20.0f },
+		{ .Id = AbilityId::Warp, .Name = "Shadow Step", .Description = "Dissolve into shadow for 0.75 s: you burst out 225% faster, easing to 50% faster as you reform, untouchable, passing through rivals and spells. Stand still to just dodge. You can't cast until you reform. Your way back out of the lava.", .Kind = AbilityKind::Dash, .Spell = true, .CastTime = 0.0f, .CastMove = 0.0f, .Cooldown = 8.0f, .Range = 7.0f, .BrawlDamage = 0, .BrawlMana = 20.0f },
 		{ .Id = AbilityId::GlacialNova, .Name = "Frost Nova", .Description = "Frost races across the ground around you and a ring of small ice spikes breaks through it, nicking and slowing every rival it reaches. Press again before the ice thaws and the spikes erupt into jagged blades of ice that hit far harder and hurl rivals away. The ice ripens as the frost spreads: an instant eruption is only a weak poke, and once the spikes turn brittle they erupt at full strength and hurl rivals even farther. The cooldown starts once the spikes turn brittle or erupt.", .Kind = AbilityKind::Nova, .Damages = Element::Cold, .Spell = true, .CastTime = 0.2f, .CastMove = 0.35f, .Cooldown = 8.0f, .Reach = 3.0f, .EffectDuration = 1.35f, .Chill = 2.6f, .BrawlDamage = 4, .BrawlMana = 30.0f },
 		{ .Id = AbilityId::GravityWell, .Name = "Void Gaze", .Description = "Tears open a cursed eye at the target that drags everyone inside through its center.", .Kind = AbilityKind::Ground, .Spell = true, .CastTime = 0.3f, .CastMove = 0.35f, .Cooldown = 4.5f, .EffectDuration = 0.45f, .ImpactRadius = 4.0f, .ImpactDelay = 0.5f, .Range = 6.5f, .Push = -1.7f, .BrawlDamage = 9, .BrawlMana = 30.0f },
 		{ .Id = AbilityId::ArcLightning, .Name = "Arc Lightning", .Description = "A bolt that jumps between up to three rivals and jolts each of them.", .Damages = Element::Lightning, .Spell = true, .CastTime = 0.25f, .CastMove = 0.65f, .Cooldown = 4.5f, .ProjectileSpeed = 26.0f, .ProjectileRadius = 0.16f, .ProjectileRange = 6.5f, .Chain = 2, .Push = 9.0f, .BrawlDamage = 8, .BrawlMana = 25.0f },
@@ -195,7 +195,7 @@ namespace Game
 		{ .Id = AbilityId::HexShield, .Name = "Hex Shield", .Description = "Hold to raise a curved wall of glowing hexagons in front of you, turned toward your cursor. It soaks up the spells that strike it from the front, cracking as it weakens; a hit it can't hold shatters it, and the rest gets through. Let go to cast or run again. It mends while lowered, but once shattered it takes a long while to reform.", .Kind = AbilityKind::Shield, .Spell = true, .CastTime = 0.0f, .CastMove = 0.55f, .Cooldown = 0.6f, .Reach = 1.0f, .HalfArc = 1.0f, .EffectDuration = 0.3f, .BrawlDamage = 0, .BrawlMana = 10.0f },
 		{ .Id = AbilityId::GlacialEruption, .Name = "Frost Nova", .Kind = AbilityKind::Nova, .Damages = Element::Cold, .Reach = 3.4f, .EffectDuration = 0.9f, .Push = 14.0f, .Parent = AbilityId::GlacialNova, .BrawlDamage = 12 },
 		{ .Id = AbilityId::WellBurst, .Name = "Void Gaze", .Kind = AbilityKind::Nova, .Damages = Element::Lightning, .Reach = 3.3f, .EffectDuration = 0.35f, .Push = 13.5f, .Parent = AbilityId::GravityWell, .BrawlDamage = 11 },
-		{ .Id = AbilityId::WarpWake, .Name = "Warp", .Kind = AbilityKind::Nova, .Damages = Element::Lightning, .Reach = 3.3f, .EffectDuration = 0.35f, .Push = 13.5f, .Parent = AbilityId::Warp, .BrawlDamage = 11 },
+		{ .Id = AbilityId::WarpWake, .Name = "Shadow Step", .Kind = AbilityKind::Nova, .Damages = Element::Lightning, .Reach = 3.3f, .EffectDuration = 0.35f, .Push = 13.5f, .Parent = AbilityId::Warp, .BrawlDamage = 11 },
 		{ .Id = AbilityId::CrawlerBite, .Name = "Crystal Bite", .Kind = AbilityKind::Melee, .Cooldown = 1.3f, .Damage = 8, .Reach = 1.25f, .HalfArc = 0.8f, .EffectDuration = 0.12f },
 		{ .Id = AbilityId::Pounce, .Name = "Pounce", .Kind = AbilityKind::Melee, .Cooldown = 3.2f, .Damage = 12, .Reach = 3.0f, .EffectDuration = 0.2f, .Shape = StrikeShape::Line, .Width = 0.8f },
 		{ .Id = AbilityId::ShardSpit, .Name = "Shard Spit", .Cooldown = 3.0f, .Damage = 10, .ProjectileSpeed = 6.5f, .ProjectileRadius = 0.22f, .ProjectileRange = 8.0f, .ProjectileSpread = 0.32f, .SpawnOffset = 0.5f },
@@ -408,6 +408,19 @@ namespace Game
 	inline constexpr float BaseMana = 100.0f;
 	inline constexpr float BaseManaRegen = 5.0f;
 	inline constexpr float BaseMoveSpeed = 4.5f;
+	inline constexpr float ShadeSeconds = 0.75f;
+	inline constexpr float ShadeBoostStart = 2.25f;
+	inline constexpr float ShadeBoostEnd = 0.5f;
+	inline constexpr float ShadeLaunchSeconds = 0.12f;
+	inline constexpr float ShadeOvershoot = 0.25f;
+	inline constexpr float ShadeOvershootAt = 0.1f;
+	inline constexpr float ShadeOvershootWidth = 0.05f;
+	inline constexpr float ShadeSettleSeconds = 0.06f;
+	inline constexpr float ShadeSettleScale = 0.7f;
+	inline constexpr float ShadeRampOut = 0.08f;
+	inline constexpr float ShadeGrace = 0.35f;
+	inline constexpr float ShadeWard = 0.05f;
+	inline constexpr float LongShadowSeconds = 0.25f;
 	inline constexpr int32_t HealthOrbHeal = 35;
 	inline constexpr float ManaOrbRestore = 40.0f;
 	inline constexpr float LootLifetime = 30.0f;

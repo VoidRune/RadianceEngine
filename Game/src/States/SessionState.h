@@ -164,6 +164,16 @@ namespace Game
 			float HopLength = 0.0f;
 			float Landed = 1.0f;
 			AbilityId Cast = AbilityId::Count;
+			float ShadeAge = -1.0f;
+			float Shade = 0.0f;
+			Vec2 ShadeHeading;
+			Vec2 ShadeStain;
+			Vec2 ShadeFollow;
+			float ShadeLeft = 1e9f;
+			glm::vec3 ShadeOrigin{ 0.0f };
+			float ShadeOriginFacing = 0.0f;
+			bool ShadeFromOrigin = false;
+			bool ShadeUnseen = false;
 			EntityState Last;
 			CharacterAnimator Animator;
 		};
@@ -452,6 +462,7 @@ namespace Game
 		float ChronoFraming() const;
 		float ChronoGlass(const EntityState& entity) const;
 		glm::vec4 ChronoAccent(const EntityState& entity, const glm::vec4& accent) const;
+		glm::vec4 ShadeSight(const EntityState& entity, const glm::vec4& accent) const;
 		bool ChronoVictim(const EntityState& entity) const;
 		void DrawLetterbox();
 		void ChronoStageInput(PlayerInput& input);
@@ -488,6 +499,13 @@ namespace Game
 		glm::vec4 CharacterTint(const EntityState& entity) const;
 		glm::vec3 DeathColorOf(const EntityState& entity, const EntityFx& fx) const;
 		ModelDissolve BodyDissolve(const EntityState& entity) const;
+		float ShadeOf(const EntityState& entity) const;
+		bool IsUnseen(const EntityState& entity) const;
+		void ShadeBody(const EntityState& entity, float shade, glm::vec4& flash, const ModelDissolve& dissolve, uint32_t& flags) const;
+		void DrawShade(WorldRenderer& renderer, const EntityState& entity, const CharacterLook& look, const CharacterPose& pose, const glm::vec3& base, float shade) const;
+		void DrawUnseen(WorldRenderer& renderer, const EntityState& entity, const glm::vec3& base) const;
+		void DrawTendrils(WorldRenderer& renderer, uint32_t netId, const glm::vec3& base, float scale, float t, bool entering) const;
+		ModelDissolve ShadeVanish(const EntityState& entity) const;
 		PlayerLook LookOf(const EntityState& player) const;
 		LevelView ComputeView() const;
 		void DrawEntity(WorldRenderer& renderer, const EntityState& entity) const;
@@ -502,6 +520,7 @@ namespace Game
 		uint32_t FormingBlades(const EntityState& caster, float age, std::array<ObsidianLook, ObsidianVolley>& blades) const;
 		void ObsidianMoments(EntityFx& fx, const EntityState& entity, float dt);
 		void SwordMoments(EntityFx& fx, const EntityState& entity, float dt);
+		void ShadeMoments(EntityFx& fx, const EntityState& entity, bool inserted, float dt);
 		void AshlingMoments(EntityFx& fx, const EntityState& entity, bool inserted, float dt);
 		AshlingLook SummonLook(const EntityState& entity, const EntityFx& fx) const;
 		void DrawSummon(WorldRenderer& renderer, const EntityState& entity) const;
@@ -849,6 +868,10 @@ namespace Game
 		glm::vec2 m_KickSpeed{ 0.0f };
 		float m_Danger = 0.0f;
 		float m_DangerLevel = 0.0f;
+		float m_ShadeView = 0.0f;
+		float m_ShadePunch = 0.0f;
+		float m_ShadeRelease = 0.0f;
+		bool m_ShadeWas = false;
 		float m_Heartbeat = 0.0f;
 		float m_StormClock = -1e9f;
 		float m_RitualPulse = 0.0f;
@@ -871,6 +894,7 @@ namespace Game
 		Emote m_EmoteChoice = Emote::None;
 		float m_EmoteStageClock = 0.0f;
 		float m_SwordStageClock = 0.0f;
+		float m_ShadeStageClock = 0.0f;
 		float m_AshlingStageClock = 0.0f;
 		Vec2 m_LastMove;
 		bool m_ActMapOpen = false;

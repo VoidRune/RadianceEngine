@@ -474,7 +474,7 @@ namespace Game
 		entities.Each<PlayerController>([&](Entity entity, PlayerController& controller)
 		{
 			const Transform* transform = entities.TryGet<Transform>(entity);
-			if (controller.PlayerId >= MaxPlayers || !controller.State.Alive || !transform || controller.State.Invulnerable > 0.0f || controller.State.DashDistance > 0.0f)
+			if (controller.PlayerId >= MaxPlayers || !controller.State.Alive || !transform || controller.State.Invulnerable > 0.0f || controller.State.IsDashing())
 				return;
 			const Vec2 local = ForgeLocal(transform->Position);
 			if (!InTrench(local) || OnBridge(local) || OnCrust(plan, clock, transform->Position))
@@ -542,7 +542,7 @@ namespace Game
 				brawler.LavaBank = 0.0f;
 				return;
 			}
-			const bool lava = peak ? !controller.State.IsFalling() && ring.Outside(transform->Position) : controller.State.DashDistance <= 0.0f && IsBrawlLava(level, m_Brawl, transform->Position);
+			const bool lava = peak ? !controller.State.IsFalling() && ring.Outside(transform->Position) : !controller.State.IsDashing() && IsBrawlLava(level, m_Brawl, transform->Position);
 			float rate = 0.0f;
 			if (lava)
 			{

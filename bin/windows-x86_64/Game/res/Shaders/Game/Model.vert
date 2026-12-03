@@ -75,6 +75,7 @@ const float HeartBase = 0.45;
 const float HeartNear = 1.1;
 const float HeartWave = 1.6;
 const float HeartFlash = 1.6;
+const uint ShadeFlag = 2147483648u;
 
 float HeartbeatGain(vec3 local, vec4 beat)
 {
@@ -156,7 +157,7 @@ void main()
 	outAccent = instance.Accent;
 	outCenter = vec3(instance.Row0.w, instance.Row1.w, instance.Row2.w);
 	outPulse = (instance.Info.w & HeartbeatFlag) != 0u ? HeartbeatGain(world - outCenter, instance.Accent) : 1.0;
-	outFlash = instance.Flash.a > 0.0 ? packUnorm4x8(instance.Flash) : 0u;
+	outFlash = instance.Flash.a > 0.0 || (instance.Info.w & ShadeFlag) != 0u ? packUnorm4x8(instance.Flash) : 0u;
 #ifdef DISSOLVE
 	outLocal = vertex.PositionU.xyz * length(vec3(instance.Row0.y, instance.Row1.y, instance.Row2.y));
 	outDissolve = instance.Dissolve;

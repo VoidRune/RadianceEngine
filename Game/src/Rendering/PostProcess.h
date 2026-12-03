@@ -88,6 +88,9 @@ namespace Game
 		float SceneExposure = 1.0f;
 		float Vignette = 0.0f;
 		float Desaturation = 0.0f;
+		float Shade = 0.0f;
+		float ShadeTime = 0.0f;
+		glm::vec4 ShadeLook{ 0.0f };
 		float Sharpness = 0.3f;
 		Tonemapper Tonemap = Tonemapper::SoftClip;
 		bool Grading = true;

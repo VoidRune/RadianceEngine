@@ -148,13 +148,7 @@ namespace Game
 			break;
 		case AbilityKind::Dash:
 		case AbilityKind::Ward:
-			world.SpawnEffect(ability, context, context.Origin, context.Tag);
-			if (id == AbilityId::Warp && HasCard(context.Cards, CardId::Afterimage))
-			{
-				AbilityContext wake = context;
-				wake.DamageScale *= brawlDamage ? AfterimageDamage : 1.0f;
-				world.SpawnCardStrike(AbilityId::WarpWake, context.Departure, AngleOf(context.Direction), AfterimageDelay, AfterimageRadius, AfterimagePush * context.PushScale, 0, false, wake);
-			}
+			world.SpawnEffect(ability, context, id == AbilityId::Warp ? context.Departure : context.Origin, context.Tag);
 			break;
 		case AbilityKind::Shield:
 			break;

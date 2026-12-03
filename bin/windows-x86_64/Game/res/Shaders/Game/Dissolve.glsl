@@ -18,7 +18,7 @@ float DissolveNoise(vec3 p)
 
 float DissolveField(vec3 p, float scale, float sweep, float seed)
 {
-	vec3 q = p * scale + vec3(seed * 17.31, seed * 7.13, seed * 3.71);
+	vec3 q = p * scale + vec3(seed * 3.71, seed * 17.31, seed * 7.13);
 	float n = 0.58 * DissolveNoise(q) + 0.29 * DissolveNoise(q * 2.07 + 5.2) + 0.13 * DissolveNoise(q * 4.31 + 1.7);
 	n = clamp((n - 0.5) * 1.9 + 0.5, 0.0, 1.0);
 	if (sweep != 0.0)
