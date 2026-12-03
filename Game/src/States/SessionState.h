@@ -599,7 +599,9 @@ namespace Game
 		void UpdateBrawlFeedback();
 		void DrawBrawlStatus();
 		void DrawBrawlLoadout();
-		void DrawSpellPicker(UiRect& area, const BrawlSpells& spells);
+		void DrawSpellSlots(UiRect area, const BrawlSpells& spells);
+		void DrawSpellList(const UiRect& area, const BrawlSpells& spells);
+		void DrawSpellPage(const UiRect& area, const BrawlSpells& spells);
 		void UpdateCardNews(float dt);
 		void DrawApexNews();
 		void TakeCard(uint32_t choice, CardId card);
@@ -904,11 +906,14 @@ namespace Game
 		float m_RuneNote = 0.0f;
 		bool m_RuneFighting = false;
 		uint32_t m_MerchantRoom = UINT32_MAX;
-		std::optional<uint32_t> m_PickingSlot;
 		std::optional<uint32_t> m_ChosenCard;
+		int32_t m_HoveredCard = -1;
 		float m_CardReveal = 0.0f;
 		float m_TakenAge = 0.0f;
 		std::optional<AbilityId> m_SelectedSpell;
+		AbilityId m_BookSpell = AbilityId::Count;
+		AbilityId m_BookPageSpell = AbilityId::Count;
+		float m_BookPageHeight = 0.0f;
 		struct CardNews
 		{
 			uint32_t PlayerId = NoPlayer;
@@ -945,6 +950,7 @@ namespace Game
 		std::vector<FeedEntry> m_Feed;
 		MatchPhase m_SeenMatch = MatchPhase::Countdown;
 		int32_t m_SeenCountdown = -1;
+		bool m_FightHitArmed = false;
 		GameMode m_SeenMode = GameMode::Count;
 		std::string m_BannerTitle;
 		std::string m_BannerText;

@@ -296,7 +296,7 @@ namespace Game
 
 		UiColor CardIconTint(const CardDef& card)
 		{
-			return card.Kind == CardKind::Upgrade ? WithAlpha(SkillColor(card.Spell)) : card.Rarity == CardRarity::Legendary ? Hex(0xFFCF5A) : Hex(0xB58CFF);
+			return card.Kind == CardKind::Upgrade ? WithAlpha(SkillColor(card.Spell)) : card.Kind == CardKind::Aspect ? Hex(0xA8DDA0) : card.Rarity == CardRarity::Legendary ? Hex(0xFFCF5A) : Hex(0xB58CFF);
 		}
 
 		template<typename... Arguments>
@@ -587,6 +587,7 @@ namespace Game
 		m_SeenMode = session.Mode;
 		m_SeenMatch = MatchPhase::Countdown;
 		m_SeenCountdown = -1;
+		m_FightHitArmed = false;
 		m_HasPlan = false;
 		m_RestoreAge = 1e9f;
 		m_Risen.clear();
@@ -595,7 +596,6 @@ namespace Game
 		m_SeenRound = 0;
 		m_FoughtRound = 0;
 		m_LoadoutOpen = true;
-		m_PickingSlot.reset();
 		m_ChosenCard.reset();
 		m_CardReveal = 0.0f;
 		m_SelectedSpell.reset();
@@ -689,7 +689,8 @@ namespace Game
 		if (m_Station)
 		{
 			const Station* station = level->FindStation(*m_Station);
-			if (m_Client.GetSession().Mode != GameMode::Hub || !station || Length(station->Position - self->Position) > station->Radius + 2.0f)
+			const bool anywhere = *m_Station == StationKind::Spellbook;
+			if (m_Client.GetSession().Mode != GameMode::Hub || (!anywhere && (!station || Length(station->Position - self->Position) > station->Radius + 2.0f)))
 				m_Station.reset();
 		}
 	}
@@ -942,8 +943,11 @@ namespace Game
 		UpdateEmoteWheel();
 		if (m_Paused || m_App.UiWantsKeyboard())
 			return;
-		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::I) && sessionMode == GameMode::Brawl)
+		const bool bookKey = Rdn::Input::IsKeyPressed(Rdn::KeyCode::B) || Rdn::Input::IsKeyPressed(Rdn::KeyCode::I);
+		if (bookKey && sessionMode == GameMode::Brawl)
 			m_LoadoutOpen = !m_LoadoutOpen;
+		if (bookKey && sessionMode == GameMode::Hub)
+			OpenStation(StationKind::Spellbook);
 		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::M) && sessionMode == GameMode::Shardfall)
 			m_ActMapOpen = !m_ActMapOpen;
 		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::G) && sessionMode == GameMode::Shardfall)
@@ -6648,7 +6652,7 @@ namespace Game
 		if (!m_App.GetSettings().ShowControls)
 			return;
 		draw.Text({ 16.0f, ui.GetSize().y - 46.0f }, mode == GameMode::Shardfall ? "WASD move   LMB attack   RMB / Q / R / F spells   Space dodge" : "WASD move   LMB attack   RMB / Q / R spells   Space dodge", Theme::Floating(13.0f, Theme::Muted, UiFont::Body));
-		draw.Text({ 16.0f, ui.GetSize().y - 26.0f }, mode == GameMode::Brawl ? "Tab scoreboard   I spellbook   F4 map   F3 network   Esc menu" : (mode == GameMode::Shardfall ? "E interact   Tab scoreboard   M route   F4 map   F3 network   Esc menu" : "E interact   Tab scoreboard   F4 map   F3 network   Esc menu"), Theme::Floating(13.0f, Theme::Muted, UiFont::Body));
+		draw.Text({ 16.0f, ui.GetSize().y - 26.0f }, mode == GameMode::Brawl ? "Tab scoreboard   B spellbook   F4 map   F3 network   Esc menu" : (mode == GameMode::Shardfall ? "E interact   Tab scoreboard   M route   F4 map   F3 network   Esc menu" : "E interact   B spellbook   Tab scoreboard   F4 map   F3 network   Esc menu"), Theme::Floating(13.0f, Theme::Muted, UiFont::Body));
 	}
 
 	void SessionState::DrawScoreboard()
@@ -7550,7 +7554,8 @@ namespace Game
 		const bool canReturn = mode != GameMode::Hub && (!IsPvpMode(mode) || m_Server || m_Client.GetStatus().Match == MatchPhase::Ended);
 		const char* returnLabel = mode == GameMode::Shardfall ? "Abandon the Run" : IsPvpMode(mode) && m_Client.GetStatus().Match != MatchPhase::Ended ? "End the Match" : "Return to the Sun's Cradle";
 		const bool canInvite = m_App.GetSteam().HasLobby(m_LobbyTicket);
-		const float count = 6.0f + (canReturn ? 1.0f : 0.0f) + (canInvite ? 1.0f : 0.0f);
+		const bool canBook = mode == GameMode::Hub;
+		const float count = 6.0f + (canReturn ? 1.0f : 0.0f) + (canInvite ? 1.0f : 0.0f) + (canBook ? 1.0f : 0.0f);
 		const float top = center.y - (count * 54.0f + 120.0f) * 0.5f;
 		draw.TextAligned({ 0.0f, top, screen.W, 56.0f }, "Paused", title, { 0.5f, 0.5f });
 		TextStyle motto = Theme::Caps(14.0f, Theme::Muted, 4.0f);
@@ -7566,6 +7571,11 @@ namespace Game
 		};
 		if (entry("pause.resume", "Resume"))
 			m_Paused = false;
+		if (canBook && entry("pause.spellbook", "Spellbook"))
+		{
+			m_Paused = false;
+			m_Station = StationKind::Spellbook;
+		}
 		if (canInvite && entry("pause.invite", "Invite Friends"))
 			m_PauseInvite = true;
 		if (entry("pause.wardrobe", "Wardrobe"))

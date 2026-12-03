@@ -1,6 +1,6 @@
 #include "MusicDirector.h"
 #include <algorithm>
-#include <span>
+#include <limits>
 
 namespace Game
 {
@@ -8,23 +8,28 @@ namespace Game
 	{
 		constexpr float CrossfadeOut = 3.0f;
 		constexpr float CrossfadeIn = 3.5f;
+		constexpr float AfterGapFadeIn = 0.5f;
 		constexpr float MinimumPlaySeconds = 100.0f;
-		constexpr float VictorySeconds = 10.5f;
 
-		constexpr const char* TrackFiles[] = {
-			"res/Audio/Music/Cosmos.ogg",
-			"res/Audio/Music/Cathedral.ogg",
-			"res/Audio/Music/HubPavane.ogg",
-			"res/Audio/Music/HubFlow.ogg",
-			"res/Audio/Music/HubAdventure.ogg",
-			"res/Audio/Music/OldTown.ogg",
-			"res/Audio/Music/OldTownDark.ogg",
-			"res/Audio/Music/Caves.ogg",
-			"res/Audio/Music/Boss.ogg",
-			"res/Audio/Music/Battle.ogg",
-			"res/Audio/Music/BattleHurry.ogg",
-			"res/Audio/Music/BattleStorm.ogg",
-			"res/Audio/Music/BattleClash.ogg",
+		struct TrackFile
+		{
+			const char* Path;
+			bool Loop;
+		};
+
+		constexpr TrackFile TrackFiles[] = {
+			{ "res/Audio/Music/Cosmos.ogg", true },
+			{ "res/Audio/Music/Cathedral.ogg", true },
+			{ "res/Audio/Music/HubKatabasis.ogg", false },
+			{ "res/Audio/Music/HubOldOnes.ogg", false },
+			{ "res/Audio/Music/HubBalefire.ogg", false },
+			{ "res/Audio/Music/HubLullaby.ogg", false },
+			{ "res/Audio/Music/HubSolemn.ogg", false },
+			{ "res/Audio/Music/RoundNightfall.ogg", false },
+			{ "res/Audio/Music/RoundEncounter.ogg", false },
+			{ "res/Audio/Music/RoundEmergent.ogg", false },
+			{ "res/Audio/Music/RoundUprising.ogg", false },
+			{ "res/Audio/Music/RoundBlackMirror.ogg", true },
 		};
 
 		constexpr const char* StingerFiles[] = {
@@ -40,45 +45,33 @@ namespace Game
 		Timbre::SoundDesc desc;
 		desc.Mode = Timbre::LoadMode::Stream;
 		desc.Bus = bus;
-		desc.Looping = true;
 		desc.Priority = 255;
 		for (size_t i = 0; i < m_Tracks.size(); i++)
-			m_Tracks[i] = engine.LoadSound(TrackFiles[i], desc);
+		{
+			desc.Looping = TrackFiles[i].Loop;
+			m_Tracks[i] = engine.LoadSound(TrackFiles[i].Path, desc);
+		}
 		for (size_t i = 0; i < m_Stingers.size(); i++)
 		{
-			desc.Looping = MusicStinger(i) == MusicStinger::Victory;
+			desc.Looping = false;
 			m_Stingers[i] = engine.LoadSound(StingerFiles[i], desc);
 		}
 	}
 
-	std::span<const MusicDirector::Track> MusicDirector::Playlist(MusicMood mood)
+	MusicDirector::Playlist MusicDirector::PlaylistFor(MusicMood mood)
 	{
 		static constexpr Track Menu[] = { Track::Cosmos, Track::Cathedral };
-		static constexpr Track Hub[] = { Track::HubPavane, Track::HubFlow, Track::HubAdventure };
-		static constexpr Track Town[] = { Track::OldTown, Track::OldTownDark };
-		static constexpr Track Caves[] = { Track::Caves };
-		static constexpr Track Boss[] = { Track::Boss };
-		static constexpr Track Horde[] = { Track::Battle, Track::BattleHurry };
-		static constexpr Track Arena[] = { Track::Battle, Track::BattleClash, Track::BattleStorm };
-		static constexpr Track Royale[] = { Track::BattleHurry, Track::BattleStorm, Track::Battle };
+		static constexpr Track Hub[] = { Track::HubKatabasis, Track::HubBalefire, Track::HubSolemn, Track::HubOldOnes, Track::HubLullaby };
+		static constexpr Track Round[] = { Track::RoundNightfall, Track::RoundEncounter, Track::RoundBlackMirror, Track::RoundEmergent, Track::RoundUprising };
 		switch (mood)
 		{
 		case MusicMood::Menu:
-			return Menu;
+			return { Menu };
 		case MusicMood::Hub:
-			return Hub;
-		case MusicMood::Town:
-			return Town;
-		case MusicMood::Caves:
-			return Caves;
-		case MusicMood::Boss:
-			return Boss;
+			return { Hub, 40.0f, 100.0f };
 		case MusicMood::Horde:
-			return Horde;
 		case MusicMood::Arena:
-			return Arena;
-		case MusicMood::Royale:
-			return Royale;
+			return { Round };
 		default:
 			return {};
 		}
@@ -89,7 +82,8 @@ namespace Game
 		if (mood == m_Mood)
 			return;
 		m_Mood = mood;
-		m_Position = 0;
+		const Playlist playlist = PlaylistFor(mood);
+		m_Position = playlist.Tracks.empty() ? 0 : m_Random() % playlist.Tracks.size();
 		m_Voice.Stop(CrossfadeOut);
 		m_Voice = {};
 		m_PendingStart = m_Suspended && mood != MusicMood::None;
@@ -101,10 +95,23 @@ namespace Game
 	{
 		m_TrackTime = 0.0f;
 		m_PendingStart = false;
-		const std::span<const Track> playlist = Playlist(m_Mood);
-		if (playlist.empty())
+		m_NextAt = std::numeric_limits<float>::max();
+		const Playlist playlist = PlaylistFor(m_Mood);
+		if (playlist.Tracks.empty())
 			return;
-		m_Voice = m_Tracks[size_t(playlist[m_Position % playlist.size()])].Play({ .FadeIn = fadeIn, .Delay = delay });
+		const Track track = playlist.Tracks[m_Position % playlist.Tracks.size()];
+		Timbre::Sound& sound = m_Tracks[size_t(track)];
+		m_Voice = sound.Play({ .FadeIn = fadeIn, .Delay = delay });
+		if (playlist.Tracks.size() < 2)
+			return;
+		const float duration = sound.GetDuration();
+		if (TrackFiles[size_t(track)].Loop)
+		{
+			m_NextAt = std::max(MinimumPlaySeconds, 2.0f * duration);
+			return;
+		}
+		const float gap = std::uniform_real_distribution<float>(playlist.GapMin, playlist.GapMax)(m_Random);
+		m_NextAt = delay + (gap > 0.0f ? duration + gap : std::max(duration - CrossfadeOut, 1.0f));
 	}
 
 	void MusicDirector::PlayStinger(MusicStinger stinger)
@@ -113,20 +120,13 @@ namespace Game
 		if (!m_Suspended)
 			m_Voice.SetPaused(true, 1.0f);
 		m_Suspended = true;
-		m_Stinger = stinger;
-		m_StingerTime = 0.0f;
 		m_StingerVoice = m_Stingers[size_t(stinger)].Play({ .Delay = 0.4f });
 	}
 
 	void MusicDirector::Update(float dt)
 	{
-		m_TrackTime += dt;
 		if (m_Suspended)
 		{
-			const float before = m_StingerTime;
-			m_StingerTime += dt;
-			if (m_Stinger == MusicStinger::Victory && before < VictorySeconds && m_StingerTime >= VictorySeconds)
-				m_StingerVoice.Stop(3.0f);
 			if (m_StingerVoice.IsPlaying())
 				return;
 			m_Suspended = false;
@@ -137,14 +137,12 @@ namespace Game
 			return;
 		}
 
-		const std::span<const Track> playlist = Playlist(m_Mood);
-		if (playlist.size() < 2)
+		m_TrackTime += dt;
+		if (m_TrackTime < m_NextAt)
 			return;
-		const float duration = m_Tracks[size_t(playlist[m_Position % playlist.size()])].GetDuration();
-		if (m_TrackTime < std::max(MinimumPlaySeconds, 2.0f * duration))
-			return;
+		const bool gap = PlaylistFor(m_Mood).GapMax > 0.0f;
 		m_Voice.Stop(CrossfadeOut);
 		m_Position++;
-		StartTrack(CrossfadeIn, 1.0f);
+		StartTrack(gap ? AfterGapFadeIn : CrossfadeIn, gap ? 0.0f : 1.0f);
 	}
 }

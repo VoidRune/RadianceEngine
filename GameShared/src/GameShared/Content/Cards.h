@@ -82,6 +82,13 @@ namespace Game
 		Unburdened,
 		GlassPrison,
 		Shatterpoint,
+		Fleet,
+		Ironhide,
+		SecondBreath,
+		Nimble,
+		Wellspring,
+		Stoneskin,
+		RecklessHaste,
 		Count,
 	};
 
@@ -89,6 +96,7 @@ namespace Game
 	{
 		Upgrade,
 		Wild,
+		Aspect,
 	};
 
 	enum class CardRarity : uint8_t
@@ -223,6 +231,13 @@ namespace Game
 		{ CardId::Unburdened, CardKind::Wild, CardRarity::Forbidden, AbilityId::Count, "Unburdened", "Inside your Chronobreak you move, cast and recover at 85% speed instead of 65%.", 0, InBrawl, AbilityId::Count, AbilityId::Count, CardId::Chronobreak },
 		{ CardId::GlassPrison, CardKind::Wild, CardRarity::Forbidden, AbilityId::Count, "Glass Prison", "Rivals stay sealed in glass half a second longer after your Chronobreak ends.", 0, InBrawl, AbilityId::Count, AbilityId::Count, CardId::Chronobreak },
 		{ CardId::Shatterpoint, CardKind::Wild, CardRarity::Forbidden, AbilityId::Count, "Shatterpoint", "Rivals frozen by your Chronobreak take 20% more damage from you.", 0, InBrawl, AbilityId::Count, AbilityId::Count, CardId::Chronobreak },
+		{ CardId::Fleet, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Fleet", "You move 8% faster, but have 5 less maximum health." },
+		{ CardId::Ironhide, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Ironhide", "15 more maximum health, but your dodge recharges 0.5 s slower." },
+		{ CardId::SecondBreath, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Second Breath", "For 1.5 s after you dodge, you move 20% faster." },
+		{ CardId::Nimble, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Nimble", "Your dodge recharges 0.5 s faster, but you have 20 less maximum mana." },
+		{ CardId::Wellspring, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Wellspring", "Mana regenerates 25% faster, but you have 8 less maximum health." },
+		{ CardId::Stoneskin, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Stoneskin", "You take 10% less damage, but cast and charge spells 10% slower." },
+		{ CardId::RecklessHaste, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Reckless Haste", "You cast and charge spells 12% faster, but take 6% more damage." },
 	};
 	static_assert(std::size(Cards) == size_t(CardId::Count));
 
@@ -494,6 +509,21 @@ namespace Game
 	inline constexpr float GlassCannonDamageDealt = 1.4f;
 	inline constexpr float GlassCannonDamageTaken = 1.1f;
 	inline constexpr float HeavyRobesDamageTaken = 0.88f;
+	inline constexpr float AspectChance = 0.5f;
+	inline constexpr float FleetSpeed = 1.08f;
+	inline constexpr int32_t FleetHealth = 5;
+	inline constexpr int32_t IronhideHealth = 15;
+	inline constexpr float IronhideDodge = 0.5f;
+	inline constexpr float SecondBreathSeconds = 1.5f;
+	inline constexpr float SecondBreathSpeed = 1.2f;
+	inline constexpr float NimbleDodge = 0.5f;
+	inline constexpr float NimbleMana = 20.0f;
+	inline constexpr float WellspringRegen = 1.25f;
+	inline constexpr int32_t WellspringHealth = 8;
+	inline constexpr float StoneskinDamageTaken = 0.9f;
+	inline constexpr float StoneskinCast = 1.1f;
+	inline constexpr float RecklessCast = 1.12f;
+	inline constexpr float RecklessDamageTaken = 1.06f;
 	inline constexpr float BlackIceChill = 2.0f;
 	inline constexpr float ImplosionDamage = 0.45f;
 	inline constexpr float SeekerDamage = 0.6f;

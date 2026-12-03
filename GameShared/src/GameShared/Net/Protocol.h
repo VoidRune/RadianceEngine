@@ -23,7 +23,7 @@
 
 namespace Game
 {
-	constexpr uint32_t ProtocolVersion = 136;
+	constexpr uint32_t ProtocolVersion = 137;
 	constexpr uint16_t DefaultPort = 27020;
 	constexpr uint32_t InputRedundancy = 4;
 	static_assert(uint8_t(AbilityId::Count) < EmoteFlag);

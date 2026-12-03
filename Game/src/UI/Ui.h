@@ -176,6 +176,8 @@ namespace Game
 		bool Choice(UiId id, const UiRect& rect, int& index, std::span<const char* const> options);
 		bool Tabs(UiId id, const UiRect& rect, int& index, std::span<const char* const> labels);
 		bool TextField(UiId id, const UiRect& rect, std::string& text, size_t maxLength, std::string_view placeholder = {}, bool (*accept)(uint32_t) = nullptr);
+		float Scroll(UiId id, const UiRect& view, float contentHeight, float step = 64.0f);
+		void ScrollTo(UiId id, float top, float bottom, float viewHeight);
 		UiTooltip& Tooltip();
 
 	private:
@@ -190,6 +192,12 @@ namespace Game
 		struct WindowState
 		{
 			glm::vec2 Offset{ 0.0f };
+		};
+
+		struct ScrollState
+		{
+			float Target = 0.0f;
+			float Value = 0.0f;
 		};
 
 		struct EditState
@@ -239,6 +247,7 @@ namespace Game
 		std::optional<UiPayload> m_Drag;
 		bool m_DropAccepted = false;
 		std::unordered_map<UiId, WindowState> m_Windows;
+		std::unordered_map<UiId, ScrollState> m_Scrolls;
 		std::unordered_map<UiId, float> m_Animations;
 		std::unordered_map<UiId, float> m_Timers;
 		std::unordered_map<int, float> m_RepeatTimers;

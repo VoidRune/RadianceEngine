@@ -994,6 +994,45 @@ namespace Game
 		traits.SnapWindow = HasCard(cards, CardId::SnapCast) ? SnapWindow : 0.0f;
 	}
 
+	inline void ApplyAspects(PlayerTraits& traits, CardMask cards)
+	{
+		int32_t health = 0;
+		float cast = 1.0f;
+		if (HasCard(cards, CardId::Fleet))
+		{
+			traits.MoveSpeed *= FleetSpeed;
+			health -= FleetHealth;
+		}
+		if (HasCard(cards, CardId::Ironhide))
+		{
+			health += IronhideHealth;
+			traits.Dodge.Cooldown += IronhideDodge;
+		}
+		if (HasCard(cards, CardId::SecondBreath))
+			traits.BreathTime = SecondBreathSeconds;
+		if (HasCard(cards, CardId::Nimble))
+		{
+			traits.Dodge.Cooldown -= NimbleDodge;
+			traits.MaxMana = std::max(traits.MaxMana - NimbleMana, traits.MaxMana * 0.5f);
+		}
+		if (HasCard(cards, CardId::Wellspring))
+		{
+			traits.ManaRegen *= WellspringRegen;
+			health -= WellspringHealth;
+		}
+		if (HasCard(cards, CardId::Stoneskin))
+			cast *= StoneskinCast;
+		if (HasCard(cards, CardId::RecklessHaste))
+			cast /= RecklessCast;
+		traits.MaxHealth = std::max(traits.MaxHealth + health, traits.MaxHealth / 2);
+		if (cast != 1.0f)
+			for (SkillTraits& skill : traits.Skills)
+			{
+				skill.CastTime *= cast;
+				skill.ChargeTime *= cast;
+			}
+	}
+
 	inline PlayerTraits MakeBrawlTraits(const BrawlLoadout& loadout, const MatchRules& rules)
 	{
 		PlayerTraits traits;
@@ -1028,6 +1067,7 @@ namespace Game
 		traits.Dodge = MakeBrawlSkill(AbilityId::Roll, 1.0f);
 		traits.Dodge.Cooldown = BrawlDodgeCooldown;
 		ApplyCasting(traits, loadout.Cards);
+		ApplyAspects(traits, loadout.Cards);
 		ApplyApex(traits, loadout.Cards);
 		if (const AbilityId forbidden = ForbiddenSpell(HeldForbidden(loadout.Cards)); forbidden != AbilityId::Count)
 			traits.Skills[BrawlSlots + 1] = MakeBrawlSkill(forbidden, 1.0f);

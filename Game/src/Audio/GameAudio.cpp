@@ -11,7 +11,8 @@ namespace Game
 {
 	namespace
 	{
-		constexpr float MusicLevel = 0.75f;
+		constexpr float MusicLevel = 1.0f;
+		constexpr float EffectsLevel = 0.32f;
 		constexpr float KillWindow = 0.5f;
 		constexpr float PlayerStride = 1.4f;
 		constexpr float MonsterHearing = 13.0f;
@@ -140,8 +141,8 @@ namespace Game
 		m_EffectsVolume = effects;
 		m_Buses.Music.SetVolume(MusicLevel * music, 0.15f);
 		for (const Timbre::Bus& bus : { m_Buses.World, m_Buses.Ambience, m_Buses.Interface, m_Buses.Stingers })
-			bus.SetVolume(effects, 0.15f);
-		m_Buses.Reverb.SetVolume(m_ReverbLevel * effects, 0.15f);
+			bus.SetVolume(EffectsLevel * effects, 0.15f);
+		m_Buses.Reverb.SetVolume(m_ReverbLevel * EffectsLevel * effects, 0.15f);
 	}
 
 	void GameAudio::ApplyReverb(AmbienceScene scene)
@@ -199,7 +200,7 @@ namespace Game
 			m_Reverb->SetPreDelay(space.PreDelay);
 		}
 		m_ReverbLevel = space.Level;
-		m_Buses.Reverb.SetVolume(m_ReverbLevel * m_EffectsVolume, 1.0f);
+		m_Buses.Reverb.SetVolume(m_ReverbLevel * EffectsLevel * m_EffectsVolume, 1.0f);
 	}
 
 	void GameAudio::EnterMenu()
@@ -497,15 +498,13 @@ namespace Game
 			PlayUi(Cue::TeleportIn, 0.35f, 1.1f, 0.1f);
 			break;
 		case AudioEvent::Kill:
-			PlayUi(Cue::UiReward, 0.7f);
-			PlayUi(Cue::HeavyHit, 0.45f, 1.2f);
+			PlayUi(Cue::Kill);
 			break;
 		case AudioEvent::Countdown:
-			PlayFlat(Cue::Drum, m_Buses.Stingers, 0.8f);
+			PlayFlat(Cue::CountdownSwell, m_Buses.Stingers);
 			break;
 		case AudioEvent::FightStart:
-			PlayFlat(Cue::Gong, m_Buses.Stingers, 0.9f);
-			PlayFlat(Cue::Horn, m_Buses.Stingers, 0.6f, 1.0f, 0.15f);
+			PlayFlat(Cue::FightHit, m_Buses.Stingers);
 			break;
 		case AudioEvent::MatchWon:
 			PlayStinger(MusicStinger::Victory);
@@ -518,19 +517,20 @@ namespace Game
 			PlayFlat(Cue::Horn, m_Buses.Stingers, 0.4f, 0.8f, 0.3f);
 			break;
 		case AudioEvent::RoundWon:
-			PlayFlat(Cue::Gong, m_Buses.Stingers, 0.75f, 1.15f);
-			PlayUi(Cue::UiReward, 0.7f, 1.0f, 0.15f);
+			PlayFlat(Cue::RoundWon, m_Buses.Stingers);
 			break;
 		case AudioEvent::RoundLost:
-			PlayFlat(Cue::Gong, m_Buses.Stingers, 0.6f, 0.85f);
+			if (m_Time - m_DeathAt > 3.0f)
+			{
+				m_RoundLostVoice = PlayFlat(Cue::RoundLost, m_Buses.Stingers);
+				m_RoundLostAt = m_Time;
+			}
 			break;
 		case AudioEvent::ApexClaimed:
-			PlayFlat(Cue::Gong, m_Buses.Stingers, 0.85f, 0.7f);
-			PlayUi(Cue::UiRift, 0.6f, 1.0f, 0.08f);
+			PlayFlat(Cue::ApexClaim, m_Buses.Stingers);
 			break;
 		case AudioEvent::LevelUp:
 			PlayUi(Cue::UiReward, 0.8f, 1.15f);
-			PlayFlat(Cue::Bell, m_Buses.Stingers, 0.5f, 1.3f, 0.06f);
 			break;
 		}
 	}
@@ -790,7 +790,12 @@ namespace Game
 				PlayAt(Cue::Soft, entity.Position, 0.85f, 0.8f);
 				PlayAt(Cue::Plate, entity.Position, 0.6f, 0.9f, 0.12f);
 				if (self)
-					PlayFlat(Cue::Bell, m_Buses.Stingers, 0.9f, 0.5f);
+				{
+					PlayFlat(Cue::Death, m_Buses.Stingers);
+					m_DeathAt = m_Time;
+					if (m_Time - m_RoundLostAt < 0.5f)
+						m_RoundLostVoice.Stop(0.15f);
+				}
 			}
 			else if (revived)
 			{

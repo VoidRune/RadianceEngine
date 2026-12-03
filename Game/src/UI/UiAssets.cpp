@@ -237,6 +237,13 @@ namespace Game
 		case CardId::StoneBarrage: return UiIcon::EarthCrack;
 		case CardId::Bulwark: return UiIcon::ChessRook;
 		case CardId::SpikeShrapnel: return UiIcon::Shard;
+		case CardId::Fleet: return UiIcon::Sandal;
+		case CardId::Ironhide: return UiIcon::Breastplate;
+		case CardId::SecondBreath: return UiIcon::Run;
+		case CardId::Nimble: return UiIcon::LeatherBoot;
+		case CardId::Wellspring: return UiIcon::Droplets;
+		case CardId::Stoneskin: return UiIcon::Greaves;
+		case CardId::RecklessHaste: return UiIcon::Sprint;
 		default: return UiIcon::Upgrade;
 		}
 	}

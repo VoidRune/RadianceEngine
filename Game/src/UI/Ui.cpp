@@ -898,6 +898,49 @@ namespace Game
 		return changed;
 	}
 
+	float Ui::Scroll(UiId id, const UiRect& view, float contentHeight, float step)
+	{
+		ScrollState& state = m_Scrolls[id];
+		const float range = std::max(contentHeight - view.H, 0.0f);
+		if (range <= 0.0f)
+		{
+			state = {};
+			return 0.0f;
+		}
+		if (const float wheel = Rdn::Input::GetScrollVertical(); m_InputAllowed && wheel != 0.0f && !m_Drag && view.Intersect(Draw().GetClip()).Contains(m_Mouse))
+			state.Target -= wheel * step;
+		const float thumbHeight = std::max(view.H * view.H / contentHeight, 28.0f);
+		const float travel = std::max(view.H - thumbHeight, 1.0f);
+		const UiId thumbId = id ^ 0x2545F4914F6CDD1Dull;
+		const UiRect grip{ view.Right() - 10.0f, view.Y + travel * std::clamp(state.Value / range, 0.0f, 1.0f), 10.0f, thumbHeight };
+		const UiInteraction interaction = Interact(thumbId, grip);
+		const bool dragging = interaction.Held && m_ActiveId == thumbId;
+		if (dragging)
+			state.Target += (m_Mouse.y - m_PreviousMouse.y) * range / travel;
+		state.Target = std::clamp(state.Target, 0.0f, range);
+		state.Value = dragging ? state.Target : state.Value + (state.Target - state.Value) * std::min(m_DeltaTime * 16.0f, 1.0f);
+		if (std::abs(state.Target - state.Value) < 0.25f)
+			state.Value = state.Target;
+		state.Value = std::clamp(state.Value, 0.0f, range);
+
+		UiDrawList& draw = Draw();
+		const float hover = Animate(thumbId, interaction.Hovered || dragging);
+		const UiRect track{ view.Right() - 6.0f, view.Y, 4.0f, view.H };
+		draw.Rect(track, { .Fill = WithAlpha(Theme::Edge, 0.16f), .Radius = 2.0f });
+		const UiRect thumb{ track.X - hover, view.Y + travel * (state.Value / range), track.W + 2.0f * hover, thumbHeight };
+		draw.Rect(thumb, { .Fill = glm::mix(WithAlpha(Theme::Edge, 0.75f), Theme::AccentLight, hover), .Radius = 2.0f + hover, .Glow = WithAlpha(Theme::Accent, 0.15f * hover), .GlowSize = 8.0f });
+		return state.Value;
+	}
+
+	void Ui::ScrollTo(UiId id, float top, float bottom, float viewHeight)
+	{
+		ScrollState& state = m_Scrolls[id];
+		if (top < state.Target)
+			state.Target = top;
+		else if (bottom > state.Target + viewHeight)
+			state.Target = bottom - viewHeight;
+	}
+
 	UiTooltip& Ui::Tooltip()
 	{
 		m_TooltipActive = true;

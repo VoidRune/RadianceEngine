@@ -35,6 +35,8 @@ namespace Game
 	class GameAudio
 	{
 	public:
+		static constexpr float FightHitLead = 0.7f;
+
 		explicit GameAudio(Timbre::AudioEngine& engine);
 		GameAudio(const GameAudio&) = delete;
 		GameAudio& operator=(const GameAudio&) = delete;
@@ -165,6 +167,9 @@ namespace Game
 		uint32_t m_AnnouncedBoss = 0;
 		Random m_Random{ 0xA0D10u };
 		float m_Time = 0.0f;
+		float m_DeathAt = -1e9f;
+		float m_RoundLostAt = -1e9f;
+		Timbre::Voice m_RoundLostVoice;
 		float m_MusicVolume = 1.0f;
 		float m_EffectsVolume = 1.0f;
 		float m_ReverbLevel = 0.0f;

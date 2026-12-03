@@ -340,7 +340,20 @@ namespace Game
 				case CardId::Flow:
 				case CardId::Tempo:
 				case CardId::SnapCast:
+				case CardId::Wellspring:
+				case CardId::Nimble:
 					score += 0.3f;
+					break;
+				case CardId::Fleet:
+				case CardId::SecondBreath:
+					score += style == BotStyle::Sniper || style == BotStyle::Trickster ? 0.4f : 0.25f;
+					break;
+				case CardId::Ironhide:
+				case CardId::Stoneskin:
+					score += style == BotStyle::Bruiser ? 0.4f : 0.3f;
+					break;
+				case CardId::RecklessHaste:
+					score += style == BotStyle::Bruiser ? 0.4f : 0.2f;
 					break;
 				default:
 					score += 0.2f;

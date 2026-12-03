@@ -826,6 +826,7 @@ namespace Game
 		Cool(state.Quake, dt);
 		Cool(state.ManaStall, dt);
 		Cool(state.Snap, dt);
+		Cool(state.Breath, dt);
 		Cool(state.Tempo, dt);
 		if (state.Tempo <= 0.0f)
 			state.TempoStacks = 0;
@@ -945,6 +946,7 @@ namespace Game
 			state.Push *= 0.5f;
 			actions.Dodged = true;
 			state.Snap = traits.SnapWindow;
+			state.Breath = traits.BreathTime;
 		}
 
 		if (state.BarrageSlot >= 0 && !state.IsDashing() && state.BarrageAge >= state.BarrageReach && (pressed & uint8_t(SlotButton(uint32_t(state.BarrageSlot)))) != 0)
@@ -1101,7 +1103,7 @@ namespace Game
 			}
 		}
 
-		const float speed = traits.MoveSpeed * (1.0f - (1.0f - ShadeSettleScale) * state.ShadeSettle / ShadeSettleSeconds) * (castingSlot >= 0 ? traits.Skills[size_t(castingSlot)].MoveScale : 1.0f) * (state.Chill > 0.0f ? ChilledMoveScale : 1.0f) * (state.Quake > 0.0f ? QuakeMoveScale : 1.0f);
+		const float speed = traits.MoveSpeed * (1.0f - (1.0f - ShadeSettleScale) * state.ShadeSettle / ShadeSettleSeconds) * (castingSlot >= 0 ? traits.Skills[size_t(castingSlot)].MoveScale : 1.0f) * (state.Chill > 0.0f ? ChilledMoveScale : 1.0f) * (state.Quake > 0.0f ? QuakeMoveScale : 1.0f) * (state.Breath > 0.0f ? SecondBreathSpeed : 1.0f);
 		Vec2 delta = move * (speed * dt * PushControl(state)) + lunge + state.Push * dt;
 		const bool dashing = state.IsDashing();
 		if (state.IsShaded())

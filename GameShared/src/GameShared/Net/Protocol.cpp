@@ -99,6 +99,7 @@ namespace Game
 			writer.Write(traits.OverloadEvery);
 			writer.Write(traits.TempoStep);
 			writer.Write(traits.SnapWindow);
+			writer.Write(traits.BreathTime);
 			writer.Write(traits.WeaveStacks);
 			writer.Write(traits.StallRegen);
 			writer.Write(traits.OvercastCost);
@@ -132,6 +133,7 @@ namespace Game
 			traits.OverloadEvery = reader.Read<uint8_t>();
 			traits.TempoStep = reader.Read<float>();
 			traits.SnapWindow = reader.Read<float>();
+			traits.BreathTime = reader.Read<float>();
 			traits.WeaveStacks = reader.Read<uint8_t>();
 			traits.StallRegen = reader.Read<float>();
 			traits.OvercastCost = reader.Read<float>();
@@ -393,6 +395,7 @@ namespace Game
 			writer.Write(state.Tempo);
 			writer.Write(state.TempoStacks);
 			writer.Write(state.Snap);
+			writer.Write(state.Breath);
 			writer.Write(state.Surge);
 			writer.Write(state.GuardLost);
 			writer.Write(state.GuardIdle);
@@ -461,6 +464,7 @@ namespace Game
 			state.Tempo = reader.Read<float>();
 			state.TempoStacks = reader.Read<uint8_t>();
 			state.Snap = reader.Read<float>();
+			state.Breath = reader.Read<float>();
 			state.Surge = reader.Read<uint8_t>();
 			state.GuardLost = reader.Read<float>();
 			state.GuardIdle = reader.Read<float>();

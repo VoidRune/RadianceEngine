@@ -167,6 +167,7 @@ namespace Game
 		float Tempo = 0.0f;
 		uint8_t TempoStacks = 0;
 		float Snap = 0.0f;
+		float Breath = 0.0f;
 		uint8_t Surge = 0;
 		float GuardLost = 0.0f;
 		float GuardIdle = 0.0f;

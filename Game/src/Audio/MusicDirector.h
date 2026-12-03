@@ -2,6 +2,7 @@
 #include <TimbreAudio/AudioEngine.h>
 #include <array>
 #include <cstdint>
+#include <random>
 #include <span>
 
 namespace Game
@@ -11,12 +12,8 @@ namespace Game
 		None,
 		Menu,
 		Hub,
-		Town,
-		Caves,
-		Boss,
 		Horde,
 		Arena,
-		Royale,
 		Count,
 	};
 
@@ -42,21 +39,27 @@ namespace Game
 		{
 			Cosmos,
 			Cathedral,
-			HubPavane,
-			HubFlow,
-			HubAdventure,
-			OldTown,
-			OldTownDark,
-			Caves,
-			Boss,
-			Battle,
-			BattleHurry,
-			BattleStorm,
-			BattleClash,
+			HubKatabasis,
+			HubOldOnes,
+			HubBalefire,
+			HubLullaby,
+			HubSolemn,
+			RoundNightfall,
+			RoundEncounter,
+			RoundEmergent,
+			RoundUprising,
+			RoundBlackMirror,
 			Count,
 		};
 
-		static std::span<const Track> Playlist(MusicMood mood);
+		struct Playlist
+		{
+			std::span<const Track> Tracks;
+			float GapMin = 0.0f;
+			float GapMax = 0.0f;
+		};
+
+		static Playlist PlaylistFor(MusicMood mood);
 		void StartTrack(float fadeIn, float delay);
 
 		std::array<Timbre::Sound, size_t(Track::Count)> m_Tracks;
@@ -64,11 +67,11 @@ namespace Game
 		MusicMood m_Mood = MusicMood::None;
 		size_t m_Position = 0;
 		float m_TrackTime = 0.0f;
+		float m_NextAt = 0.0f;
 		Timbre::Voice m_Voice;
 		Timbre::Voice m_StingerVoice;
-		MusicStinger m_Stinger = MusicStinger::Victory;
-		float m_StingerTime = 0.0f;
 		bool m_Suspended = false;
 		bool m_PendingStart = false;
+		std::minstd_rand m_Random{ std::random_device{}() };
 	};
 }

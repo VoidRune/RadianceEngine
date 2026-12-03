@@ -28,6 +28,17 @@ namespace Game
 		constexpr float CardBurnDelay = 0.2f;
 		constexpr float CardBurnSeconds = 0.85f;
 		constexpr const char* SpellKeys[] = { "RMB", "Q", "R" };
+
+		Cue PickCue(CardRarity rarity)
+		{
+			switch (rarity)
+			{
+			case CardRarity::Common: return Cue::CardPick;
+			case CardRarity::Rare: return Cue::CardPickRare;
+			case CardRarity::Forbidden: return Cue::CardPickForbidden;
+			default: return Cue::CardPickLegendary;
+			}
+		}
 		static_assert(std::size(SpellKeys) == BrawlSlots);
 		constexpr Rdn::KeyCode CardKeys[] = { Rdn::KeyCode::Key1, Rdn::KeyCode::Key2, Rdn::KeyCode::Key3 };
 		static_assert(std::size(CardKeys) == CardChoices);
@@ -426,9 +437,16 @@ namespace Game
 			return id == CardId::Chronobreak || HasCard(ForbiddenUpgradeMask, id) ? 1u : 0u;
 		}
 
+		constexpr uint32_t AspectColor = 0xA8DDA0;
+
+		UiColor CardFrameColor(const CardDef& card)
+		{
+			return card.Kind == CardKind::Aspect ? Hex(AspectColor) : RarityColor(card.Rarity);
+		}
+
 		UiColor CardTint(const CardDef& card)
 		{
-			return card.Kind == CardKind::Upgrade ? WithAlpha(SkillColor(card.Spell)) : RarityColor(card.Rarity);
+			return card.Kind == CardKind::Upgrade ? WithAlpha(SkillColor(card.Spell)) : CardFrameColor(card);
 		}
 
 		const char* ActionWord(AbilityId id)
@@ -491,13 +509,137 @@ namespace Game
 		void DescribeCard(UiTooltip& tooltip, CardId id)
 		{
 			const CardDef& card = GetCard(id);
-			const UiColor color = RarityColor(card.Rarity);
+			const UiColor color = CardFrameColor(card);
 			tooltip.Accent = WithAlpha(color, 0.85f);
 			tooltip.Header(card.Name, color, std::nullopt, IconFor(id));
 			tooltip.Space(2.0f).Text(card.Description, Theme::Text, 15.0f).Space(4.0f);
 			if (card.Tags != 0)
 				tooltip.Pair("Tags", TagNames(card.Tags));
-			tooltip.Muted(card.Kind == CardKind::Upgrade ? std::string(RarityName(card.Rarity)) + " upgrade for " + GetAbility(card.Spell).Name : card.Rarity == CardRarity::Forbidden ? std::string(HasCard(ForbiddenUpgradeMask, card.Id) ? "Forbidden upgrade for Chronobreak. You can hold only one." : "Forbidden card, only one in the whole match. A power that should not exist.") : card.Rarity == CardRarity::Apex ? std::string("Apex card, one per player and announced to everyone") : std::string(RarityName(card.Rarity)) + " wild card");
+			tooltip.Muted(card.Kind == CardKind::Upgrade ? std::string(RarityName(card.Rarity)) + " upgrade for " + GetAbility(card.Spell).Name : card.Rarity == CardRarity::Forbidden ? std::string(HasCard(ForbiddenUpgradeMask, card.Id) ? "Forbidden upgrade for Chronobreak. You can hold only one." : "Forbidden card, only one in the whole match. A power that should not exist.") : card.Rarity == CardRarity::Apex ? std::string("Apex card, one per player and announced to everyone") : card.Kind == CardKind::Aspect ? std::string("Aspect, a stat trade-off") : std::string(RarityName(card.Rarity)) + " wild card");
+		}
+
+		struct SpellSheet
+		{
+			std::vector<std::pair<std::string, std::string>> Stats;
+			std::string Note;
+		};
+
+		SpellSheet SpellStats(AbilityId id, const SkillTraits* run = nullptr)
+		{
+			const AbilityDef& def = GetAbility(id);
+			SpellSheet sheet;
+			const auto pair = [&sheet](std::string label, std::string value) { sheet.Stats.emplace_back(std::move(label), std::move(value)); };
+			if (def.Kind == AbilityKind::Shield)
+			{
+				if (!run)
+					pair("Mana", Format("%.0f to raise, %.1f per point it soaks up", double(def.BrawlMana), double(HexShieldManaPerPoint)));
+				pair("Holds", Format("%.0f damage, then it shatters", double(run ? run->Durability : HexShieldDurability)));
+				pair("Covers", Format("%.0f degrees in front of you", double(2.0f * def.HalfArc * 57.2958f)));
+				pair("Overflow", "a blow it can't hold gets through in part");
+				pair("Mends", Format("%.0f%% a second, %.0f s after you lower it", double(HexShieldMendRate * 100.0f), double(HexShieldMendDelay)));
+				pair("Raise again", Format("%.1f s after lowering", double(def.Cooldown)));
+				pair("Shattered", Format("reforms after %.0f s", double(HexShieldBreakCooldown)));
+				sheet.Note = "Hold to keep it up. You walk slowly behind it and can't cast until you let go, and a dodge drops it";
+				return sheet;
+			}
+			if (def.Kind == AbilityKind::Ward)
+			{
+				const float cooldown = run ? run->Cooldown : def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown;
+				if (!run)
+					pair("Mana", Format("%.0f", double(def.BrawlMana)));
+				pair("Holds", Format("%.0f damage, from every side", double(run ? run->Durability : DiamondWardDurability)));
+				pair("Lasts", Format("%.1f s, or until it shatters", double(def.Ward)));
+				pair("Reflects", "spells it can hold fly back at their caster");
+				pair("Overflow", "a blow it can't hold shatters it and the rest gets through");
+				pair("Cast time", "instant");
+				pair("Cooldown", Format("%.1f s", double(cooldown)));
+				pair("Shattered", Format("%.1f s before you can recast it", double(cooldown * DiamondWardBreakCooldown)));
+				sheet.Note = "Cast it on the move";
+				return sheet;
+			}
+			if (def.BrawlDamage > 0)
+				pair("Damage", SpellDamage(id, run ? run->DamageScale : 1.0f));
+			if (!run)
+				pair("Mana", def.BrawlMana > 0.0f ? Format("%.0f", double(def.BrawlMana)) : std::string("free"));
+			const float shove = DamagePushScale;
+			if (id == AbilityId::PurpleFireball)
+			{
+				pair("Shove", Format("%.1f to %.1f, outward", double(def.Push * shove), double(FireballFullPush * shove)));
+				pair("Range", Format("%.1f to %.1f", double(def.ProjectileRange), double(FireballFullRange)));
+				pair("Blast", Format("%.1f to %.1f across", double(2.0f * def.ImpactRadius), double(2.0f * FireballFullBlast)));
+				pair("Full charge", Format("%.1f s", double(def.ChargeTime)));
+				pair("Hold longer", Format("it flies at full power after %.0f s", double(ChargeHoldSeconds)));
+			}
+			else if (id == AbilityId::ObsidianBlades)
+			{
+				pair("Shove", Format("%.1f per blade", double(def.Push * shove)));
+				pair("Blades", Format("%u in a %.0f degree fan", unsigned(ObsidianVolley), double(ObsidianSpread * 57.2958f)));
+				pair("Point blank", Format("all %u land within %.1f", unsigned(ObsidianVolley), double((PlayerRadius + def.ProjectileRadius) / std::sin(0.5f * ObsidianSpread))));
+				pair("Range", Format("%.1f", double(def.ProjectileRange)));
+			}
+			else if (def.ChargeTime > 0.0f)
+			{
+				pair("Shove", Format("%.1f to %.1f", double(def.Push * shove), double(SpearFullPush * shove)));
+				pair("Range", Format("%.1f to %.1f", double(def.ProjectileRange), double(SpearFullRange)));
+				pair("Full charge", Format("%.1f s, pierces %u rivals", double(def.ChargeTime), unsigned(SpearFullPierce)));
+				pair("Hold longer", Format("it flies at full power after %.0f s", double(ChargeHoldSeconds)));
+				pair("Burst", Format("%.1f around where it stops, shove %.1f", double(SpearBurstRadius), double(SpearBurstPush * shove)));
+			}
+			else if (id == AbilityId::GlacialNova)
+			{
+				const AbilityDef& eruption = GetAbility(AbilityId::GlacialEruption);
+				pair("Slows", Format("rivals in the frost for %.1f s", double(PvpChillDuration(def.Chill))));
+				pair("Press again", Format("within %.1f s: the spikes erupt for %d, shove %.1f", double(FrostNovaWindow), int(std::lround(float(eruption.BrawlDamage) * (run ? run->DamageScale : 1.0f))), double(eruption.Push * shove)));
+				pair("Unripe", Format("before %.1f s: %.0f%% strength", double(FrostNovaUnripe), double(FrostNovaUnripeScale * 100.0f)));
+				pair("Brittle", Format("after %.1f s: shove +%.0f%%", double(FrostNovaRipe), double((FrostNovaBrittlePush - 1.0f) * 100.0f)));
+			}
+			else if (def.Push > 0.0f)
+				pair("Shove", Format("%.1f", double(def.Push * shove)));
+			else if (def.Push < 0.0f)
+				pair("Pull", "through the center");
+			if (id == AbilityId::CrystalSword)
+			{
+				const AbilityDef& cleave = GetAbility(AbilityId::SwordCleave);
+				pair("Press again", Format("within %.1f s: sweep back, then an overhead cleave", double(SwordWindow)));
+				pair("Lunge", Format("up to %.1f toward the cursor, %.1f on the cleave", double(def.Lunge), double(cleave.Lunge)));
+				pair("Reach", Format("%.1f in a wide arc, %.1f on the cleave", double(def.Lunge + def.Reach), double(cleave.Lunge + cleave.Reach)));
+				pair("Cleave", Format("shove %.1f along a narrow line", double(cleave.Push * shove)));
+			}
+			else if (id == AbilityId::Firebomb)
+				pair("Skips", Format("%.1f further, shove %.1f", double(FirebombSkipDistance), double(GetAbility(AbilityId::FirebombSkip).Push * shove)));
+			else if (id == AbilityId::StormStrike)
+				pair("Jumps", Format("once, up to %.1f", double(GetAbility(AbilityId::StormJump).Range)));
+			else if (id == AbilityId::Ashlings)
+			{
+				const AbilityDef& dive = GetAbility(AbilityId::AshlingDive);
+				pair("Damage", SpellDamage(id, run ? run->DamageScale : 1.0f));
+				pair("Ashlings", Format("%u, any hit snuffs one out", unsigned(AshlingBrood)));
+				pair("Press again", "they hop after the rival nearest your cursor and pounce, or guard that spot");
+				pair("Shove", Format("%.1f per pounce", double(dive.Push * shove)));
+				pair("Command range", Format("%.1f", double(def.Range)));
+				pair("Burn for", Format("%.0f s", double(AshlingLife)));
+				pair("Rekindle", Format("%.1f s after a pounce before it can pounce again", double(AshlingRekindle)));
+				pair("Recharge", "starts once the last one is gone");
+			}
+			else if (id == AbilityId::EarthSpike)
+			{
+				pair("Steer", Format("%.1f s after you pick the spot", double(def.CastTime)));
+				pair("Spike", Format("%.1f long, skewers every rival on it", double(def.Reach)));
+			}
+			if (def.Kind == AbilityKind::Projectile && def.ChargeTime <= 0.0f)
+				pair("Range", Format("%.1f", double(def.ProjectileRange)));
+			else if (def.Kind == AbilityKind::Ground || def.Kind == AbilityKind::Dash)
+				pair("Range", Format("%.1f", double(def.Range)));
+			else if (def.Reach > 0.0f && id != AbilityId::CrystalSword)
+				pair("Reach", Format("%.1f", double(def.Reach)));
+			if (def.Chain > 0)
+				pair("Jumps", std::to_string(def.Chain));
+			const float castTime = run ? run->CastTime : def.CastTime;
+			const float castMove = run ? run->MoveScale : def.CastMove;
+			pair("Cast time", castTime > 0.0f ? Format("%.2f s", double(castTime)) : std::string("instant"));
+			pair("Cooldown", Format("%.1f s", double(run ? run->Cooldown : def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown)));
+			sheet.Note = id == AbilityId::PurpleFireball ? "You walk slowly while charging, and a dodge snuffs the fireball out" : def.ChargeTime > 0.0f ? "You walk at half speed while charging, and a dodge drops the spear" : castMove <= 0.01f ? "You stand still while casting" : castMove >= 0.99f ? "Cast it on the move" : "You slow down while casting";
+			return sheet;
 		}
 
 		void DescribeSpell(UiTooltip& tooltip, AbilityId id, const SkillTraits* run = nullptr)
@@ -508,116 +650,20 @@ namespace Game
 			tooltip.Header(def.Name, color, std::nullopt, IconFor(id));
 			tooltip.Space(2.0f).Text(def.Description, Theme::Text, 15.0f).Space(4.0f);
 			tooltip.Pair("Role", ActionWord(id));
-			if (def.Kind == AbilityKind::Shield)
-			{
-				if (!run)
-					tooltip.Pair("Mana", Format("%.0f to raise, %.1f per point it soaks up", double(def.BrawlMana), double(HexShieldManaPerPoint)));
-				tooltip.Pair("Holds", Format("%.0f damage, then it shatters", double(run ? run->Durability : HexShieldDurability)));
-				tooltip.Pair("Covers", Format("%.0f degrees in front of you", double(2.0f * def.HalfArc * 57.2958f)));
-				tooltip.Pair("Overflow", "a blow it can't hold gets through in part");
-				tooltip.Pair("Mends", Format("%.0f%% a second, %.0f s after you lower it", double(HexShieldMendRate * 100.0f), double(HexShieldMendDelay)));
-				tooltip.Pair("Raise again", Format("%.1f s after lowering", double(def.Cooldown)));
-				tooltip.Pair("Shattered", Format("reforms after %.0f s", double(HexShieldBreakCooldown)));
-				tooltip.Space(2.0f).Muted("Hold to keep it up. You walk slowly behind it and can't cast until you let go, and a dodge drops it");
-				return;
-			}
-			if (def.Kind == AbilityKind::Ward)
-			{
-				const float cooldown = run ? run->Cooldown : def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown;
-				if (!run)
-					tooltip.Pair("Mana", Format("%.0f", double(def.BrawlMana)));
-				tooltip.Pair("Holds", Format("%.0f damage, from every side", double(run ? run->Durability : DiamondWardDurability)));
-				tooltip.Pair("Lasts", Format("%.1f s, or until it shatters", double(def.Ward)));
-				tooltip.Pair("Reflects", "spells it can hold fly back at their caster");
-				tooltip.Pair("Overflow", "a blow it can't hold shatters it and the rest gets through");
-				tooltip.Pair("Cast time", "instant");
-				tooltip.Pair("Cooldown", Format("%.1f s", double(cooldown)));
-				tooltip.Pair("Shattered", Format("%.1f s before you can recast it", double(cooldown * DiamondWardBreakCooldown)));
-				tooltip.Space(2.0f).Muted("Cast it on the move");
-				return;
-			}
-			if (def.BrawlDamage > 0)
-				tooltip.Pair("Damage", SpellDamage(id, run ? run->DamageScale : 1.0f));
-			if (!run)
-				tooltip.Pair("Mana", def.BrawlMana > 0.0f ? Format("%.0f", double(def.BrawlMana)) : std::string("free"));
-			const float shove = DamagePushScale;
-			if (id == AbilityId::PurpleFireball)
-			{
-				tooltip.Pair("Shove", Format("%.1f to %.1f, outward", double(def.Push * shove), double(FireballFullPush * shove)));
-				tooltip.Pair("Range", Format("%.1f to %.1f", double(def.ProjectileRange), double(FireballFullRange)));
-				tooltip.Pair("Blast", Format("%.1f to %.1f across", double(2.0f * def.ImpactRadius), double(2.0f * FireballFullBlast)));
-				tooltip.Pair("Full charge", Format("%.1f s", double(def.ChargeTime)));
-				tooltip.Pair("Hold longer", Format("it flies at full power after %.0f s", double(ChargeHoldSeconds)));
-			}
-			else if (id == AbilityId::ObsidianBlades)
-			{
-				tooltip.Pair("Shove", Format("%.1f per blade", double(def.Push * shove)));
-				tooltip.Pair("Blades", Format("%u in a %.0f degree fan", unsigned(ObsidianVolley), double(ObsidianSpread * 57.2958f)));
-				tooltip.Pair("Point blank", Format("all %u land within %.1f", unsigned(ObsidianVolley), double((PlayerRadius + def.ProjectileRadius) / std::sin(0.5f * ObsidianSpread))));
-				tooltip.Pair("Range", Format("%.1f", double(def.ProjectileRange)));
-			}
-			else if (def.ChargeTime > 0.0f)
-			{
-				tooltip.Pair("Shove", Format("%.1f to %.1f", double(def.Push * shove), double(SpearFullPush * shove)));
-				tooltip.Pair("Range", Format("%.1f to %.1f", double(def.ProjectileRange), double(SpearFullRange)));
-				tooltip.Pair("Full charge", Format("%.1f s, pierces %u rivals", double(def.ChargeTime), unsigned(SpearFullPierce)));
-				tooltip.Pair("Hold longer", Format("it flies at full power after %.0f s", double(ChargeHoldSeconds)));
-				tooltip.Pair("Burst", Format("%.1f around where it stops, shove %.1f", double(SpearBurstRadius), double(SpearBurstPush * shove)));
-			}
-			else if (id == AbilityId::GlacialNova)
-			{
-				const AbilityDef& eruption = GetAbility(AbilityId::GlacialEruption);
-				tooltip.Pair("Slows", Format("rivals in the frost for %.1f s", double(PvpChillDuration(def.Chill))));
-				tooltip.Pair("Press again", Format("within %.1f s: the spikes erupt for %d, shove %.1f", double(FrostNovaWindow), int(std::lround(float(eruption.BrawlDamage) * (run ? run->DamageScale : 1.0f))), double(eruption.Push * shove)));
-				tooltip.Pair("Unripe", Format("before %.1f s: %.0f%% strength", double(FrostNovaUnripe), double(FrostNovaUnripeScale * 100.0f)));
-				tooltip.Pair("Brittle", Format("after %.1f s: shove +%.0f%%", double(FrostNovaRipe), double((FrostNovaBrittlePush - 1.0f) * 100.0f)));
-			}
-			else if (def.Push > 0.0f)
-				tooltip.Pair("Shove", Format("%.1f", double(def.Push * shove)));
-			else if (def.Push < 0.0f)
-				tooltip.Pair("Pull", "through the center");
-			if (id == AbilityId::CrystalSword)
-			{
-				const AbilityDef& cleave = GetAbility(AbilityId::SwordCleave);
-				tooltip.Pair("Press again", Format("within %.1f s: sweep back, then an overhead cleave", double(SwordWindow)));
-				tooltip.Pair("Lunge", Format("up to %.1f toward the cursor, %.1f on the cleave", double(def.Lunge), double(cleave.Lunge)));
-				tooltip.Pair("Reach", Format("%.1f in a wide arc, %.1f on the cleave", double(def.Lunge + def.Reach), double(cleave.Lunge + cleave.Reach)));
-				tooltip.Pair("Cleave", Format("shove %.1f along a narrow line", double(cleave.Push * shove)));
-			}
-			else if (id == AbilityId::Firebomb)
-				tooltip.Pair("Skips", Format("%.1f further, shove %.1f", double(FirebombSkipDistance), double(GetAbility(AbilityId::FirebombSkip).Push * shove)));
-			else if (id == AbilityId::StormStrike)
-				tooltip.Pair("Jumps", Format("once, up to %.1f", double(GetAbility(AbilityId::StormJump).Range)));
-			else if (id == AbilityId::Ashlings)
-			{
-				const AbilityDef& dive = GetAbility(AbilityId::AshlingDive);
-				tooltip.Pair("Damage", SpellDamage(id, run ? run->DamageScale : 1.0f));
-				tooltip.Pair("Ashlings", Format("%u, any hit snuffs one out", unsigned(AshlingBrood)));
-				tooltip.Pair("Press again", "they hop after the rival nearest your cursor and pounce, or guard that spot");
-				tooltip.Pair("Shove", Format("%.1f per pounce", double(dive.Push * shove)));
-				tooltip.Pair("Command range", Format("%.1f", double(def.Range)));
-				tooltip.Pair("Burn for", Format("%.0f s", double(AshlingLife)));
-				tooltip.Pair("Rekindle", Format("%.1f s after a pounce before it can pounce again", double(AshlingRekindle)));
-				tooltip.Pair("Recharge", "starts once the last one is gone");
-			}
-			else if (id == AbilityId::EarthSpike)
-			{
-				tooltip.Pair("Steer", Format("%.1f s after you pick the spot", double(def.CastTime)));
-				tooltip.Pair("Spike", Format("%.1f long, skewers every rival on it", double(def.Reach)));
-			}
-			if (def.Kind == AbilityKind::Projectile && def.ChargeTime <= 0.0f)
-				tooltip.Pair("Range", Format("%.1f", double(def.ProjectileRange)));
-			else if (def.Kind == AbilityKind::Ground || def.Kind == AbilityKind::Dash)
-				tooltip.Pair("Range", Format("%.1f", double(def.Range)));
-			else if (def.Reach > 0.0f && id != AbilityId::CrystalSword)
-				tooltip.Pair("Reach", Format("%.1f", double(def.Reach)));
-			if (def.Chain > 0)
-				tooltip.Pair("Jumps", std::to_string(def.Chain));
-			const float castTime = run ? run->CastTime : def.CastTime;
-			const float castMove = run ? run->MoveScale : def.CastMove;
-			tooltip.Pair("Cast time", castTime > 0.0f ? Format("%.2f s", double(castTime)) : std::string("instant"));
-			tooltip.Pair("Cooldown", Format("%.1f s", double(run ? run->Cooldown : def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown)));
-			tooltip.Space(2.0f).Muted(id == AbilityId::PurpleFireball ? "You walk slowly while charging, and a dodge snuffs the fireball out" : def.ChargeTime > 0.0f ? "You walk at half speed while charging, and a dodge drops the spear" : castMove <= 0.01f ? "You stand still while casting" : castMove >= 0.99f ? "Cast it on the move" : "You slow down while casting");
+			const SpellSheet sheet = SpellStats(id, run);
+			for (const auto& [label, value] : sheet.Stats)
+				tooltip.Pair(label, value);
+			if (!sheet.Note.empty())
+				tooltip.Space(2.0f).Muted(sheet.Note);
+		}
+
+		CardTag SpellSchool(AbilityId id)
+		{
+			const TagMask tags = SpellTags(id);
+			for (size_t tag = 0; tag < size_t(CardTag::Count); tag++)
+				if (tags & TagBit(CardTag(tag)))
+					return CardTag(tag);
+			return CardTag::Fire;
 		}
 	}
 
@@ -1114,9 +1160,16 @@ namespace Game
 		if (brawl.Phase == BrawlPhase::Countdown)
 		{
 			const int32_t second = int32_t(std::ceil(brawl.Timer));
-			if (second != m_SeenCountdown && second > 0 && second <= 3)
+			if (second == 3 && m_SeenCountdown != 3)
 				audio.PlayEvent(AudioEvent::Countdown);
 			m_SeenCountdown = second;
+			if (brawl.Timer > GameAudio::FightHitLead)
+				m_FightHitArmed = true;
+			else if (m_FightHitArmed)
+			{
+				audio.PlayEvent(AudioEvent::FightStart);
+				m_FightHitArmed = false;
+			}
 		}
 		if (brawl.Phase == m_SeenBrawlPhase && brawl.Round == m_SeenRound)
 			return;
@@ -1136,7 +1189,9 @@ namespace Game
 				m_BannerText = brawl.Round == brawl.Rounds ? "The last round. Outlast them all" : "Outlast them all";
 			m_BannerColor = Hex(0xFF8A4A);
 			m_BannerTime = 2.6f;
-			audio.PlayEvent(AudioEvent::FightStart);
+			if (m_FightHitArmed)
+				audio.PlayEvent(AudioEvent::FightStart);
+			m_FightHitArmed = false;
 			break;
 		case BrawlPhase::Over:
 		{
@@ -1162,9 +1217,8 @@ namespace Game
 			m_LoadoutOpen = true;
 			m_ChosenCard.reset();
 			m_CardReveal = 0.0f;
-			m_PickingSlot.reset();
 			m_SelectedSpell.reset();
-			audio.PlayUi(Cue::UiOpen, 0.8f);
+			audio.PlayUi(Cue::CardDeal);
 			break;
 		default:
 			break;
@@ -1376,7 +1430,7 @@ namespace Game
 		m_ChosenCard = choice;
 		m_TakenAge = 0.0f;
 		if (!IsApex(card))
-			m_App.GetGameAudio().PlayUi(GetCard(card).Rarity == CardRarity::Common ? Cue::UiReward : Cue::UiRare);
+			m_App.GetGameAudio().PlayUi(PickCue(GetCard(card).Rarity));
 	}
 
 	void SessionState::DrawApexNews()
@@ -1416,7 +1470,8 @@ namespace Game
 		const CardDef& card = GetCard(id);
 		const bool apex = card.Rarity == CardRarity::Apex;
 		const bool legendary = card.Rarity == CardRarity::Legendary;
-		const UiColor rarity = apex ? WithAlpha(ApexColor(m_Time)) : RarityColor(card.Rarity);
+		const bool aspect = card.Kind == CardKind::Aspect;
+		const UiColor rarity = apex ? WithAlpha(ApexColor(m_Time)) : CardFrameColor(card);
 		const bool forbidden = card.Rarity == CardRarity::Forbidden;
 		const UiColor tint = apex ? rarity : CardTint(card);
 		const float lift = taken ? 1.0f : hover;
@@ -1432,7 +1487,7 @@ namespace Game
 		fade *= Smooth(0.0f, 0.35f, reveal) * (1.0f - Smooth(0.0f, 0.55f, burnAway));
 		TextStyle tagStyle = Theme::Bold(12.0f, WithAlpha(apex || legendary || forbidden ? Lighten(rarity, 0.25f) : rarity, fade));
 		tagStyle.Tracking = apex || forbidden ? 4.0f : 1.8f;
-		const std::string tag = card.Kind == CardKind::Upgrade ? "UPGRADE  \xC2\xB7  " + Upper(GetAbility(card.Spell).Name) : forbidden ? std::string("FORBIDDEN") : apex ? std::string("APEX") : std::string("WILD CARD");
+		const std::string tag = card.Kind == CardKind::Upgrade ? "UPGRADE  \xC2\xB7  " + Upper(GetAbility(card.Spell).Name) : forbidden ? std::string("FORBIDDEN") : apex ? std::string("APEX") : aspect ? std::string("ASPECT") : std::string("WILD CARD");
 		draw.TextAligned(tagRect, tag, tagStyle, { 0.5f, 0.5f });
 		draw.Icon(IconFor(id), iconRect, { .Color = WithAlpha(Lighten(tint, 0.55f), fade), .ColorBottom = WithAlpha(tint, fade), .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f * fade), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f * fade), .GlowColor = WithAlpha(tint, (apex || legendary || forbidden ? 0.35f : 0.18f) * fade) });
 		body.CutTop(iconSize + 22.0f);
@@ -1482,7 +1537,7 @@ namespace Game
 			draw.TextAligned(footer, "TAKEN", Theme::Bold(12.5f, WithAlpha(Theme::Success, fade)), { 0.5f, 0.5f });
 		else
 		{
-			std::vector<std::pair<std::string, TextStyle>> parts{ { Upper(RarityName(card.Rarity)), footStyle } };
+			std::vector<std::pair<std::string, TextStyle>> parts{ { aspect ? std::string("STAT") : Upper(RarityName(card.Rarity)), footStyle } };
 			for (size_t tag = 0; tag < size_t(CardTag::Count); tag++)
 				if (card.Tags & TagBit(CardTag(tag)))
 				{
@@ -1530,7 +1585,7 @@ namespace Game
 			const UiRect tile = UiRect::Centered({ area.X + size * 0.5f, area.Center().y }, { size, size });
 			area.CutLeft(size + 6.0f);
 			const bool apex = card.Rarity == CardRarity::Apex;
-			const UiColor rarity = apex ? WithAlpha(ApexColor(m_Time)) : RarityColor(card.Rarity);
+			const UiColor rarity = apex ? WithAlpha(ApexColor(m_Time)) : CardFrameColor(card);
 			const UiColor tint = apex ? rarity : CardTint(card);
 			draw.Rect(tile, { .Fill = Theme::SlotTop, .FillBottom = Theme::SlotBottom, .Border = WithAlpha(rarity, apex ? 1.0f : 0.85f), .BorderWidth = apex || card.Rarity == CardRarity::Forbidden ? 1.8f : 1.2f, .Glow = WithAlpha(rarity, apex || card.Rarity == CardRarity::Forbidden ? 0.35f : 0.0f), .GlowSize = 10.0f, .Chamfer = 6.0f });
 			draw.Icon(IconFor(card.Id), tile.Shrink(size * 0.17f), { .Color = Lighten(tint, 0.5f), .ColorBottom = tint, .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
@@ -1609,7 +1664,6 @@ namespace Game
 			m_App.GetGameAudio().PlayUi(Cue::UiConfirm, 0.7f);
 		}
 		m_SelectedSpell.reset();
-		m_PickingSlot.reset();
 		return true;
 	}
 
@@ -1657,7 +1711,10 @@ namespace Game
 				if (Rdn::Input::IsKeyPressed(CardKeys[i]) && loadout.Offer[i] != CardId::Count)
 					TakeCard(i, loadout.Offer[i]);
 		if (!offered && !m_App.UiWantsKeyboard() && Rdn::Input::IsKeyPressed(Rdn::KeyCode::Enter))
+		{
 			m_Client.SetBrawlReady(!loadout.Ready);
+			m_App.GetGameAudio().PlayUi(loadout.Ready ? Cue::UiClick : Cue::Ready);
+		}
 		if (!m_LoadoutOpen)
 			return;
 
@@ -1697,7 +1754,8 @@ namespace Game
 		else if (picking && offered)
 		{
 			title = "CHOOSE A CARD";
-			hint = WonBrawlRound(self) ? "You won the round, and the winner picks a card too. Press 1, 2 or 3." : "Upgrades change how one of your spells works. Wild cards bend the rules. Press 1, 2 or 3.";
+			const bool aspectOffered = std::any_of(loadout.Offer.begin(), loadout.Offer.end(), [](CardId card) { return card != CardId::Count && GetCard(card).Kind == CardKind::Aspect; });
+			hint = WonBrawlRound(self) ? "You won the round, and the winner picks a card too. Press 1, 2 or 3." : aspectOffered ? "Upgrades change how one of your spells works. Aspects trade one stat for another. Press 1, 2 or 3." : "Upgrades change how one of your spells works. Wild cards bend the rules. Press 1, 2 or 3.";
 		}
 		else if (picking)
 		{
@@ -1716,6 +1774,7 @@ namespace Game
 			for (const CardId card : loadout.Offer)
 				count += card != CardId::Count ? 1u : 0u;
 			float x = center - (float(count) * cardWidth + float(count - 1) * Gap) * 0.5f;
+			int32_t hovered = -1;
 			for (uint32_t i = 0; i < CardChoices; i++)
 			{
 				const CardId card = loadout.Offer[i];
@@ -1729,6 +1788,8 @@ namespace Game
 				const UiInteraction interaction = ui.Interact(id, rect);
 				const bool taken = m_ChosenCard == i;
 				const float hover = ui.Animate(id, offered && interaction.Hovered);
+				if (offered && interaction.Hovered && reveal >= 1.0f)
+					hovered = int32_t(i);
 				const float burnAway = m_ChosenCard && !taken ? std::clamp((m_TakenAge - CardBurnDelay) / CardBurnSeconds, 0.0f, 1.0f) : 0.0f;
 				if (burnAway >= 1.0f)
 					continue;
@@ -1736,6 +1797,9 @@ namespace Game
 					TakeCard(i, card);
 				DrawCardFace(rect, card, hover, 1.0f, offered ? std::optional<uint32_t>(i) : std::nullopt, taken, reveal, taken ? std::max(1.0f - m_TakenAge / 0.9f, 0.0f) : 0.0f, burnAway);
 			}
+			if (hovered >= 0 && hovered != m_HoveredCard)
+				m_App.GetGameAudio().PlayUi(Cue::CardHover);
+			m_HoveredCard = hovered;
 		}
 		else if (champion)
 		{
@@ -1801,7 +1865,11 @@ namespace Game
 		DrawCardRow(cardsArea, loadout.Cards, 28.0f, "None yet");
 		UiRect button = row.CutLeft(260.0f).Shrink(10.0f, 0.0f);
 		if (ui.Button(Ui::MakeId("brawlready"), button, loadout.Ready ? "Waiting for the others" : "Ready  (Enter)", loadout.Ready ? ButtonKind::Normal : ButtonKind::Primary, true, loadout.Ready ? UiIcon::Hourglass : UiIcon::CheckMark))
+		{
 			m_Client.SetBrawlReady(!loadout.Ready);
+			if (!loadout.Ready)
+				m_App.GetGameAudio().PlayUi(Cue::Ready);
+		}
 		const std::string waiting = !picking && brawl.Players < 2 ? std::string("Waiting for a rival. Ready starts a round on your own") : Format("%u of %u ready, %s in %s s", unsigned(brawl.Ready), unsigned(std::max<uint8_t>(brawl.Players, 1)), picking ? "next round" : "first round", Seconds(brawl.Timer).c_str());
 		draw.TextWrapped(row.Shrink(6.0f, 4.0f), waiting, Theme::Body(13.5f, Theme::Muted), 1.0f);
 
@@ -1821,103 +1889,258 @@ namespace Game
 		DrawDraggedSpell();
 	}
 
-	void SessionState::DrawSpellPicker(UiRect& left, const BrawlSpells& spells)
+	void SessionState::DrawSpellSlots(UiRect area, const BrawlSpells& spells)
 	{
 		Ui& ui = m_App.GetUi();
 		UiDrawList& draw = ui.Draw();
-		ui.Separator(left.CutTop(20.0f), "YOUR SPELLS");
-		left.CutTop(8.0f);
-		UiRect slots = left.CutTop(88.0f);
-		constexpr float SlotWidth = 141.0f;
+		constexpr float SlotWidth = 206.0f;
 		constexpr float SlotGap = 12.0f;
+		const UiPayload* drag = ui.GetDrag();
 		for (uint32_t slot = 0; slot <= BrawlSlots; slot++)
 		{
-			const UiRect rect = slots.CutLeft(SlotWidth);
-			slots.CutLeft(SlotGap);
+			const UiRect rect = area.CutLeft(SlotWidth);
+			area.CutLeft(SlotGap);
 			const bool basic = slot == 0;
 			const AbilityId spell = basic ? BrawlBasic : spells[slot - 1];
-			const UiId id = Ui::MakeId("brawlslot", slot);
+			const UiId id = Ui::MakeId("book.slot", slot);
 			const UiInteraction interaction = ui.Interact(id, rect);
-			const UiPayload* drag = ui.GetDrag();
 			const bool target = !basic && drag && (drag->Type == SpellPayload || drag->Type == KeyPayload) && rect.Contains(ui.GetMouse());
-			const bool selected = !basic && (m_PickingSlot == slot - 1 || target);
-			const float hover = ui.Animate(id, interaction.Hovered || selected || (!basic && m_SelectedSpell.has_value()));
 			if (!basic)
 			{
 				ui.OfferDrag(id, KeyPayload, int(slot - 1));
-				if (!AcceptSpellDrop(rect, slot - 1, interaction.Clicked) && interaction.Clicked)
-					m_PickingSlot = m_PickingSlot == slot - 1 ? std::nullopt : std::optional<uint32_t>(slot - 1);
+				AcceptSpellDrop(rect, slot - 1, false);
 			}
+			if (interaction.Pressed && m_BookSpell != spell)
+			{
+				m_BookSpell = spell;
+				m_App.GetGameAudio().PlayUi(Cue::UiClick, 0.6f);
+			}
+			const bool viewed = m_BookSpell == spell;
 			const UiColor color = WithAlpha(SkillColor(spell));
-			ui.Card(rect, basic ? 0.0f : hover, selected ? 1.0f : 0.0f, color);
-			draw.Icon(IconFor(spell), { rect.X + 12.0f, rect.Y + 14.0f, 40.0f, 40.0f }, { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
-			draw.TextFit({ rect.X + 60.0f, rect.Y + 12.0f, rect.W - 68.0f, 22.0f }, GetAbility(spell).Name, Theme::Bold(15.0f, selected ? Theme::GoldLight : Theme::Text));
-			draw.TextFit({ rect.X + 60.0f, rect.Y + 34.0f, rect.W - 68.0f, 20.0f }, basic ? std::string("shared") : selected ? std::string("pick one") : std::string(ActionWord(spell)), Theme::Body(13.0f, selected ? Theme::Gold : Theme::Faint));
+			ui.Card(rect, ui.Animate(id, interaction.Hovered || target || viewed), ui.Animate(id ^ 1u, target || viewed), target ? Theme::Astral : color);
+			draw.Icon(IconFor(spell), UiRect::Centered({ rect.X + 34.0f, rect.Center().y }, glm::vec2(42.0f)), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
 			const char* key = basic ? "LMB" : SpellKeys[slot - 1];
-			const TextStyle keyStyle = Theme::Bold(11.5f, Theme::AccentLight);
-			const UiRect badge{ rect.X + 10.0f, rect.Bottom() - 24.0f, draw.MeasureWidth(key, keyStyle) + 12.0f, 16.0f };
-			draw.Rect(badge, { .Fill = Rgba(0.03f, 0.025f, 0.06f, 0.94f), .Border = WithAlpha(Theme::Edge, 0.9f), .BorderWidth = 1.0f, .Chamfer = 3.0f });
-			draw.TextAligned(badge, key, keyStyle, { 0.5f, 0.5f });
-			if (interaction.Hovered && !drag)
-				DescribeSpell(ui.Tooltip(), spell);
+			TextStyle keyStyle = Theme::Bold(11.5f, basic ? Theme::Muted : Theme::Gold);
+			keyStyle.Tracking = 1.4f;
+			draw.TextAligned({ rect.X + 66.0f, rect.Y + 12.0f, rect.W - 74.0f, 16.0f }, basic ? "LMB  \xC2\xB7  ALWAYS" : key, keyStyle, { 0.0f, 0.5f });
+			draw.TextFit({ rect.X + 66.0f, rect.Y + 30.0f, rect.W - 74.0f, 24.0f }, GetAbility(spell).Name, Theme::Bold(16.5f, viewed ? Theme::GoldLight : Theme::Text));
 		}
-		left.CutTop(16.0f);
+		draw.TextWrapped(area.Shrink(10.0f, 8.0f), "Pick a spell from the list to read about it. Drag it onto a key, or equip it from its page.", Theme::Body(14.0f, Theme::Muted));
+	}
 
-		ui.Separator(left.CutTop(20.0f), "THE SPELLBOOK");
-		left.CutTop(8.0f);
-		constexpr size_t Columns = 4;
-		constexpr float CardGap = 12.0f;
-		constexpr float CardHeight = 70.0f;
-		const float cardWidth = (left.W - CardGap * float(Columns - 1)) / float(Columns);
-		for (size_t i = 0; i < std::size(BrawlSpellPool); i++)
+	void SessionState::DrawSpellList(const UiRect& area, const BrawlSpells& spells)
+	{
+		Ui& ui = m_App.GetUi();
+		UiDrawList& draw = ui.Draw();
+		constexpr float RowHeight = 58.0f;
+		constexpr float RowGap = 6.0f;
+		constexpr size_t Count = std::size(BrawlSpellPool) + 1;
+		const auto spellAt = [](size_t index) { return index == 0 ? BrawlBasic : BrawlSpellPool[index - 1]; };
+		const UiId scrollId = Ui::MakeId("book.list");
+		if (const int step = Rdn::Input::IsKeyPressed(Rdn::KeyCode::Down) ? 1 : Rdn::Input::IsKeyPressed(Rdn::KeyCode::Up) ? -1 : 0; step != 0 && !m_App.UiWantsKeyboard())
 		{
-			const AbilityId spell = BrawlSpellPool[i];
-			const UiRect card{ left.X + float(i % Columns) * (cardWidth + CardGap), left.Y + float(i / Columns) * (CardHeight + 8.0f), cardWidth, CardHeight };
-			const UiId id = Ui::MakeId("brawlspell", i);
-			const UiInteraction interaction = ui.Interact(id, card);
-			ui.OfferDrag(id, SpellPayload, int(spell));
-			const auto equipped = std::find(spells.begin(), spells.end(), spell);
-			const bool owned = equipped != spells.end();
-			const bool chosen = m_SelectedSpell == spell;
-			const float hover = ui.Animate(id, interaction.Hovered || chosen);
-			if (interaction.Clicked)
-			{
-				if (m_PickingSlot)
-				{
-					m_Client.PreferSpell(*m_PickingSlot, spell);
-					m_PickingSlot.reset();
-					m_SelectedSpell.reset();
-				}
-				else
-					m_SelectedSpell = chosen ? std::nullopt : std::optional<AbilityId>(spell);
-			}
-			const UiColor color = WithAlpha(SkillColor(spell));
-			ui.Card(card, hover, owned ? 0.6f : chosen ? 1.0f : 0.0f, chosen ? Theme::Astral : color);
-			draw.Icon(IconFor(spell), { card.X + 9.0f, card.Y + 9.0f, 30.0f, 30.0f }, { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
-			draw.TextFit({ card.X + 46.0f, card.Y + 7.0f, card.W - 52.0f, 20.0f }, GetAbility(spell).Name, Theme::Bold(14.5f, owned ? Lighten(color, 0.4f) : Theme::Text));
-			draw.TextFit({ card.X + 46.0f, card.Y + 26.0f, card.W - 52.0f, 16.0f }, ActionWord(spell), Theme::Body(12.0f, Theme::Faint));
-			float summary = card.W - 18.0f;
-			if (owned)
-			{
-				const char* key = SpellKeys[equipped - spells.begin()];
-				const TextStyle keyStyle = Theme::Bold(11.5f, Theme::GoldLight);
-				const UiRect badge{ card.Right() - draw.MeasureWidth(key, keyStyle) - 20.0f, card.Bottom() - 23.0f, draw.MeasureWidth(key, keyStyle) + 12.0f, 16.0f };
-				draw.Rect(badge, { .Fill = Rgba(0.08f, 0.06f, 0.02f, 0.94f), .Border = WithAlpha(Theme::Gold, 0.9f), .BorderWidth = 1.0f, .Chamfer = 3.0f });
-				draw.TextAligned(badge, key, keyStyle, { 0.5f, 0.5f });
-				summary -= badge.W + 8.0f;
-			}
-			draw.TextFit({ card.X + 9.0f, card.Bottom() - 24.0f, summary, 18.0f }, SpellSummary(spell), Theme::Body(12.5f, Theme::Muted));
-			if (interaction.Hovered && !ui.GetDrag())
-				DescribeSpell(ui.Tooltip(), spell);
+			size_t index = 0;
+			for (size_t i = 0; i < Count; i++)
+				if (spellAt(i) == m_BookSpell)
+					index = i;
+			index = size_t(std::clamp(int(index) + step, 0, int(Count) - 1));
+			if (spellAt(index) != m_BookSpell)
+				m_App.GetGameAudio().PlayUi(Cue::UiClick, 0.6f);
+			m_BookSpell = spellAt(index);
+			const float top = float(index) * (RowHeight + RowGap);
+			ui.ScrollTo(scrollId, top, top + RowHeight, area.H);
 		}
+		const float scroll = ui.Scroll(scrollId, area, float(Count) * (RowHeight + RowGap) - RowGap);
+		draw.PushClip(area);
+		for (size_t i = 0; i < Count; i++)
+		{
+			const UiRect row{ area.X, area.Y + float(i) * (RowHeight + RowGap) - scroll, area.W - 16.0f, RowHeight };
+			if (row.Bottom() < area.Y || row.Y > area.Bottom())
+				continue;
+			const AbilityId spell = spellAt(i);
+			const bool basic = i == 0;
+			const UiId id = Ui::MakeId("book.row", i);
+			const UiInteraction interaction = ui.Interact(id, row);
+			if (!basic)
+				ui.OfferDrag(id, SpellPayload, int(spell));
+			if (interaction.Pressed && m_BookSpell != spell)
+			{
+				m_BookSpell = spell;
+				m_App.GetGameAudio().PlayUi(Cue::UiClick, 0.6f);
+			}
+			const bool viewed = m_BookSpell == spell;
+			const auto equipped = std::find(spells.begin(), spells.end(), spell);
+			const UiColor color = WithAlpha(SkillColor(spell));
+			ui.Card(row, ui.Animate(id, interaction.Hovered || viewed), ui.Animate(id ^ 1u, viewed), color);
+			const UiRect frame{ row.X + 10.0f, row.Y + 9.0f, 40.0f, 40.0f };
+			draw.Rect(frame, { .Fill = Theme::SlotTop, .FillBottom = Theme::SlotBottom, .Border = WithAlpha(color, viewed ? 0.9f : 0.45f), .BorderWidth = 1.2f, .Chamfer = 7.0f });
+			draw.Icon(IconFor(spell), frame.Shrink(6.0f), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
+
+			const char* key = basic ? "LMB" : equipped != spells.end() ? SpellKeys[equipped - spells.begin()] : nullptr;
+			float textRight = row.Right() - 10.0f;
+			if (key)
+			{
+				const TextStyle keyStyle = Theme::Bold(11.5f, basic ? Theme::Muted : Theme::GoldLight);
+				const float width = draw.MeasureWidth(key, keyStyle) + 12.0f;
+				const UiRect badge{ row.Right() - width - 12.0f, row.Center().y - 8.0f, width, 16.0f };
+				draw.Rect(badge, { .Fill = Rgba(0.08f, 0.06f, 0.02f, 0.94f), .Border = WithAlpha(basic ? Theme::Edge : Theme::Gold, 0.9f), .BorderWidth = 1.0f, .Chamfer = 3.0f });
+				draw.TextAligned(badge, key, keyStyle, { 0.5f, 0.5f });
+				textRight = badge.X - 8.0f;
+			}
+			const float textLeft = row.X + 62.0f;
+			draw.TextFit({ textLeft, row.Y + 8.0f, textRight - textLeft, 22.0f }, GetAbility(spell).Name, Theme::Bold(16.0f, viewed ? Theme::GoldLight : Theme::Text));
+			const TextStyle roleStyle = Theme::Body(13.0f, Theme::Muted);
+			const std::string role = std::string(ActionWord(spell)) + "  \xC2\xB7  ";
+			draw.TextAligned({ textLeft, row.Y + 30.0f, textRight - textLeft, 18.0f }, role, roleStyle, { 0.0f, 0.5f });
+			const CardTag school = SpellSchool(spell);
+			const float schoolLeft = textLeft + draw.MeasureWidth(role, roleStyle);
+			draw.TextAligned({ schoolLeft, row.Y + 30.0f, std::max(textRight - schoolLeft, 0.0f), 18.0f }, CardTagNames[size_t(school)], Theme::Body(13.0f, glm::mix(TagColor(school), Theme::Muted, 0.35f)), { 0.0f, 0.5f });
+		}
+		draw.PopClip();
+	}
+
+	void SessionState::DrawSpellPage(const UiRect& area, const BrawlSpells& spells)
+	{
+		Ui& ui = m_App.GetUi();
+		UiDrawList& draw = ui.Draw();
+		const AbilityId spell = m_BookSpell;
+		const AbilityDef& def = GetAbility(spell);
+		const bool basic = spell == BrawlBasic;
+		const UiColor color = WithAlpha(SkillColor(spell));
+		draw.Rect(area, { .Fill = Rgba(0.035f, 0.035f, 0.07f, 0.55f), .FillBottom = Rgba(0.02f, 0.02f, 0.04f, 0.7f), .Radius = 2.0f, .Border = WithAlpha(color, 0.35f), .BorderWidth = 1.0f, .Glow = WithAlpha(color, 0.05f), .GlowSize = 18.0f });
+		UiRect content = area.Shrink(24.0f, 20.0f);
+
+		UiRect header = content.CutTop(72.0f);
+		const UiRect frame = header.CutLeft(72.0f);
+		draw.Rect(frame, { .Fill = Theme::SlotTop, .FillBottom = Theme::SlotBottom, .Border = WithAlpha(color, 0.9f), .BorderWidth = 1.5f, .Glow = WithAlpha(color, 0.22f), .GlowSize = 14.0f, .Chamfer = 10.0f });
+		draw.Icon(IconFor(spell), frame.Shrink(11.0f), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
+		header.CutLeft(18.0f);
+		TextStyle title = Theme::Title(30.0f);
+		title.Tracking = 1.2f;
+		title.Color = Lighten(color, 0.6f);
+		title.ColorBottom = Lighten(color, 0.2f);
+		draw.TextFit(header.CutTop(42.0f), def.Name, title);
+		header.CutTop(4.0f);
+		const auto chip = [&](std::string_view text, UiColor tone)
+		{
+			TextStyle style = Theme::Bold(11.5f, tone);
+			style.Tracking = 1.3f;
+			const float width = draw.MeasureWidth(text, style) + 18.0f;
+			const UiRect rect = header.CutLeft(width).CutTop(22.0f);
+			header.CutLeft(8.0f);
+			draw.Rect(rect, { .Fill = WithAlpha(tone, 0.1f), .Border = WithAlpha(tone, 0.55f), .BorderWidth = 1.0f, .Chamfer = 4.0f });
+			draw.TextAligned(rect, text, style, { 0.5f, 0.5f });
+		};
+		const CardTag school = SpellSchool(spell);
+		chip(Upper(ActionWord(spell)), Theme::AccentLight);
+		chip(Upper(CardTagNames[size_t(school)]), TagColor(school));
+		const auto equipped = std::find(spells.begin(), spells.end(), spell);
+		if (basic)
+			chip("ALWAYS ON LMB", Theme::Muted);
+		else if (equipped != spells.end())
+			chip(std::string("ON ") + SpellKeys[equipped - spells.begin()], Theme::Gold);
+
+		content.CutTop(18.0f);
+		UiRect equip = content.CutTop(basic ? 24.0f : 58.0f);
+		if (basic)
+			draw.TextWrapped(equip, "Every mage casts Ember Bolt with LMB. It can't be swapped out, but cards can still upgrade it.", Theme::Body(14.0f, Theme::Muted));
+		else
+		{
+			TextStyle label = Theme::Bold(11.5f, Theme::Muted);
+			label.Tracking = 1.5f;
+			draw.TextAligned(equip.CutLeft(84.0f).CutTop(38.0f), "EQUIP TO", label, { 0.0f, 0.5f });
+			for (uint32_t slot = 0; slot < BrawlSlots; slot++)
+			{
+				UiRect cell = equip.CutLeft(150.0f);
+				equip.CutLeft(10.0f);
+				const bool here = spells[slot] == spell;
+				const std::string text = here ? std::string("On ") + SpellKeys[slot] : std::string(SpellKeys[slot]);
+				if (ui.Button(Ui::MakeId("book.equip", slot), cell.CutTop(38.0f), text, here ? ButtonKind::Normal : ButtonKind::Primary, !here, here ? std::optional<UiIcon>(UiIcon::CheckMark) : std::nullopt))
+				{
+					m_Client.PreferSpell(slot, spell);
+					m_App.GetGameAudio().PlayUi(Cue::UiConfirm, 0.7f);
+				}
+				if (!here)
+				{
+					const std::string swap = (equipped != spells.end() ? "swaps with " : "replaces ") + std::string(GetAbility(spells[slot]).Name);
+					draw.TextFit(cell.CutTop(20.0f), swap, Theme::Body(12.5f, Theme::Faint), { 0.5f, 1.0f });
+				}
+			}
+		}
+		content.CutTop(10.0f);
+		draw.Rect({ content.X, content.Y, content.W * 0.5f, 1.0f }, { .Fill = WithAlpha(Theme::Edge, 0.0f), .FillBottom = WithAlpha(Theme::Edge, 0.5f), .Horizontal = true });
+		draw.Rect({ content.Center().x, content.Y, content.W * 0.5f, 1.0f }, { .Fill = WithAlpha(Theme::Edge, 0.5f), .FillBottom = WithAlpha(Theme::Edge, 0.0f), .Horizontal = true });
+		content.CutTop(16.0f);
+
+		const UiId pageId = Ui::MakeId("book.page");
+		if (m_BookPageSpell != spell)
+		{
+			m_BookPageSpell = spell;
+			ui.ScrollTo(pageId, 0.0f, 0.0f, content.H);
+		}
+		const float scroll = ui.Scroll(pageId, content, m_BookPageHeight);
+		draw.PushClip(content);
+		const float top = content.Y - scroll;
+		const float described = draw.TextWrapped({ content.X, top, content.W - 16.0f, 4096.0f }, def.Description, Theme::Body(16.0f, Theme::Text));
+		const float columns = top + described + 20.0f;
+		const float statsWidth = std::floor((content.W - 16.0f) * 0.56f);
+		UiRect stats{ content.X, columns, statsWidth, 4096.0f };
+		ui.Separator(stats.CutTop(20.0f), "DETAILS");
+		stats.CutTop(10.0f);
+		const SpellSheet sheet = SpellStats(spell);
+		const TextStyle nameStyle = Theme::Body(14.5f, Theme::Muted);
+		const TextStyle valueStyle = Theme::Body(14.5f, Theme::Text);
+		constexpr float LabelWidth = 118.0f;
+		for (const auto& [name, value] : sheet.Stats)
+		{
+			draw.TextWrapped({ stats.X + 4.0f, stats.Y, LabelWidth - 8.0f, 200.0f }, name, nameStyle);
+			const float height = std::max(draw.TextWrapped({ stats.X + LabelWidth, stats.Y, stats.W - LabelWidth, 200.0f }, value, valueStyle), 18.0f);
+			stats.CutTop(height + 5.0f);
+			draw.Rect({ stats.X, stats.Y, stats.W, 1.0f }, { .Fill = WithAlpha(Theme::Edge, 0.18f), .FillBottom = WithAlpha(Theme::Edge, 0.0f), .Horizontal = true });
+			stats.CutTop(5.0f);
+		}
+		if (!sheet.Note.empty())
+		{
+			stats.CutTop(4.0f);
+			stats.CutTop(draw.TextWrapped({ stats.X + 4.0f, stats.Y, stats.W - 4.0f, 200.0f }, sheet.Note, Theme::Body(14.0f, Theme::Faint)));
+		}
+
+		UiRect upgrades{ content.X + statsWidth + 28.0f, columns,content.W - statsWidth - 28.0f - 16.0f, 4096.0f };
+		ui.Separator(upgrades.CutTop(20.0f), "UPGRADE CARDS");
+		upgrades.CutTop(10.0f);
+		bool any = false;
+		for (const CardDef& card : Cards)
+		{
+			if (card.Kind != CardKind::Upgrade || card.Spell != spell || (card.Modes & InBrawl) == 0)
+				continue;
+			any = true;
+			const UiColor tone = RarityColor(card.Rarity);
+			const UiRect tile{ upgrades.X, upgrades.Y + 1.0f, 30.0f, 30.0f };
+			draw.Rect(tile, { .Fill = Theme::SlotTop, .FillBottom = Theme::SlotBottom, .Border = WithAlpha(tone, 0.8f), .BorderWidth = 1.2f, .Chamfer = 5.0f });
+			draw.Icon(IconFor(card.Id), tile.Shrink(5.0f), { .Color = Lighten(tone, 0.4f), .ColorBottom = tone, .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
+			const UiRect text{ tile.Right() + 10.0f, upgrades.Y, upgrades.W - tile.W - 10.0f, 4096.0f };
+			TextStyle rarityStyle = Theme::Bold(10.5f, WithAlpha(tone, 0.75f));
+			rarityStyle.Tracking = 1.3f;
+			const std::string rarity = Upper(RarityName(card.Rarity));
+			const float rarityWidth = draw.MeasureWidth(rarity, rarityStyle);
+			draw.TextFit({ text.X, text.Y, text.W - rarityWidth - 8.0f, 20.0f }, card.Name, Theme::Bold(15.0f, Lighten(tone, 0.3f)));
+			draw.TextAligned({ text.Right() - rarityWidth, text.Y, rarityWidth, 20.0f }, rarity, rarityStyle, { 1.0f, 0.5f });
+			const float height = draw.TextWrapped({ text.X, text.Y + 22.0f, text.W, 400.0f }, card.Description, Theme::Body(13.5f, Theme::Muted));
+			upgrades.CutTop(std::max(22.0f + height, tile.H) + 14.0f);
+		}
+		if (!any)
+			upgrades.CutTop(draw.TextWrapped(upgrades, "No upgrade cards for this spell yet.", Theme::Body(14.0f, Theme::Faint)));
+		draw.PopClip();
+		m_BookPageHeight = std::max(stats.Y, upgrades.Y) - top + 8.0f;
 	}
 
 	void SessionState::DrawSpellbook()
 	{
 		Ui& ui = m_App.GetUi();
-		constexpr float Width = 1000.0f;
-		constexpr float Height = 600.0f;
-		const UiRect home{ (ui.GetSize().x - Width) * 0.5f, std::max((ui.GetSize().y - Height) * 0.5f - 24.0f, 12.0f), Width, Height };
+		constexpr float Width = 1200.0f;
+		constexpr float Height = 720.0f;
+		const float height = std::min(Height, ui.GetSize().y - 24.0f);
+		const UiRect home{ (ui.GetSize().x - Width) * 0.5f, std::max((ui.GetSize().y - height) * 0.5f - 12.0f, 12.0f), Width, height };
 		bool open = true;
 		UiRect content = ui.Window(Ui::MakeId("spellbook"), "Spellbook", home, &open);
 		if (!open)
@@ -1926,20 +2149,21 @@ namespace Game
 			return;
 		}
 		UiDrawList& draw = ui.Draw();
-		draw.TextWrapped(content.CutTop(24.0f), "Everyone throws Ember Bolt with LMB. Choose three more spells for RMB, Q and R: click a slot, then a spell.", Theme::Body(14.5f, Theme::Muted));
-		content.CutTop(8.0f);
-		UiRect left = content.CutLeft(600.0f);
-		content.CutLeft(28.0f);
-		UiRect right = content;
-		DrawSpellPicker(left, m_Client.GetPreferredSpells());
-
-		ui.Separator(right.CutTop(20.0f), "PRACTICE");
-		right.CutTop(8.0f);
-		right.CutTop(draw.TextWrapped(right, "Your spells work everywhere in the Sun's Cradle, with the damage, mana and shoves of a spellbrawl. Try them on the dummies in the pit next to this book: wear one down and it topples, or shove it into the lava and it sinks. Either way a fresh one climbs out a moment later.", Theme::Body(14.5f, Theme::Text)) + 14.0f);
-		ui.Separator(right.CutTop(20.0f), "KEPT FOR EVERY MATCH");
-		right.CutTop(8.0f);
-		right.CutTop(draw.TextWrapped(right, "These spells are saved with your character. Every Spellbrawl starts with them already picked, and you can still swap them in the draft.", Theme::Body(14.5f, Theme::Text)) + 14.0f);
-		draw.TextWrapped(right, "Some dummies are rarer than others. Keep an eye on the pit.", Theme::Body(13.5f, Theme::Faint));
+		const BrawlSpells& spells = m_Client.GetPreferredSpells();
+		if (m_BookSpell == AbilityId::Count)
+			m_BookSpell = spells[0];
+		content = content.Shrink(6.0f, 4.0f);
+		const UiRect footer = content.CutBottom(20.0f);
+		content.CutBottom(12.0f);
+		draw.TextAligned(footer, "Saved with your character, so every Spellbrawl starts with them.   \xC2\xB7   Press B anywhere in the Sun's Cradle to open this book.", Theme::Body(13.5f, Theme::Faint), { 0.0f, 0.5f });
+		DrawSpellSlots(content.CutTop(66.0f), spells);
+		content.CutTop(18.0f);
+		UiRect list = content.CutLeft(330.0f);
+		content.CutLeft(22.0f);
+		ui.Separator(list.CutTop(20.0f), "ALL SPELLS");
+		list.CutTop(10.0f);
+		DrawSpellList(list, spells);
+		DrawSpellPage(content, spells);
 		DrawDraggedSpell();
 	}
 
@@ -3136,8 +3360,8 @@ namespace Game
 					m_GrimoireOpen = true;
 					m_MerchantOpen = false;
 				}
-				const bool rare = card.Kind == RunCardKind::Spell || (card.Kind == RunCardKind::Card && GetCard(card.Upgrade()).Rarity != CardRarity::Common) || (card.Kind == RunCardKind::Rune && GetRune(card.Rune()).Rarity != CardRarity::Common);
-				m_App.GetGameAudio().PlayUi(rare ? Cue::UiRare : Cue::UiReward);
+				const CardRarity rarity = card.Kind == RunCardKind::Card ? GetCard(card.Upgrade()).Rarity : card.Kind == RunCardKind::Rune ? GetRune(card.Rune()).Rarity : card.Kind == RunCardKind::Spell ? CardRarity::Rare : CardRarity::Common;
+				m_App.GetGameAudio().PlayUi(PickCue(rarity));
 			}
 			m_RunPending = choice;
 			m_RunBanishing = false;

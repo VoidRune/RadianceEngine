@@ -639,13 +639,23 @@ namespace Game
 			return 1.0f + TagAffinity * float(kin);
 		};
 		std::vector<Candidate> candidates;
+		std::vector<CardId> aspects;
 		for (const CardDef& card : Cards)
-			if (card.Rarity != CardRarity::Apex && card.Rarity != CardRarity::Forbidden && CardFitsLoadout(loadout, card.Id) && (!m_Rules.RandomSpells || !NeedsChosenSpell(card)))
+		{
+			if (!CardFitsLoadout(loadout, card.Id))
+				continue;
+			if (card.Kind == CardKind::Aspect)
+				aspects.push_back(card.Id);
+			else if (card.Rarity != CardRarity::Apex && card.Rarity != CardRarity::Forbidden && (!m_Rules.RandomSpells || !NeedsChosenSpell(card)))
 				candidates.push_back({ card.Id, size_t(card.Rarity), affinityOf(card) });
+		}
 		Random& random = world.GetRandom();
 		loadout.Offer.fill(CardId::Count);
-		for (size_t slot = 0; slot < CardChoices && !candidates.empty(); slot++)
+		const bool aspect = !aspects.empty() && random.Float() < AspectChance;
+		size_t filled = 0;
+		for (size_t slot = 0; slot < CardChoices - (aspect ? 1 : 0) && !candidates.empty(); slot++)
 		{
+			filled = slot + 1;
 			float affinity[3] = {};
 			for (const Candidate& candidate : candidates)
 				affinity[candidate.Rarity] += candidate.Affinity;
@@ -667,6 +677,8 @@ namespace Game
 			loadout.Offer[slot] = candidates[chosen].Id;
 			candidates.erase(candidates.begin() + ptrdiff_t(chosen));
 		}
+		if (aspect)
+			loadout.Offer[filled] = aspects[random.Below(uint32_t(aspects.size()))];
 		if (m_Rules.Apex && uint32_t(m_Brawl.Round) + 1 >= ApexFromRound && (loadout.Cards & ApexMask) == 0 && random.Float() < ApexChance + ApexCatchUp * behind)
 		{
 			std::vector<std::pair<CardId, float>> apexes;
@@ -939,6 +951,7 @@ namespace Game
 		{
 			const CardMask taken = target.Loadout.Cards;
 			scaled *= (HasCard(taken, CardId::GlassCannon) ? GlassCannonDamageTaken : 1.0f) * (HasCard(taken, CardId::HeavyRobes) ? HeavyRobesDamageTaken : 1.0f);
+			scaled *= (HasCard(taken, CardId::Stoneskin) ? StoneskinDamageTaken : 1.0f) * (HasCard(taken, CardId::RecklessHaste) ? RecklessDamageTaken : 1.0f);
 			if (attacker < MaxPlayers && attacker != victim)
 			{
 				scaled *= float(m_Rules.Damage) / 100.0f;
