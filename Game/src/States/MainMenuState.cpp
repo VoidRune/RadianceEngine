@@ -17,11 +17,12 @@ namespace Game
 {
 	namespace
 	{
-		constexpr float MenuX = 64.0f;
-		constexpr float MenuTop = 300.0f;
+		constexpr float TitleX = 0.062f;
+		constexpr float TitleY = 0.11f;
+		constexpr float MenuX = 0.064f;
+		constexpr float MenuY = 0.34f;
+		constexpr float EntryStep = 76.0f;
 		constexpr float PageX = 648.0f;
-		constexpr float IdleSeconds = 20.0f;
-		constexpr float OrbitHold = 2.5f;
 		constexpr float PageWidth = 480.0f;
 		constexpr float PageTop = 112.0f;
 		constexpr float PageHeight = 676.0f;
@@ -113,76 +114,30 @@ namespace Game
 		if (std::string error = steam.TakeError(); !error.empty())
 			m_Message = std::move(error);
 		const Ui& ui = m_App.GetUi();
-		const glm::vec2 pointer = ui.GetMouse();
-		const glm::vec2 mouse = glm::clamp(pointer / glm::max(ui.GetSize(), glm::vec2(1.0f)) * 2.0f - 1.0f, glm::vec2(-1.0f), glm::vec2(1.0f));
-		m_Parallax += (mouse - m_Parallax) * (1.0f - std::exp(-dt * 1.2f));
 		m_Reveal = std::min(m_Reveal + dt / 0.6f, 1.0f);
 		const bool open = m_Page != Page::None;
 		m_PageShown += (float(open) - m_PageShown) * (1.0f - std::exp(-dt * (open ? 3.2f : 5.0f)));
-
-		const bool rightDown = Rdn::Input::IsKeyDown(Rdn::KeyCode::MouseRight);
-		const bool moved = glm::length(pointer - m_LastPointer) > 0.5f;
-		const bool active = moved || rightDown || Rdn::Input::IsKeyDown(Rdn::KeyCode::MouseLeft) || !Rdn::Input::GetTypedCharacters().empty()
-			|| Rdn::Input::IsKeyPressed(Rdn::KeyCode::Escape) || Rdn::Input::IsKeyPressed(Rdn::KeyCode::Enter) || Rdn::Input::GetScrollVertical() != 0.0f;
-		m_Idle = active ? 0.0f : m_Idle + dt;
-		const bool touring = !open && m_Idle > IdleSeconds;
-		m_Tour += ((touring ? 1.0f : 0.0f) - m_Tour) * (1.0f - std::exp(-dt * (touring ? 0.45f : 6.0f)));
-
-		if (rightDown && (m_Dragging || !ui.WantsMouse()))
-		{
-			if (m_Dragging && dt > 0.0f)
-			{
-				const glm::vec2 step = (pointer - m_LastPointer) * glm::vec2(0.0025f, 0.0018f);
-				m_OrbitTarget += step;
-				m_OrbitFling = glm::mix(m_OrbitFling, step / dt, 1.0f - std::exp(-dt * 12.0f));
-			}
-			m_Dragging = true;
-			m_SinceDrag = 0.0f;
-		}
-		else
-		{
-			m_Dragging = false;
-			m_SinceDrag += dt;
-			m_OrbitTarget += m_OrbitFling * 0.35f * dt;
-			m_OrbitFling *= std::exp(-dt * 3.5f);
-		}
-		m_OrbitTarget.y = std::clamp(m_OrbitTarget.y, -0.55f, 0.7f);
-		const bool returning = !m_Dragging && m_Tour < 0.02f && m_SinceDrag > OrbitHold;
-		if (returning)
-		{
-			const float turns = std::round(m_OrbitTarget.x / 6.2831853f) * 6.2831853f;
-			m_OrbitTarget.x -= turns;
-			m_Orbit.x -= turns;
-			m_OrbitTarget = glm::vec2(0.0f);
-			m_OrbitFling = glm::vec2(0.0f);
-		}
-		const float omega = returning ? 2.4f : 5.5f;
-		const glm::vec2 pull = omega * omega * (m_OrbitTarget - m_Orbit) - 2.0f * omega * m_OrbitVelocity;
-		m_OrbitVelocity += pull * dt;
-		m_Orbit += m_OrbitVelocity * dt;
-
-		m_LastPointer = pointer;
+		m_Click = Rdn::Input::IsKeyPressed(Rdn::KeyCode::MouseLeft) && !ui.WantsMouse();
+		const int event = m_App.GetLaunchOptions().MenuEvent;
+		if (event >= 0 && m_Time >= 1.0f && m_Time - dt < 1.0f)
+			m_App.GetMenuBackdrop().Trigger(BackdropEvent(event));
 	}
 
 	bool MainMenuState::Render(Rdn::RenderGraph& graph, Rdn::RGImage target, Rdn::Extent2D extent, uint32_t frameIndex)
 	{
-		static_assert(uint8_t(Page::Host) == uint8_t(BackdropMood::Kindle) && uint8_t(Page::Settings) == uint8_t(BackdropMood::Attune) && uint8_t(Page::Wardrobe) == uint8_t(BackdropMood::Wardrobe));
+		static constexpr int PageStations[] = { -1, 0, 1, 2, 4, 3 };
 		const Ui& ui = m_App.GetUi();
 		BackdropView view;
 		view.Time = ui.GetTime() + 30.0f;
-		view.Mood = BackdropMood(m_Page);
+		view.Station = m_Hovered >= 0 ? m_Hovered : PageStations[size_t(m_Page)];
+		if (m_App.GetLaunchOptions().MenuHover >= 0)
+			view.Station = m_App.GetLaunchOptions().MenuHover;
 		view.Mouse = ui.GetMouse();
-		view.Parallax = m_Parallax;
-		view.Fade = std::min(m_Time / 1.6f, 1.0f);
+		view.MouseFree = !ui.WantsMouse();
+		view.Click = std::exchange(m_Click, false);
+		view.Pulse = std::exchange(m_Pulse, false);
 		view.UiScale = ui.GetScale();
-		view.Title = m_TitleGlyphs;
-		view.TitleTime = m_Time;
-		view.Cloud = glm::vec4(m_PageRect.X - 34.0f, m_PageRect.Y - 30.0f, m_PageRect.W + 68.0f, m_PageRect.H + 60.0f);
-		view.PageShown = m_PageShown;
-		view.Orbit = m_Orbit;
-		const float tour = glm::smoothstep(0.0f, 1.0f, m_Tour);
-		view.Tour = tour;
-		view.TitleShown = 1.0f - tour;
+		view.Avoid = m_Avoid;
 		return m_App.GetMenuBackdrop().Render(graph, target, extent, frameIndex, view);
 	}
 
@@ -191,31 +146,34 @@ namespace Game
 		RefreshCharacter();
 		Ui& ui = m_App.GetUi();
 		ui.SetMotion(1.0f);
-		ui.SetOpacity(1.0f - glm::smoothstep(0.0f, 1.0f, m_Tour));
 		if (m_Page != Page::None && !ui.WantsKeyboard() && Rdn::Input::IsKeyPressed(Rdn::KeyCode::Escape))
 			OpenPage(Page::None);
+		m_Avoid.clear();
 		ui.SetLayer(UiLayer::Hud);
 		DrawTitle(ui);
-		DrawMenu(ui, { MenuX, MenuTop, 420.0f, ui.GetSize().y - MenuTop - 24.0f });
+		DrawMenu(ui, {});
 		if (m_Page != Page::None)
 		{
 			ui.SetLayer(UiLayer::Windows);
 			DrawPage(ui);
+			if (m_PageShown > 0.5f)
+				m_Avoid.push_back({ m_PageRect, 0.01f });
 		}
 	}
 
 	void MainMenuState::DrawTitle(Ui& ui)
 	{
 		UiDrawList& draw = ui.Draw();
-		const glm::vec2 anchor(MenuX + 300.0f, 140.0f);
-		const UiRect titleRect{ anchor.x - 320.0f, anchor.y - 52.0f, 640.0f, 84.0f };
-		TextStyle title = Theme::Title(58.0f);
+		const glm::vec2 size = ui.GetSize();
+		const UiRect titleRect{ size.x * TitleX, size.y * TitleY, 640.0f, 72.0f };
+		TextStyle title = Theme::Title(64.0f);
 		title.Tracking = 7.0f;
 		title.ShadowColor = UiColor(0.0f);
 		title.GlowColor = UiColor(0.0f);
 		UiDrawList glyphs(draw.GetAssets());
 		glyphs.Reset(ui.GetScale());
-		glyphs.TextAligned(titleRect, "APEX OF MAGIC", title, { 0.5f, 0.5f });
+		glyphs.TextAligned(titleRect, "Apex of Magic", title, { 0.0f, 0.5f });
+		m_Avoid.push_back({ UiRect{ titleRect.X, titleRect.Y, draw.MeasureWidth("Apex of Magic", title), titleRect.H }, 0.03f });
 		m_TitleGlyphs = glyphs.GetPrimitives();
 		m_TitleWarmth.resize(m_TitleGlyphs.size(), 0.0f);
 		const float cooling = std::exp(-ui.GetDeltaTime() * 1.2f);
@@ -232,7 +190,7 @@ namespace Game
 			glyph.Rect.y += (1.0f - ease) * 12.0f;
 			const float flare = std::sin(3.14159265f * std::min(progress * 1.3f, 1.0f));
 			UiPrimitive halo = glyph;
-			const UiColor haloColor = WithAlpha(glm::mix(Hex(0xC8DCFF), Hex(0xFFC27A), warmth), (0.6f * flare + 0.1f * ease + 0.3f * warmth) * ease);
+			const UiColor haloColor = WithAlpha(glm::mix(Hex(0xE6AA5A), Hex(0xFFC27A), warmth), (0.45f * flare + 0.1f * ease + 0.3f * warmth) * ease);
 			halo.Colors.x = PackColor(haloColor);
 			halo.Colors.y = PackColor(haloColor);
 			halo.Params = glm::vec4(0.0f, 0.0f, 9.0f, 0.0f);
@@ -240,79 +198,68 @@ namespace Game
 			halo.Info.w = 255u;
 			draw.Primitive(halo);
 			const float alpha = glm::smoothstep(0.1f, 0.8f, progress);
-			glyph.Colors.x = PackColor(WithAlpha(glm::mix(Hex(0xFFF8EC), Hex(0xFFDDA6), warmth), (0.9f + 0.1f * warmth) * alpha));
-			glyph.Colors.y = PackColor(WithAlpha(glm::mix(Hex(0xEAD7AE), Hex(0xF5B860), warmth), (0.82f + 0.18f * warmth) * alpha));
+			glyph.Colors.x = PackColor(WithAlpha(glm::mix(Hex(0xF4E2B4), Hex(0xFFDDA6), warmth), (0.9f + 0.1f * warmth) * alpha));
+			glyph.Colors.y = PackColor(WithAlpha(glm::mix(Hex(0xD8B572), Hex(0xF5B860), warmth), (0.82f + 0.18f * warmth) * alpha));
 			draw.Primitive(glyph);
 		}
-		ui.Separator({ anchor.x - 140.0f, anchor.y + 40.0f, 280.0f, 10.0f });
 	}
 
 	void MainMenuState::DrawMenu(Ui& ui, UiRect)
 	{
 		UiDrawList& draw = ui.Draw();
-		const float height = ui.GetSize().y;
-		const glm::vec2 hub(-470.0f, height * 0.56f);
-		constexpr float Radius = 640.0f;
-		constexpr float Step = 0.105f;
+		const glm::vec2 size = ui.GetSize();
 		const std::string wanderer = (m_Name.empty() ? std::string("Nameless") : m_Name) + "  \xC2\xB7  " + (m_HasSave && !m_Fresh ? std::string("saved character") : std::string("new wanderer"));
 		struct Entry
 		{
 			Page Target;
 			const char* Title;
 			std::string Subtitle;
-			float Angle;
 		};
 		const Entry entries[] = {
-			{ Page::Host, "Open a Rift", "Host a game for your party", -0.3f },
-			{ Page::Join, "Follow a Rift", "Join a game someone is hosting", -0.3f + Step },
-			{ Page::Character, "The Wanderer", wanderer, -0.3f + Step * 2.0f },
-			{ Page::Wardrobe, "Wardrobe", std::string(GetOutfit(m_Style.Body).Name) + "  \xC2\xB7  " + GetFocus(m_Style.Cast).Name, -0.3f + Step * 3.0f },
-			{ Page::Settings, "Attunement", "Sound, visuals and diagnostics", -0.3f + Step * 4.0f },
-			{ Page::None, "Depart", "Quit to desktop", -0.3f + Step * 5.0f + 0.05f },
+			{ Page::Host, "Open a Rift", "Host a game for your party" },
+			{ Page::Join, "Follow a Rift", "Join a game someone is hosting" },
+			{ Page::Character, "The Wanderer", wanderer },
+			{ Page::Wardrobe, "Wardrobe", std::string(GetOutfit(m_Style.Body).Name) + "  \xC2\xB7  " + GetFocus(m_Style.Cast).Name },
+			{ Page::Settings, "Attunement", "Sound, visuals and diagnostics" },
+			{ Page::None, "Depart", "Quit to desktop" },
 		};
-		const auto direction = [](float angle) { return glm::vec2(std::cos(angle), std::sin(angle)); };
-		const auto entryRect = [&](const Entry& entry)
+		const auto entryRect = [&](size_t index)
 		{
-			const glm::vec2 node = hub + direction(entry.Angle) * Radius;
-			return UiRect{ node.x - 14.0f, node.y - 19.0f, 430.0f, 58.0f };
+			const float y = size.y * MenuY + float(index) * EntryStep + (index + 1 == std::size(entries) ? 14.0f : 0.0f);
+			return UiRect{ size.x * MenuX - 34.0f, y, 430.0f, 72.0f };
 		};
 
-		draw.Rect({ 0.0f, 0.0f, 760.0f, height }, { .Fill = Rgba(0.0f, 0.0f, 0.015f, 0.62f), .FillBottom = Rgba(0.0f, 0.0f, 0.015f, 0.0f), .Horizontal = true });
-		const float intro = glm::smoothstep(0.2f, 2.6f, m_Time);
-		const UiRect orbit = UiRect::Centered(hub, glm::vec2(Radius * 2.0f));
-		draw.Rect(orbit, { .Radius = Radius, .Glow = WithAlpha(Theme::Astral, 0.1f * intro), .GlowSize = 4.0f, .Additive = 1.0f });
-		draw.Rect(orbit, { .Radius = Radius, .Border = WithAlpha(Theme::Accent, 0.32f * intro), .BorderWidth = 1.0f });
-		draw.Rect(orbit.Expand(46.0f), { .Radius = Radius + 46.0f, .Border = WithAlpha(Theme::Edge, 0.12f * intro), .BorderWidth = 1.0f });
-		for (int i = 0; i < 3; i++)
-		{
-			const float angle = std::fmod(m_Time * (0.014f + 0.006f * float(i)) + float(i) * 0.31f, 1.4f) - 0.7f;
-			const float fade = intro * glm::smoothstep(0.7f, 0.5f, std::abs(angle));
-			const glm::vec2 moon = hub + direction(angle) * (Radius + (i == 1 ? 46.0f : 0.0f));
-			draw.Rect(UiRect::Centered(moon, glm::vec2(18.0f)), { .Fill = WithAlpha(Theme::Astral, 0.28f * fade), .Radius = 9.0f, .Softness = 7.0f, .Additive = 1.0f });
-			draw.Rect(UiRect::Centered(moon, glm::vec2(3.0f)), { .Fill = WithAlpha(Lighten(Theme::Astral, 0.6f), 0.9f * fade), .Radius = 1.5f });
-		}
-
+		m_Hovered = -1;
 		for (size_t i = 0; i < std::size(entries); i++)
 		{
 			const Entry& entry = entries[i];
 			const float appear = std::clamp((m_Time - 0.6f - 0.12f * float(i)) / 0.7f, 0.0f, 1.0f);
 			const float ease = 1.0f - (1.0f - appear) * (1.0f - appear);
-			const UiRect rect = entryRect(entry);
+			const UiRect rect = entryRect(i);
+			const bool hovered = rect.Contains(ui.GetMouse());
+			if (hovered)
+				m_Hovered = int(i);
+			const TextStyle titleStyle = Theme::Caps(30.0f, Theme::Text, 2.5f);
+			const float textWidth = std::max(draw.MeasureWidth(entry.Title, titleStyle) + 12.0f, draw.MeasureWidth(entry.Subtitle, Theme::Body(14.5f, Theme::Text)));
+			m_Avoid.push_back({ UiRect{ rect.X + 34.0f, rect.Y + 9.0f, textWidth, 58.0f }, hovered ? 0.04f : 0.016f });
 			draw.PushClip({ rect.X - 20.0f, rect.Y - 14.0f, (rect.W + 40.0f) * ease, rect.H + 28.0f });
 			const bool quit = entry.Target == Page::None;
-			if (ui.MenuEntry(quit ? Ui::MakeId("menu.quit") : Ui::MakeId("menu", i), rect, entry.Title, entry.Subtitle, !quit && m_Page == entry.Target))
+			if (ui.PlainEntry(quit ? Ui::MakeId("menu.quit") : Ui::MakeId("menu", i), rect, entry.Title, entry.Subtitle, !quit && m_Page == entry.Target))
 			{
 				if (quit)
 					m_App.Quit();
 				else
+				{
 					OpenPage(m_Page == entry.Target ? Page::None : entry.Target);
+					m_Pulse = true;
+				}
 			}
 			draw.PopClip();
 		}
 
 		if (!m_Message.empty())
 		{
-			const UiRect last = entryRect(entries[std::size(entries) - 1]);
+			const UiRect last = entryRect(std::size(entries) - 1);
 			const TextStyle style = Theme::Body(15.5f, Hex(0xFFB8C2));
 			const float width = 330.0f;
 			const float lines = float(draw.WrapText(m_Message, style, width).size()) * draw.LineHeight(style);
@@ -322,7 +269,7 @@ namespace Game
 			draw.TextWrapped({ box.X + 18.0f, box.Y + 11.0f, width, lines }, m_Message, style);
 		}
 		if (!m_App.GetSettings().SaveProfiles)
-			draw.Text({ MenuX + 34.0f, ui.GetSize().y - 36.0f }, "Saving is off for this run", Theme::Body(13.5f, Theme::Faint));
+			draw.Text({ size.x * MenuX, size.y - 36.0f }, "Saving is off for this run", Theme::Body(13.5f, Theme::Faint));
 	}
 
 	void MainMenuState::DrawPage(Ui& ui)

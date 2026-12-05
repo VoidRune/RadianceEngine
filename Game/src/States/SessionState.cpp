@@ -3702,7 +3702,7 @@ namespace Game
 				return false;
 			BackdropView view;
 			view.Time = m_App.GetUi().GetTime() + 30.0f;
-			view.Mood = m_Config.Host ? BackdropMood::Kindle : BackdropMood::Seek;
+			view.Station = m_Config.Host ? 0 : 1;
 			view.Dive = m_Time;
 			view.UiScale = m_App.GetUi().GetScale();
 			return m_App.GetMenuBackdrop().Render(graph, target, extent, frameIndex, view);

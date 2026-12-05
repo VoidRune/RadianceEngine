@@ -3,70 +3,52 @@
 #include <RadianceEngine/Graphics/RenderGraph.h>
 #include <RadianceEngine/Graphics/ResourceAllocator.h>
 #include <glm/glm.hpp>
+#include <array>
 #include <cstdint>
-#include <iterator>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
 namespace Game
 {
-	enum class BackdropMood : uint8_t
+	struct BackdropAvoid
 	{
-		Calm,
-		Kindle,
-		Seek,
-		Wanderer,
-		Attune,
-		Wardrobe,
-		Count,
+		UiRect Rect;
+		float Pad = 0.016f;
 	};
-
-	struct CosmosStation
-	{
-		float Yaw = 0.0f;
-		float Pitch = 0.4f;
-		float Distance = 2.3f;
-		glm::vec3 Target{ 0.0f };
-		float Roll = 0.0f;
-		glm::vec2 Frame{ 0.0f };
-		glm::vec3 Tint{ 1.0f };
-		float Exposure = 1.0f;
-	};
-
-	inline constexpr CosmosStation CosmosStations[] = {
-		{ .Yaw = 0.55f, .Pitch = 0.5f, .Distance = 2.35f, .Target = { 0.0f, 0.0f, 0.0f }, .Roll = -0.22f, .Frame = { 0.3f, 0.04f }, .Tint = { 1.0f, 0.97f, 1.0f }, .Exposure = 1.0f },
-		{ .Yaw = 0.95f, .Pitch = 0.42f, .Distance = 2.35f, .Target = { 0.0f, 0.0f, 0.0f }, .Roll = -0.14f, .Frame = { 0.56f, 0.03f }, .Tint = { 1.06f, 0.95f, 0.88f }, .Exposure = 1.0f },
-		{ .Yaw = 1.35f, .Pitch = 0.34f, .Distance = 2.4f, .Target = { 0.0f, 0.0f, 0.0f }, .Roll = -0.06f, .Frame = { 0.58f, 0.02f }, .Tint = { 0.9f, 1.0f, 1.08f }, .Exposure = 1.04f },
-		{ .Yaw = 1.75f, .Pitch = 0.6f, .Distance = 2.3f, .Target = { 0.0f, 0.0f, 0.0f }, .Roll = 0.06f, .Frame = { 0.55f, 0.04f }, .Tint = { 1.04f, 0.92f, 1.06f }, .Exposure = 1.04f },
-		{ .Yaw = 2.55f, .Pitch = 0.72f, .Distance = 2.4f, .Target = { 0.0f, 0.0f, 0.0f }, .Roll = 0.0f, .Frame = { 0.6f, 0.02f }, .Tint = { 0.94f, 0.96f, 1.06f }, .Exposure = 1.02f },
-		{ .Yaw = 2.15f, .Pitch = 0.45f, .Distance = 2.35f, .Target = { 0.0f, 0.0f, 0.0f }, .Roll = 0.1f, .Frame = { 0.57f, 0.03f }, .Tint = { 1.04f, 0.94f, 1.0f }, .Exposure = 1.02f },
-	};
-	static_assert(std::size(CosmosStations) == size_t(BackdropMood::Count));
 
 	struct BackdropView
 	{
 		float Time = 0.0f;
-		BackdropMood Mood = BackdropMood::Calm;
+		int Station = -1;
 		glm::vec2 Mouse{ -1e4f };
-		glm::vec2 Parallax{ 0.0f };
-		float Fade = 1.0f;
+		bool MouseFree = true;
+		bool Click = false;
+		bool Pulse = false;
 		float Dive = 0.0f;
 		float UiScale = 1.0f;
-		std::span<const UiPrimitive> Title;
-		float TitleTime = 0.0f;
-		float TitleShown = 1.0f;
-		glm::vec4 Cloud{ 0.0f };
-		float PageShown = 0.0f;
-		glm::vec2 Orbit{ 0.0f };
-		float Tour = 0.0f;
+		std::span<const BackdropAvoid> Avoid;
+	};
+
+	enum class BackdropEvent : uint8_t
+	{
+		Shape,
+		Cube,
+		Tesseract,
+		Snowflake,
+		Galaxy,
+		Phyllotaxis,
+		Mandelbulb,
+		Spire,
+		Lattice,
 	};
 
 	class MenuBackdrop
 	{
 	public:
-		MenuBackdrop(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format targetFormat, const Rdn::GpuImage* atlas);
+		MenuBackdrop(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format targetFormat);
 		~MenuBackdrop();
 		MenuBackdrop(const MenuBackdrop&) = delete;
 		MenuBackdrop& operator=(const MenuBackdrop&) = delete;
@@ -75,113 +57,244 @@ namespace Game
 		void RenderVeil(Rdn::RenderGraph& graph, Rdn::Extent2D extent, float time);
 		Rdn::RGImage TakeLight() { return std::exchange(m_Light, Rdn::RGImage{}); }
 		void Prebake(Rdn::RenderGraph& graph);
+		void Trigger(BackdropEvent event);
 
 	private:
-		static constexpr int WardenBoneCount = 7;
-		void BakeBand(Rdn::RenderGraph& graph, Rdn::RGImage nebula);
-
 		struct Frame
 		{
-			glm::mat4 ViewProjection;
-			glm::mat4 PreviousViewProjection;
-			glm::vec4 Camera;
-			glm::vec4 Right;
-			glm::vec4 Up;
-			glm::vec4 Forward;
-			glm::vec4 Screen;
-			glm::vec4 Lens;
+			glm::vec4 CamPos;
+			glm::vec4 CamRight;
+			glm::vec4 CamUp;
+			glm::vec4 CamFwd;
+			glm::vec4 PrevPos;
+			glm::vec4 PrevRight;
+			glm::vec4 PrevUp;
+			glm::vec4 PrevFwd;
+			glm::vec4 LightDir;
+			glm::vec4 LightCol;
+			glm::vec4 FillDir;
+			glm::vec4 FillCol;
+			glm::vec4 Pool;
+			glm::vec4 Lr;
+			glm::vec4 Lu;
+			glm::vec4 LExt;
+			glm::vec4 Dof;
+			glm::vec4 Post;
+			glm::vec4 Dust;
+			glm::vec4 Grains;
+			glm::vec4 Sim0;
+			glm::vec4 Sim1;
+			glm::vec4 Sim2;
+			glm::vec4 Sim3;
 			glm::vec4 Mouse;
-			glm::vec4 Tint;
-			glm::vec4 Galaxy;
-			glm::vec4 Title;
-			glm::vec4 Counts;
-			glm::vec4 Cloud;
-			glm::vec4 CloudState;
-			glm::vec4 Warden[11];
-			glm::vec4 WardenBones[WardenBoneCount * 3];
-		};
-
-		struct Glyph
-		{
-			glm::vec4 Rect;
-			glm::vec4 Uv;
-			glm::vec4 Area;
+			glm::vec4 MouseVel;
+			glm::vec4 Shock[4];
+			glm::vec4 Rects[8];
+			glm::vec4 Pads[2];
+			glm::vec4 Stat0;
+			glm::vec4 Stat1;
+			glm::vec4 Stat2;
+			glm::vec4 Stat3;
+			glm::vec4 Fig0;
+			glm::vec4 Fig1;
+			glm::vec4 Src[4];
+			glm::vec4 Wave;
 		};
 
 		struct Camera
 		{
-			float Yaw = 0.0f;
-			float Pitch = 0.0f;
+			glm::vec3 Pos{ 0.0f };
+			glm::vec3 Fwd{ 0.0f, 0.0f, -1.0f };
+			glm::vec3 Right{ 1.0f, 0.0f, 0.0f };
+			glm::vec3 Up{ 0.0f, 1.0f, 0.0f };
+			glm::vec2 Tan{ 1.0f };
+			glm::vec3 Light{ 0.0f, 1.0f, 0.0f };
+			glm::vec3 Fill{ 0.0f, 1.0f, 0.0f };
+			glm::vec2 Pool{ 0.0f };
 			float Distance = 1.0f;
-			glm::vec3 Target{ 0.0f };
-			float Roll = 0.0f;
-			glm::vec2 Frame{ 0.0f };
-			glm::vec3 Tint{ 1.0f };
-			float Exposure = 1.0f;
 		};
 
-		static constexpr uint32_t MaxGlyphs = 48;
+		struct Hit
+		{
+			glm::vec2 Plate{ 0.0f };
+			float Depth = 0.0f;
+		};
+
+		struct Event
+		{
+			int Figure = -1;
+			int Statue = -1;
+		};
+
+		struct Shock
+		{
+			glm::vec2 At{ 0.0f };
+			float Start = 0.0f;
+			float Strength = 0.0f;
+			float Decay = 1.0f;
+		};
+
 		static constexpr Rdn::Format HdrFormat = Rdn::Format::R16G16B16A16_Sfloat;
 		static constexpr Rdn::Format LightFormat = Rdn::Format::R8G8B8A8_Unorm;
+		static constexpr Rdn::Format DepthFormat = Rdn::Format::D32_Sfloat;
 
-		Rdn::Pipeline* CreatePipeline(const char* vertex, const char* fragment, Rdn::Format format, Rdn::BlendMode blend, Rdn::ColorComponent mask = Rdn::ColorComponent::All);
-		Camera Blend(const Camera& from, const Camera& to, float t) const;
-		void UpdateCamera(const BackdropView& view, float dt);
-		void LoadWarden();
-		void PoseWarden(float time, float tour, float lean, glm::vec4* rows, glm::vec4* curls) const;
+		Rdn::Pipeline* CreatePipeline(const char* vertex, const char* fragment, std::vector<Rdn::Format> formats, Rdn::BlendMode blend, Rdn::Format depth = Rdn::Format::Undefined, Rdn::CompareOperation compare = Rdn::CompareOperation::Less);
+		Rdn::ComputePipeline* CreateCompute(const char* path);
+		void CreateHistory(Rdn::Extent2D size);
+		Camera MakeCamera(float aspect) const;
+		std::optional<Hit> ScreenHit(const Camera& camera, glm::vec2 screen) const;
+		void Intro();
+		void NextShape(const Event* force);
+		void StepShape(float dt);
+		void AddShock(glm::vec2 at, float strength, float decay);
+		void Govern(float dt);
+		void Update(float dt, const Camera& camera, const BackdropView& view, Rdn::Extent2D extent);
 
 		Rdn::Device& m_Device;
 		Rdn::ResourceAllocator& m_Allocator;
 		Rdn::Format m_Format;
-		const Rdn::GpuImage* m_Atlas = nullptr;
 		std::vector<std::unique_ptr<Rdn::Shader>> m_Shaders;
 		std::vector<std::unique_ptr<Rdn::Pipeline>> m_Pipelines;
-		Rdn::Pipeline* m_Bake = nullptr;
-		Rdn::Pipeline* m_Sky = nullptr;
-		Rdn::Pipeline* m_Points = nullptr;
+		std::vector<std::unique_ptr<Rdn::ComputePipeline>> m_Computes;
+		Rdn::ComputePipeline* m_Seed = nullptr;
+		Rdn::ComputePipeline* m_Wave = nullptr;
+		Rdn::ComputePipeline* m_Amp = nullptr;
+		Rdn::ComputePipeline* m_Norm = nullptr;
+		Rdn::ComputePipeline* m_Figure = nullptr;
+		Rdn::ComputePipeline* m_Sim = nullptr;
+		Rdn::ComputePipeline* m_Splat = nullptr;
+		Rdn::ComputePipeline* m_BlurX = nullptr;
+		Rdn::ComputePipeline* m_BlurY = nullptr;
+		Rdn::ComputePipeline* m_Down = nullptr;
+		Rdn::ComputePipeline* m_StatueBake = nullptr;
+		Rdn::ComputePipeline* m_GrainPrep = nullptr;
+		Rdn::Pipeline* m_Shadow = nullptr;
+		Rdn::Pipeline* m_Plate = nullptr;
+		Rdn::Pipeline* m_StatueBack = nullptr;
+		Rdn::Pipeline* m_Grain = nullptr;
+		Rdn::Pipeline* m_DofPrep = nullptr;
+		Rdn::Pipeline* m_DofGather = nullptr;
+		Rdn::Pipeline* m_Taa = nullptr;
+		Rdn::Pipeline* m_DofComp = nullptr;
+		Rdn::Pipeline* m_Dust = nullptr;
+		Rdn::Pipeline* m_Vol = nullptr;
+		Rdn::Pipeline* m_VolComp = nullptr;
+		Rdn::Pipeline* m_BloomDown = nullptr;
+		Rdn::Pipeline* m_BloomUp = nullptr;
 		Rdn::Pipeline* m_Composite = nullptr;
 		Rdn::Pipeline* m_LightPass = nullptr;
-		Rdn::Pipeline* m_Bloom = nullptr;
 		Rdn::Pipeline* m_Veil = nullptr;
-		std::unique_ptr<Rdn::GpuImage> m_Nebula;
-		std::unique_ptr<Rdn::Sampler> m_Sampler;
-		std::unique_ptr<Rdn::Sampler> m_ClampSampler;
-		std::unique_ptr<Rdn::GpuRingBuffer> m_Buffer;
-		std::unique_ptr<Rdn::GpuBuffer> m_Warden;
-		uint32_t m_NebulaSize = 2048;
-		uint32_t m_BakeBands = 1;
-		uint32_t m_BakedBands = 0;
-		uint32_t m_GalaxyStars = 200000;
-		uint32_t m_DustMotes = 3000;
-		uint32_t m_TitleMotes = 260;
-		uint32_t m_WardenStars = 320000;
-		uint32_t m_WardenCount = 0;
-		glm::vec3 m_WardenLow{ 0.0f };
-		glm::vec3 m_WardenExtent{ 1.0f };
-		glm::vec3 m_WardenEyes[2]{};
-		glm::vec3 m_WardenJoints[2][3]{};
-		struct WardenHand
-		{
-			glm::vec3 Wrist{ 0.0f };
-			glm::vec3 Along{ 0.0f, -1.0f, 0.0f };
-			glm::vec3 Palm{ 1.0f, 0.0f, 0.0f };
-			float Knuckle = 0.0f;
-			float Middle = 0.0f;
-		};
-		WardenHand m_WardenHands[2]{};
-		float m_Scale = 1.0f;
-		float m_Quality = 1.0f;
+
+		std::unique_ptr<Rdn::Sampler> m_Linear;
+		std::unique_ptr<Rdn::Sampler> m_Nearest;
+		std::unique_ptr<Rdn::GpuRingBuffer> m_FrameBuffer;
+		std::unique_ptr<Rdn::GpuBuffer> m_Grains;
+		std::unique_ptr<Rdn::GpuBuffer> m_Draws;
+		std::unique_ptr<Rdn::GpuBuffer> m_WaveState;
+		std::unique_ptr<Rdn::GpuBuffer> m_Globals;
+		std::unique_ptr<Rdn::GpuBuffer> m_Splats;
+		std::unique_ptr<Rdn::GpuBuffer> m_Blur;
+		std::unique_ptr<Rdn::GpuBuffer> m_Statue;
+		std::unique_ptr<Rdn::GpuImage> m_AmpImage;
+		std::unique_ptr<Rdn::GpuImage> m_FigureImage;
+		std::array<std::unique_ptr<Rdn::GpuImage>, 3> m_Height;
+		std::array<std::unique_ptr<Rdn::GpuImage>, 2> m_History;
+		Rdn::Extent2D m_HistorySize{};
+		uint32_t m_HistoryIndex = 0;
 		bool m_Ready = false;
 
-		Camera m_From;
-		Camera m_Shown;
-		BackdropMood m_Mood = BackdropMood::Calm;
-		float m_Flight = 1.0f;
+		uint32_t m_GrainWidth = 1024;
+		float m_Scale = 1.0f;
+		int m_Tier = 2;
+		bool m_TierLocked = false;
+		float m_GovernTime = 0.0f;
+		uint32_t m_GovernFrames = 0;
+
+		bool m_NeedSeed = true;
+		bool m_ResetHeight = true;
+		uint32_t m_SeedCount = 0;
+		int m_BakeKind = -1;
+		int m_BakedKind = -1;
+
+		float m_Clock = 0.0f;
 		float m_LastTime = -1.0f;
-		glm::vec2 m_Mouse{ -1e4f };
-		float m_Stir = 0.0f;
-		glm::mat4 m_PreviousViewProjection{ 1.0f };
-		bool m_HasPrevious = false;
+		std::array<float, 5> m_Station{};
+		std::array<float, 5> m_StationVelocity{};
+		float m_Swirl = 0.006f;
+		float m_SwirlAngle = 0.0f;
+		double m_Phase1 = 0.0;
+		double m_Phase2 = 0.0;
+		float m_Om = 1.0f;
+		float m_Energy = 0.0f;
+		float m_IntroTime = 0.0f;
+		float m_RiftTime = -1.0f;
+		float m_Flare = 0.0f;
+		float m_Levitate = 0.0f;
+		float m_FocusZ = 1.5f;
+		float m_FocusTarget = 1.5f;
+		float m_Surge = 0.0f;
+		float m_Gamma = 0.2f;
+		float m_LockRate = 0.0f;
+		float m_PullK = 1.5f;
+		float m_GlowK = 1.0f;
+		float m_Beat = 1.0f;
+		uint32_t m_FrameCount = 0;
+		bool m_HistoryValid = false;
+		Camera m_PreviousCamera;
+		Camera m_LastCamera;
+		bool m_HasCamera = false;
+
+		struct
+		{
+			float K = 0.0f;
+			float Target = 0.0f;
+			int Kind = 0;
+			glm::vec2 Centre{ 0.0f };
+			float Start = 0.0f;
+			uint32_t Next = 0;
+		} m_Fig;
+
+		struct
+		{
+			int Index = -1;
+			int Phase = 0;
+			float Start = 0.0f;
+			float Timer = 0.0f;
+			float Target = 1.0f;
+			uint32_t Count = 0;
+			bool Structure = false;
+			Event Pending;
+		} m_Shape;
+
+		struct
+		{
+			int Mode = 0;
+			float Start = 0.0f;
+			float Collapse = 0.0f;
+			int Kind = 0;
+			glm::vec3 Base{ 0.0f };
+		} m_Stat;
+
+		std::vector<Shock> m_Shocks;
+		std::array<glm::vec4, 4> m_ShockData{};
+		std::vector<Event> m_Triggers;
+
+		glm::vec2 m_MouseScreen{ 0.6f, 0.5f };
+		glm::vec2 m_MouseRaw{ -1e4f };
+		float m_LastMove = -100.0f;
+		bool m_MouseInside = false;
+		glm::vec2 m_Plough{ 0.0f };
+		glm::vec2 m_PloughVelocity{ 0.0f };
+		glm::vec2 m_PloughScreen{ 0.6f, 0.5f };
+		float m_PloughStrength = 0.0f;
+		float m_Dive = 0.0f;
+
+		std::array<glm::vec4, 4> m_Sources{};
+		float m_WaveDebt = 0.0f;
+		std::vector<glm::vec4> m_WaveSteps;
+		std::array<glm::vec4, 8> m_Rects{};
+		std::array<float, 8> m_Pads{};
+		uint32_t m_RectCount = 0;
 		Rdn::RGImage m_Light;
 	};
 }

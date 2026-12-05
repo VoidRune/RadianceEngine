@@ -351,7 +351,7 @@ namespace Game
 		}
 		m_Ui = std::make_unique<Ui>(*m_UiAssets, *m_Window);
 		m_Performance = std::make_unique<PerformanceWindow>();
-		m_MenuBackdrop = std::make_unique<MenuBackdrop>(*m_Device, *m_Allocator, m_PresentQueue->GetSurfaceFormat(), m_UiRenderer->GetTexture(m_UiAssets->GetAtlasTexture()));
+		m_MenuBackdrop = std::make_unique<MenuBackdrop>(*m_Device, *m_Allocator, m_PresentQueue->GetSurfaceFormat());
 		if (options.Shadows)
 			m_Settings.Shadows = ShadowQuality(*options.Shadows);
 		if (options.Grass)

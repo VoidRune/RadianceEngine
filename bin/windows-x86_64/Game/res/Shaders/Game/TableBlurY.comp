@@ -1,0 +1,24 @@
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(std430, set = 0, binding = 7) writeonly buffer SplatBuffer { uint Splat[]; };
+layout(std430, set = 0, binding = 8) readonly buffer BlurBuffer { float Blur[]; };
+layout(set = 0, binding = 9, r16f) uniform image2D Height;
+layout(push_constant) uniform Pass { float K; } pass;
+
+const int HRES = 2048;
+
+float S(ivec2 c) { return Blur[clamp(c.y, 0, HRES - 1) * HRES + c.x]; }
+
+void main()
+{
+	ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+	float s = S(c) * 0.333;
+	s += (S(c + ivec2(0, 1)) + S(c - ivec2(0, 1))) * 0.2355;
+	s += (S(c + ivec2(0, 2)) + S(c - ivec2(0, 2))) * 0.0831;
+	s += (S(c + ivec2(0, 3)) + S(c - ivec2(0, 3))) * 0.0146;
+	float h = pass.K >= 1.0 ? s : mix(imageLoad(Height, c).r, s, pass.K);
+	imageStore(Height, c, vec4(h));
+	Splat[c.y * HRES + c.x] = 0u;
+}

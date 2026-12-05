@@ -1,0 +1,20 @@
+#version 450
+#include "Table.glsl"
+
+layout(local_size_x = 256) in;
+
+layout(std430, set = 0, binding = 6) readonly buffer GrainBuffer { vec4 Grain[]; };
+layout(std430, set = 0, binding = 7) buffer SplatBuffer { uint Splat[]; };
+
+const int HRES = 2048;
+
+void main()
+{
+	uint id = gl_GlobalInvocationID.x;
+	if (id >= uGrainCount) return;
+	vec4 A = Grain[2u * id];
+	if (A.z > 0.004) return;
+	ivec2 px = ivec2(floor((A.xy * 0.5 + 0.5) * float(HRES)));
+	if (any(lessThan(px, ivec2(0))) || any(greaterThanEqual(px, ivec2(HRES)))) return;
+	atomicAdd(Splat[px.y * HRES + px.x], 1u);
+}

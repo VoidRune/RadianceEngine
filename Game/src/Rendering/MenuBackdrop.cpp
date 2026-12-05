@@ -1,91 +1,162 @@
 #include "MenuBackdrop.h"
 #include <RadianceEngine/Core/Log.h>
 #include <RadianceEngine/Graphics/ShaderCompiler.h>
-#include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <fstream>
-#include <vector>
 
 namespace Game
 {
 	namespace
 	{
-		constexpr float FlightSeconds = 1.8f;
-		constexpr float FieldOfView = 0.82f;
-		constexpr float WardenScale = 5.4f;
-		constexpr float WardenDepth = 1.62f;
-		constexpr glm::vec3 HandCentre{ 0.125f, -0.05f, 0.3f };
-		constexpr glm::vec2 HandReach{ 0.75f, 0.65f };
-		constexpr float HandTilt = 0.35f;
-		constexpr float HandFacing = 0.08f;
-		constexpr float HandScale = 1.0f;
-		constexpr glm::vec2 HandCurl{ -0.6f, -0.25f };
+		constexpr float PH = 1.6f;
+		constexpr float SimDt = 0.004f;
+		constexpr float BaseOm = 24.0f;
+		constexpr float ShockSpeed = 0.45f;
+		constexpr float ShapeEvery = 14.0f;
+		constexpr float PullK = 1.5f;
+		constexpr float HMax = 0.035f;
+		constexpr float Fov = 0.62f;
+		constexpr float Near = 0.05f;
+		constexpr float Far = 12.0f;
+		constexpr uint32_t Hres = 2048;
+		constexpr uint32_t WaveCells = 256 * 256;
+		constexpr uint32_t StatueSlots = 1024 * 256;
+		constexpr uint32_t DustCount = 30000;
+		constexpr Rdn::Extent2D ShadowSize{ 2048, 1024 };
+		constexpr float StatueScale = 0.5f;
+		constexpr float StatueBuild = 4.5f;
+		constexpr float FigureScale = 0.34f;
 
-		struct PassConstants
+		constexpr std::array<float, 5> IdleStation{ 0.0f, 0.88f, 1.5f, 0.32f, 0.0f };
+		constexpr std::array<float, 5> Stations[] = {
+			{ 0.15f, 1.08f, 1.22f, 0.22f, -0.05f },
+			{ 0.55f, 0.80f, 1.42f, 0.34f, 0.25f },
+			{ -0.5f, 0.94f, 1.32f, 0.30f, 0.35f },
+			{ 0.95f, 0.76f, 1.55f, 0.36f, -0.2f },
+			{ -0.85f, 1.0f, 1.4f, 0.30f, 0.15f },
+			{ 0.25f, 0.68f, 1.8f, 0.38f, 0.1f },
+		};
+		constexpr glm::vec2 IdleMotion{ 0.006f, 1.0f };
+		constexpr glm::vec2 Motions[] = { { 0.016f, 1.0f }, { -0.016f, 1.0f }, { 0.024f, 1.0f }, { -0.024f, 1.0f }, { 0.01f, 1.0f }, { 0.0f, 0.15f } };
+		constexpr float ShapeList[] = { 0.818f, 1.046f, 0.913f, 1.198f, 0.970f, 1.312f };
+		constexpr glm::vec2 StatueHeights[] = { { 0.12f, 1.08f }, { 0.0f, 1.19f }, { 0.06f, 0.94f } };
+
+		struct WaveStep
 		{
-			uint32_t Kind = 0;
-			uint32_t Count = 0;
-			uint32_t Band = 0;
-			uint32_t Bands = 1;
+			float S1;
+			float S2;
+			float C1;
+			float C2;
+			uint32_t Read;
 		};
 
-		float Smoother(float t)
+		float Smooth(float e0, float e1, float x)
 		{
-			t = std::clamp(t, 0.0f, 1.0f);
-			return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+			const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
+			return t * t * (3.0f - 2.0f * t);
 		}
 
-		glm::vec3 WardenTurn(glm::vec3 v, float yaw, float lean, float roll)
+		float Damp(float dt, float rate)
 		{
-			v = glm::vec3(v.x * std::cos(roll) - v.y * std::sin(roll), v.x * std::sin(roll) + v.y * std::cos(roll), v.z);
-			v = glm::vec3(v.x, v.y * std::cos(lean) + v.z * std::sin(lean), -v.y * std::sin(lean) + v.z * std::cos(lean));
-			return glm::vec3(v.x * std::cos(yaw) + v.z * std::sin(yaw), v.y, -v.x * std::sin(yaw) + v.z * std::cos(yaw));
+			return 1.0f - std::exp(-dt * rate);
+		}
+
+		Rdn::BufferWrite Storage(uint32_t binding, const Rdn::GpuBuffer& buffer)
+		{
+			return Rdn::BufferWrite(binding, Rdn::DescriptorType::StorageBuffer, buffer.GetHandle(), 0, buffer.GetSize());
+		}
+
+		Rdn::ImageWrite StorageImage(uint32_t binding, const Rdn::PassContext& context, Rdn::RGImage image)
+		{
+			return Rdn::ImageWrite(binding, Rdn::DescriptorType::StorageImage, context.GetImageView(image), Rdn::ImageLayout::General);
 		}
 	}
 
-	MenuBackdrop::MenuBackdrop(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format targetFormat, const Rdn::GpuImage* atlas)
-		: m_Device(device), m_Allocator(allocator), m_Format(targetFormat), m_Atlas(atlas)
+	MenuBackdrop::MenuBackdrop(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format targetFormat)
+		: m_Device(device), m_Allocator(allocator), m_Format(targetFormat)
 	{
 		if (device.GetProperties().Integrated)
 		{
+			m_GrainWidth = 724;
 			m_Scale = 0.75f;
-			m_Quality = 0.0f;
-			m_NebulaSize = 1024;
-			m_BakeBands = 32;
-			m_GalaxyStars = 60000;
-			m_DustMotes = 1400;
-			m_TitleMotes = 180;
-			m_WardenStars = 60000;
+			m_Tier = 0;
 		}
-		m_Bake = CreatePipeline("res/Shaders/Game/Composite.vert", "res/Shaders/Game/CosmosBake.frag", HdrFormat, Rdn::BlendMode::Opaque);
-		m_Sky = CreatePipeline("res/Shaders/Game/Composite.vert", "res/Shaders/Game/Cosmos.frag", HdrFormat, Rdn::BlendMode::Opaque);
-		m_Points = CreatePipeline("res/Shaders/Game/CosmosPoints.vert", "res/Shaders/Game/CosmosPoints.frag", HdrFormat, Rdn::BlendMode::Additive);
-		m_Composite = CreatePipeline("res/Shaders/Game/Composite.vert", "res/Shaders/Game/CosmosComposite.frag", targetFormat, Rdn::BlendMode::Opaque);
-		m_LightPass = CreatePipeline("res/Shaders/Game/Composite.vert", "res/Shaders/Game/CosmosLight.frag", LightFormat, Rdn::BlendMode::Opaque);
-		m_Bloom = CreatePipeline("res/Shaders/Game/Composite.vert", "res/Shaders/Game/CosmosBloom.frag", HdrFormat, Rdn::BlendMode::Opaque);
-		m_Veil = CreatePipeline("res/Shaders/Game/Composite.vert", "res/Shaders/Game/CosmosVeil.frag", HdrFormat, Rdn::BlendMode::Opaque);
-		if (!m_Bake || !m_Sky || !m_Points || !m_Composite || !m_LightPass || !m_Bloom || !m_Veil || !m_Atlas)
+		m_Station = IdleStation;
+		m_LockRate = SimDt / 1.5f;
+
+		m_Seed = CreateCompute("res/Shaders/Game/TableSeed.comp");
+		m_Wave = CreateCompute("res/Shaders/Game/TableWave.comp");
+		m_Amp = CreateCompute("res/Shaders/Game/TableAmp.comp");
+		m_Norm = CreateCompute("res/Shaders/Game/TableNorm.comp");
+		m_Figure = CreateCompute("res/Shaders/Game/TableFigure.comp");
+		m_Sim = CreateCompute("res/Shaders/Game/TableSim.comp");
+		m_Splat = CreateCompute("res/Shaders/Game/TableSplat.comp");
+		m_BlurX = CreateCompute("res/Shaders/Game/TableBlurX.comp");
+		m_BlurY = CreateCompute("res/Shaders/Game/TableBlurY.comp");
+		m_Down = CreateCompute("res/Shaders/Game/TableDown.comp");
+		m_StatueBake = CreateCompute("res/Shaders/Game/TableStatue.comp");
+		m_GrainPrep = CreateCompute("res/Shaders/Game/TableGrainPrep.comp");
+		const char* screen = "res/Shaders/Game/Composite.vert";
+		m_Shadow = CreatePipeline("res/Shaders/Game/TableShadow.vert", "res/Shaders/Game/TableShadow.frag", {}, Rdn::BlendMode::Opaque, DepthFormat);
+		m_Plate = CreatePipeline(screen, "res/Shaders/Game/TablePlate.frag", { HdrFormat }, Rdn::BlendMode::Opaque, DepthFormat, Rdn::CompareOperation::Always);
+		m_StatueBack = CreatePipeline(screen, "res/Shaders/Game/TableStatueBack.frag", { HdrFormat }, Rdn::BlendMode::Opaque, DepthFormat);
+		m_Grain = CreatePipeline("res/Shaders/Game/TableGrain.vert", "res/Shaders/Game/TableGrain.frag", { HdrFormat }, Rdn::BlendMode::Opaque, DepthFormat);
+		m_DofPrep = CreatePipeline(screen, "res/Shaders/Game/TableDofPrep.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
+		m_DofGather = CreatePipeline(screen, "res/Shaders/Game/TableDofGather.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
+		m_Taa = CreatePipeline(screen, "res/Shaders/Game/TableTaa.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
+		m_DofComp = CreatePipeline(screen, "res/Shaders/Game/TableDofComp.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
+		m_Dust = CreatePipeline("res/Shaders/Game/TableDust.vert", "res/Shaders/Game/TableDust.frag", { HdrFormat }, Rdn::BlendMode::Additive);
+		m_Vol = CreatePipeline(screen, "res/Shaders/Game/TableVol.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
+		m_VolComp = CreatePipeline(screen, "res/Shaders/Game/TableVolComp.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
+		m_BloomDown = CreatePipeline(screen, "res/Shaders/Game/TableBloomDown.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
+		m_BloomUp = CreatePipeline(screen, "res/Shaders/Game/TableBloomUp.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
+		m_Composite = CreatePipeline(screen, "res/Shaders/Game/TableComposite.frag", { targetFormat }, Rdn::BlendMode::Opaque);
+		m_LightPass = CreatePipeline(screen, "res/Shaders/Game/TableLight.frag", { LightFormat }, Rdn::BlendMode::Opaque);
+		m_Veil = CreatePipeline(screen, "res/Shaders/Game/CosmosVeil.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
+		const bool computes = m_Seed && m_Wave && m_Amp && m_Norm && m_Figure && m_Sim && m_Splat && m_BlurX && m_BlurY && m_Down && m_StatueBake && m_GrainPrep;
+		const bool graphics = m_Shadow && m_Plate && m_StatueBack && m_Grain && m_DofPrep && m_DofGather && m_Taa && m_DofComp && m_Dust && m_Vol && m_VolComp && m_BloomDown && m_BloomUp && m_Composite && m_LightPass && m_Veil;
+		if (!computes || !graphics)
 		{
-			RDN_LOG_ERROR("The cosmos shaders failed to compile, the menu falls back to a flat background");
+			RDN_LOG_ERROR("The sand table shaders failed to compile, the menu falls back to a flat background");
 			return;
 		}
-		m_Nebula = std::make_unique<Rdn::GpuImage>();
-		m_Allocator.CreateGpuImage(m_Nebula.get(), Rdn::GpuImageDesc{ .ImageSize = { m_NebulaSize, m_NebulaSize, 1 }, .Format = HdrFormat, .UsageFlags = Rdn::ImageUsage::Sampled | Rdn::ImageUsage::ColorAttachment });
-		m_Sampler = std::make_unique<Rdn::Sampler>();
-		m_Allocator.CreateSampler(m_Sampler.get(), Rdn::SamplerDesc{ .AddressMode = Rdn::SamplerAddressMode::ClampToEdge });
-		m_ClampSampler = std::make_unique<Rdn::Sampler>();
-		m_Allocator.CreateSampler(m_ClampSampler.get(), Rdn::SamplerDesc{ .AddressMode = Rdn::SamplerAddressMode::ClampToEdge });
-		m_Buffer = std::make_unique<Rdn::GpuRingBuffer>();
-		m_Allocator.CreateGpuRingBuffer(m_Buffer.get(), Rdn::GpuRingBufferDesc{
-			.ElementSize = uint32_t(sizeof(Frame) + MaxGlyphs * sizeof(Glyph)),
+
+		m_Linear = std::make_unique<Rdn::Sampler>();
+		m_Allocator.CreateSampler(m_Linear.get(), Rdn::SamplerDesc{ .AddressMode = Rdn::SamplerAddressMode::ClampToEdge });
+		m_Nearest = std::make_unique<Rdn::Sampler>();
+		m_Allocator.CreateSampler(m_Nearest.get(), Rdn::SamplerDesc{ .MinFilter = Rdn::Filter::Nearest, .MagFilter = Rdn::Filter::Nearest, .AddressMode = Rdn::SamplerAddressMode::ClampToEdge });
+		m_FrameBuffer = std::make_unique<Rdn::GpuRingBuffer>();
+		m_Allocator.CreateGpuRingBuffer(m_FrameBuffer.get(), Rdn::GpuRingBufferDesc{
+			.ElementSize = uint32_t(sizeof(Frame)),
 			.ElementCount = m_Device.GetFramesInFlightCount(),
 			.UsageFlags = Rdn::BufferUsage::StorageBuffer,
 			.MemoryProperty = Rdn::MemoryProperty::HostVisible | Rdn::MemoryProperty::HostCoherent,
 			.Mapped = true,
 		});
-		LoadWarden();
+		const uint64_t grains = uint64_t(m_GrainWidth) * m_GrainWidth;
+		const auto buffer = [&](std::unique_ptr<Rdn::GpuBuffer>& target, uint64_t size)
+		{
+			target = std::make_unique<Rdn::GpuBuffer>();
+			m_Allocator.CreateGpuBuffer(target.get(), Rdn::GpuBufferDesc{ .Size = size, .UsageFlags = Rdn::BufferUsage::StorageBuffer | Rdn::BufferUsage::TransferDst, .MemoryProperty = Rdn::MemoryProperty::DeviceLocal });
+		};
+		buffer(m_Grains, grains * 2 * sizeof(glm::vec4));
+		buffer(m_Draws, grains * 3 * sizeof(glm::vec4));
+		buffer(m_WaveState, uint64_t(WaveCells) * 3 * sizeof(glm::vec4));
+		buffer(m_Globals, sizeof(glm::vec4));
+		buffer(m_Splats, uint64_t(Hres) * Hres * sizeof(uint32_t));
+		buffer(m_Blur, uint64_t(Hres) * Hres * sizeof(float));
+		buffer(m_Statue, uint64_t(StatueSlots) * 2 * sizeof(glm::vec4));
+		const auto image = [&](std::unique_ptr<Rdn::GpuImage>& target, uint32_t size, Rdn::Format format)
+		{
+			target = std::make_unique<Rdn::GpuImage>();
+			m_Allocator.CreateGpuImage(target.get(), Rdn::GpuImageDesc{ .ImageSize = { size, size, 1 }, .Format = format, .UsageFlags = Rdn::ImageUsage::Storage | Rdn::ImageUsage::Sampled | Rdn::ImageUsage::TransferDst });
+		};
+		image(m_AmpImage, 64, Rdn::Format::R32_Sfloat);
+		image(m_FigureImage, 256, Rdn::Format::R16G16_Sfloat);
+		image(m_Height[0], Hres, Rdn::Format::R16_Sfloat);
+		image(m_Height[1], Hres / 2, Rdn::Format::R16_Sfloat);
+		image(m_Height[2], Hres / 16, Rdn::Format::R16_Sfloat);
 		m_Ready = true;
 	}
 
@@ -94,21 +165,24 @@ namespace Game
 		m_Device.WaitIdle();
 		for (const std::unique_ptr<Rdn::Pipeline>& pipeline : m_Pipelines)
 			m_Allocator.ReleaseResource(pipeline.get());
+		for (const std::unique_ptr<Rdn::ComputePipeline>& pipeline : m_Computes)
+			m_Allocator.ReleaseResource(pipeline.get());
 		for (const std::unique_ptr<Rdn::Shader>& shader : m_Shaders)
 			m_Allocator.ReleaseResource(shader.get());
-		if (m_Nebula)
-			m_Allocator.ReleaseResource(m_Nebula.get());
-		if (m_Sampler)
-			m_Allocator.ReleaseResource(m_Sampler.get());
-		if (m_ClampSampler)
-			m_Allocator.ReleaseResource(m_ClampSampler.get());
-		if (m_Buffer)
-			m_Allocator.ReleaseResource(m_Buffer.get());
-		if (m_Warden)
-			m_Allocator.ReleaseResource(m_Warden.get());
+		for (Rdn::Sampler* sampler : { m_Linear.get(), m_Nearest.get() })
+			if (sampler)
+				m_Allocator.ReleaseResource(sampler);
+		if (m_FrameBuffer)
+			m_Allocator.ReleaseResource(m_FrameBuffer.get());
+		for (Rdn::GpuBuffer* buffer : { m_Grains.get(), m_Draws.get(), m_WaveState.get(), m_Globals.get(), m_Splats.get(), m_Blur.get(), m_Statue.get() })
+			if (buffer)
+				m_Allocator.ReleaseResource(buffer);
+		for (Rdn::GpuImage* image : { m_AmpImage.get(), m_FigureImage.get(), m_Height[0].get(), m_Height[1].get(), m_Height[2].get(), m_History[0].get(), m_History[1].get() })
+			if (image)
+				m_Allocator.ReleaseResource(image);
 	}
 
-	Rdn::Pipeline* MenuBackdrop::CreatePipeline(const char* vertex, const char* fragment, Rdn::Format format, Rdn::BlendMode blend, Rdn::ColorComponent mask)
+	Rdn::Pipeline* MenuBackdrop::CreatePipeline(const char* vertex, const char* fragment, std::vector<Rdn::Format> formats, Rdn::BlendMode blend, Rdn::Format depth, Rdn::CompareOperation compare)
 	{
 		Rdn::ShaderDesc vertexDesc;
 		Rdn::ShaderDesc fragmentDesc;
@@ -122,138 +196,50 @@ namespace Game
 			stages[desc == &vertexDesc ? 0 : 1] = m_Shaders.back().get();
 		}
 		m_Pipelines.push_back(std::make_unique<Rdn::Pipeline>());
-		const bool descriptors = std::string_view(fragment).find("CosmosBake") == std::string_view::npos && std::string_view(fragment).find("CosmosVeil") == std::string_view::npos;
+		const bool veil = std::string_view(fragment).find("CosmosVeil") != std::string_view::npos;
 		m_Allocator.CreatePipeline(m_Pipelines.back().get(), Rdn::PipelineDesc{
 			.ShaderStages = { stages[0], stages[1] },
 			.CullMode = Rdn::CullMode::None,
-			.DepthTest = false,
-			.DepthWrite = false,
+			.DepthTest = depth != Rdn::Format::Undefined,
+			.DepthWrite = depth != Rdn::Format::Undefined,
+			.DepthCompareOp = compare,
 			.Blend = blend,
-			.ColorAttachmentFormats = { format },
-			.ColorWriteMasks = { mask },
-			.PushDescriptorSets = descriptors ? std::vector<uint32_t>{ 0 } : std::vector<uint32_t>{},
+			.ColorAttachmentFormats = std::move(formats),
+			.DepthAttachmentFormat = depth,
+			.PushDescriptorSets = veil ? std::vector<uint32_t>{} : std::vector<uint32_t>{ 0 },
 		});
 		return m_Pipelines.back().get();
 	}
 
-	void MenuBackdrop::LoadWarden()
+	Rdn::ComputePipeline* MenuBackdrop::CreateCompute(const char* path)
 	{
-		struct Header
-		{
-			char Magic[4];
-			uint32_t Count;
-			float Low[3];
-			float Extent[3];
-			float Eyes[6];
-			float Joints[18];
-		} header{};
-		float hands[24]{};
-		std::vector<uint32_t> words;
-		std::ifstream file("res/Cosmos/Warden.bin", std::ios::binary);
-		if (file.read(reinterpret_cast<char*>(&header), sizeof(header)) && std::memcmp(header.Magic, "WRD3", 4) == 0 && header.Count > 0 && file.read(reinterpret_cast<char*>(hands), sizeof(hands)))
-		{
-			words.resize(size_t(header.Count) * 3);
-			if (!file.read(reinterpret_cast<char*>(words.data()), std::streamsize(words.size() * sizeof(uint32_t))))
-				words.clear();
-		}
-		if (words.empty())
-		{
-			RDN_LOG_WARNING("res/Cosmos/Warden.bin is missing or damaged, the menu shows no warden");
-			words.assign(3, 0u);
-		}
-		else
-		{
-			m_WardenCount = header.Count;
-			m_WardenLow = glm::vec3(header.Low[0], header.Low[1], header.Low[2]);
-			m_WardenExtent = glm::vec3(header.Extent[0], header.Extent[1], header.Extent[2]);
-			m_WardenEyes[0] = glm::vec3(header.Eyes[0], header.Eyes[1], header.Eyes[2]);
-			m_WardenEyes[1] = glm::vec3(header.Eyes[3], header.Eyes[4], header.Eyes[5]);
-			for (int side = 0; side < 2; side++)
-			{
-				for (int joint = 0; joint < 3; joint++)
-					m_WardenJoints[side][joint] = glm::vec3(header.Joints[side * 9 + joint * 3], header.Joints[side * 9 + joint * 3 + 1], header.Joints[side * 9 + joint * 3 + 2]);
-				const float* h = hands + side * 12;
-				m_WardenHands[side] = { glm::vec3(h[0], h[1], h[2]), glm::normalize(glm::vec3(h[3], h[4], h[5])), glm::normalize(glm::vec3(h[6], h[7], h[8])), h[9], h[10] };
-			}
-			m_WardenStars = std::min(m_WardenStars, m_WardenCount);
-		}
-		const uint64_t size = words.size() * sizeof(uint32_t);
-		m_Warden = std::make_unique<Rdn::GpuBuffer>();
-		m_Allocator.CreateGpuBuffer(m_Warden.get(), Rdn::GpuBufferDesc{ .Size = size, .UsageFlags = Rdn::BufferUsage::StorageBuffer | Rdn::BufferUsage::TransferDst, .MemoryProperty = Rdn::MemoryProperty::DeviceLocal });
-		Rdn::GpuBuffer staging;
-		m_Allocator.CreateGpuBuffer(&staging, Rdn::GpuBufferDesc{ .Size = size, .UsageFlags = Rdn::BufferUsage::TransferSrc, .MemoryProperty = Rdn::MemoryProperty::HostVisible | Rdn::MemoryProperty::HostCoherent, .Mapped = true });
-		staging.Write(words.data(), size);
-		m_Device.ImmediateSubmit([&](Rdn::CommandBuffer& cmd) { cmd.CopyBuffer(staging.GetHandle(), m_Warden->GetHandle(), size); });
-		m_Allocator.ReleaseResource(&staging);
+		Rdn::ShaderDesc desc;
+		if (!Rdn::ShaderCompiler::Compile(path, desc))
+			return nullptr;
+		m_Shaders.push_back(std::make_unique<Rdn::Shader>());
+		m_Allocator.CreateShader(m_Shaders.back().get(), desc);
+		m_Computes.push_back(std::make_unique<Rdn::ComputePipeline>());
+		m_Allocator.CreateComputePipeline(m_Computes.back().get(), Rdn::ComputePipelineDesc{ .ComputeShader = m_Shaders.back().get(), .PushDescriptorSets = { 0 } });
+		return m_Computes.back().get();
 	}
 
-	void MenuBackdrop::PoseWarden(float time, float tour, float lean, glm::vec4* rows, glm::vec4* curls) const
+	void MenuBackdrop::CreateHistory(Rdn::Extent2D size)
 	{
-		const auto store = [rows](int bone, const glm::mat4& m)
+		if (m_History[0] && m_HistorySize == size)
+			return;
+		if (m_History[0])
 		{
-			for (int row = 0; row < 3; row++)
-				rows[bone * 3 + row] = glm::vec4(m[0][row], m[1][row], m[2][row], m[3][row]);
-		};
-		const auto arc = [](glm::vec3 from, glm::vec3 to)
-		{
-			from = glm::normalize(from);
-			to = glm::normalize(to);
-			const glm::vec3 axis = glm::cross(from, to);
-			const float length = glm::length(axis);
-			if (length < 1e-5f)
-				return glm::mat4(1.0f);
-			return glm::rotate(glm::mat4(1.0f), std::atan2(length, glm::dot(from, to)), axis / length);
-		};
-		const auto basis = [](glm::vec3 along, glm::vec3 palm)
-		{
-			along = glm::normalize(along);
-			palm = glm::normalize(palm - along * glm::dot(palm, along));
-			return glm::mat3(glm::cross(along, palm), along, palm);
-		};
-		store(0, glm::mat4(1.0f));
-		const glm::vec3 up(0.0f, std::cos(lean), std::sin(lean));
-		const glm::vec3 level(0.0f, -std::sin(lean), std::cos(lean));
-		for (int side = 0; side < 2; side++)
-		{
-			const float sign = side == 0 ? -1.0f : 1.0f;
-			const float phase = float(side) * 1.9f;
-			const glm::vec3 inward(-sign, 0.0f, 0.0f);
-			const WardenHand& rest = m_WardenHands[side];
-			const glm::vec3 palmUp = glm::normalize(up + inward * HandTilt + level * HandFacing);
-			const glm::vec3 reach = glm::normalize(level * HandReach.x + inward * HandReach.y);
-			const glm::mat3 turn = basis(reach, palmUp) * glm::transpose(basis(rest.Along, rest.Palm));
-			glm::vec3 centre = HandCentre + glm::vec3(0.006f * std::sin(time * 0.37f + phase), 0.008f * std::sin(time * 0.43f + phase), 0.005f * std::sin(time * 0.29f + phase));
-			centre.x *= sign;
-			centre.x += sign * 0.01f * tour;
-			const glm::vec3 wrist = centre - reach * (rest.Middle * HandScale);
-			glm::mat4 hand = glm::translate(glm::mat4(1.0f), wrist) * glm::mat4(turn) * glm::scale(glm::mat4(1.0f), glm::vec3(HandScale)) * glm::translate(glm::mat4(1.0f), -rest.Wrist);
-
-			const glm::vec3 shoulder = m_WardenJoints[side][0];
-			const glm::vec3 elbowRest = m_WardenJoints[side][1];
-			const glm::vec3 wristRest = m_WardenJoints[side][2];
-			const float upperLength = glm::length(elbowRest - shoulder);
-			const float foreLength = glm::length(wristRest - elbowRest);
-			const glm::vec3 toWrist = wrist - shoulder;
-			const float distance = std::max(glm::length(toWrist), 1e-4f);
-			const float stretch = std::max(1.0f, distance / ((upperLength + foreLength) * 0.995f));
-			const float a = upperLength * stretch;
-			const float b = foreLength * stretch;
-			const glm::vec3 direction = toWrist / distance;
-			const glm::vec3 pole = glm::vec3(sign * 0.6f, -0.8f, -0.2f);
-			const glm::vec3 bend = glm::normalize(pole - direction * glm::dot(pole, direction));
-			const float along = (a * a - b * b + distance * distance) / (2.0f * distance);
-			const glm::vec3 elbow = shoulder + direction * along + bend * std::sqrt(std::max(a * a - along * along, 0.0f));
-			const glm::mat4 scale = glm::scale(glm::mat4(1.0f), glm::vec3(stretch));
-			const int base = 1 + side * 3;
-			store(base, glm::translate(glm::mat4(1.0f), shoulder) * arc(elbowRest - shoulder, elbow - shoulder) * scale * glm::translate(glm::mat4(1.0f), -shoulder));
-			store(base + 1, glm::translate(glm::mat4(1.0f), elbow) * arc(wristRest - elbowRest, wrist - elbow) * scale * glm::translate(glm::mat4(1.0f), -elbowRest));
-			store(base + 2, hand);
-
-			const float breathe = std::sin(time * 0.5f + phase);
-			const float curl = HandCurl.x + (HandCurl.y - HandCurl.x) * tour + 0.07f * breathe;
-			curls[side * 2] = glm::vec4(rest.Wrist + rest.Along * rest.Knuckle, curl);
-			curls[side * 2 + 1] = glm::vec4(glm::normalize(glm::cross(rest.Along, rest.Palm)), 0.0f);
+			m_Device.WaitIdle();
+			for (std::unique_ptr<Rdn::GpuImage>& image : m_History)
+				m_Allocator.ReleaseResource(image.get());
 		}
+		for (std::unique_ptr<Rdn::GpuImage>& image : m_History)
+		{
+			image = std::make_unique<Rdn::GpuImage>();
+			m_Allocator.CreateGpuImage(image.get(), Rdn::GpuImageDesc{ .ImageSize = { size.Width, size.Height, 1 }, .Format = HdrFormat, .UsageFlags = Rdn::ImageUsage::ColorAttachment | Rdn::ImageUsage::Sampled });
+		}
+		m_HistorySize = size;
+		m_HistoryValid = false;
 	}
 
 	void MenuBackdrop::RenderVeil(Rdn::RenderGraph& graph, Rdn::Extent2D extent, float time)
@@ -262,7 +248,7 @@ namespace Game
 		if (!m_Ready || extent.Width == 0 || extent.Height == 0)
 			return;
 		const Rdn::RGImage veil = graph.CreateImage("Pause veil", Rdn::RGImageDesc{ .Size = { std::max(extent.Width / 4u, 1u), std::max(extent.Height / 4u, 1u), 1 }, .Format = HdrFormat });
-		const glm::vec4 constants(time, float(extent.Width) / float(extent.Height), m_Quality, 0.0f);
+		const glm::vec4 constants(time, float(extent.Width) / float(extent.Height), m_Tier >= 2 ? 1.0f : 0.0f, 0.0f);
 		graph.AddPass("Pause veil", Rdn::PassType::Graphics,
 			[&](Rdn::PassBuilder& builder)
 			{
@@ -277,71 +263,297 @@ namespace Game
 		m_Light = veil;
 	}
 
-	MenuBackdrop::Camera MenuBackdrop::Blend(const Camera& from, const Camera& to, float t) const
+	void MenuBackdrop::Prebake(Rdn::RenderGraph&)
 	{
-		const float s = Smoother(t);
+	}
+
+	void MenuBackdrop::Trigger(BackdropEvent event)
+	{
+		Event pending;
+		if (event >= BackdropEvent::Cube && event <= BackdropEvent::Phyllotaxis)
+			pending.Figure = int(event) - int(BackdropEvent::Cube);
+		else if (event >= BackdropEvent::Mandelbulb)
+			pending.Statue = int(event) - int(BackdropEvent::Mandelbulb);
+		m_Triggers.push_back(pending);
+	}
+
+	MenuBackdrop::Camera MenuBackdrop::MakeCamera(float aspect) const
+	{
+		const float re = m_RiftTime >= 0.0f ? Smooth(0.0f, 1.0f, std::min((m_Clock - m_RiftTime) / 3.4f, 1.0f)) : 0.0f;
+		const auto [yo, pitch0, dist0, shift, far] = m_Station;
+		const float t = m_Clock;
+		const float base = 0.6f + t * 0.012f;
+		const float yaw = base + yo + (m_MouseScreen.x - 0.6f) * 0.03f;
+		const float pitch = pitch0 + (m_MouseScreen.y - 0.5f) * 0.02f + re * (1.3f - pitch0);
+		const float distance = std::lerp(dist0, 0.45f, re);
+		const glm::vec3 up(0.0f, 1.0f, 0.0f);
+		const glm::vec3 dir(std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw));
+		const glm::vec3 right0 = glm::normalize(glm::cross(-dir, up));
+		const glm::vec3 back = glm::normalize(glm::vec3(-dir.x, 0.0f, -dir.z));
+		const glm::vec3 target = right0 * (-shift * (1.0f - re)) + back * (far * (1.0f - re));
 		Camera camera;
-		camera.Yaw = from.Yaw + std::remainder(to.Yaw - from.Yaw, 6.2831853f) * s;
-		camera.Pitch = std::lerp(from.Pitch, to.Pitch, s);
-		camera.Distance = std::exp(std::lerp(std::log(from.Distance), std::log(to.Distance), s));
-		camera.Target = glm::mix(from.Target, to.Target, s);
-		camera.Roll = std::lerp(from.Roll, to.Roll, s);
-		camera.Frame = glm::mix(from.Frame, to.Frame, s);
-		camera.Tint = glm::mix(from.Tint, to.Tint, s);
-		camera.Exposure = std::lerp(from.Exposure, to.Exposure, s);
+		camera.Pos = target + dir * distance;
+		camera.Fwd = glm::normalize(target - camera.Pos);
+		camera.Right = glm::normalize(glm::cross(camera.Fwd, up));
+		camera.Up = glm::cross(camera.Right, camera.Fwd);
+		const float ty = std::tan(Fov * 0.5f);
+		camera.Tan = glm::vec2(ty * aspect, ty);
+		const float ly = base + yo * 0.5f + 0.35f * std::sin(t * 0.1f);
+		const glm::vec3 lightBack(-std::sin(ly), 0.0f, -std::cos(ly));
+		const glm::vec3 lightRight = glm::normalize(glm::cross(lightBack, up));
+		camera.Light = glm::normalize(lightBack * 0.72f + lightRight * 0.5f + glm::vec3(0.0f, 0.27f, 0.0f));
+		camera.Fill = glm::normalize(lightBack * -0.6f + lightRight * -0.5f + glm::vec3(0.0f, 0.6f, 0.0f));
+		camera.Pool = glm::vec2(target.x + lightBack.x * 0.25f + lightRight.x * 0.2f, target.z + lightBack.z * 0.25f + lightRight.z * 0.2f);
+		camera.Distance = distance;
 		return camera;
 	}
 
-	void MenuBackdrop::UpdateCamera(const BackdropView& view, float dt)
+	std::optional<MenuBackdrop::Hit> MenuBackdrop::ScreenHit(const Camera& camera, glm::vec2 screen) const
 	{
-		const CosmosStation& station = CosmosStations[size_t(view.Mood)];
-		const Camera goal{ station.Yaw, station.Pitch, station.Distance, station.Target, station.Roll, station.Frame, station.Tint, station.Exposure };
-		if (m_LastTime < 0.0f)
-		{
-			m_Mood = view.Mood;
-			m_From = goal;
-			m_Shown = goal;
-			m_Flight = 1.0f;
-			return;
-		}
-		if (view.Mood != m_Mood)
-		{
-			m_Mood = view.Mood;
-			m_From = m_Shown;
-			m_Flight = 0.0f;
-		}
-		m_Flight = std::min(m_Flight + dt / FlightSeconds, 1.0f);
-		m_Shown = Blend(m_From, goal, m_Flight);
+		const glm::vec2 n(screen.x * 2.0f - 1.0f, 1.0f - screen.y * 2.0f);
+		const glm::vec3 rd = glm::normalize(camera.Fwd + camera.Right * (n.x * camera.Tan.x) + camera.Up * (n.y * camera.Tan.y));
+		if (rd.y > -0.01f)
+			return std::nullopt;
+		const glm::vec3 p = camera.Pos + rd * (-camera.Pos.y / rd.y);
+		return Hit{ glm::vec2(p.x, p.z) / PH, glm::dot(p - camera.Pos, camera.Fwd) };
 	}
 
-	void MenuBackdrop::Prebake(Rdn::RenderGraph& graph)
+	void MenuBackdrop::Intro()
 	{
-		if (m_Ready && m_BakedBands < m_BakeBands)
-			BakeBand(graph, graph.ImportImage("Cosmos nebula", m_Nebula.get()));
+		m_NeedSeed = true;
+		m_SeedCount++;
+		m_IntroTime = m_Clock;
+		m_Energy = 0.0f;
+		m_Shape.Timer = 0.0f;
+		m_Stat.Mode = 0;
 	}
 
-	void MenuBackdrop::BakeBand(Rdn::RenderGraph& graph, Rdn::RGImage nebula)
+	void MenuBackdrop::AddShock(glm::vec2 at, float strength, float decay)
 	{
-		if (m_BakedBands >= m_BakeBands)
+		m_Shocks.push_back({ at, m_Clock, strength, decay });
+		if (m_Shocks.size() > 4)
+			m_Shocks.erase(m_Shocks.begin());
+	}
+
+	void MenuBackdrop::NextShape(const Event* force)
+	{
+		if (m_Shape.Phase != 0 || m_RiftTime >= 0.0f)
 			return;
-		const uint32_t band = m_BakedBands++;
-		const uint32_t bands = m_BakeBands;
-		const uint32_t nebulaSize = m_NebulaSize;
-		graph.AddPass("Cosmos nebula bake", Rdn::PassType::Graphics,
-			[&](Rdn::PassBuilder& builder)
+		const bool busy = m_Fig.Target > 0.0f || m_Stat.Mode == 1;
+		m_Shape.Structure = force ? true : busy ? false : ++m_Shape.Count % 3 == 0;
+		if (m_Shape.Structure)
+		{
+			static constexpr Event Structures[] = { { -1, 2 }, { 0, -1 }, { -1, 0 }, { 3, -1 }, { -1, 1 }, { 1, -1 }, { 4, -1 } };
+			m_Shape.Pending = force ? *force : Structures[m_Fig.Next++ % std::size(Structures)];
+		}
+		else
+		{
+			m_Shape.Index = (m_Shape.Index + 1) % int(std::size(ShapeList));
+			m_Shape.Target = ShapeList[m_Shape.Index];
+		}
+		m_Shape.Phase = 1;
+		m_Shape.Start = m_Clock;
+		m_Shape.Timer = 0.0f;
+	}
+
+	void MenuBackdrop::StepShape(float dt)
+	{
+		m_Surge = 0.0f;
+		m_Gamma = 0.2f;
+		m_LockRate = SimDt / 1.5f;
+		m_PullK = PullK;
+		m_Fig.K = std::lerp(m_Fig.K, m_Fig.Target, Damp(dt, 2.5f));
+		if (m_Stat.Mode == 2 && m_Clock - m_Stat.Collapse > 5.5f)
+			m_Stat.Mode = 0;
+		const float hold = m_Fig.Target > 0.0f ? 1.2f : m_Stat.Mode == 1 ? 1.3f : 1.0f;
+		if (m_Shape.Phase == 0)
+		{
+			m_Shape.Timer += dt;
+			if (m_Shape.Timer > ShapeEvery * hold && m_Clock - m_IntroTime > 6.0f)
+				NextShape(nullptr);
+			return;
+		}
+		const float s = m_Clock - m_Shape.Start;
+		if (m_Shape.Phase == 1)
+		{
+			m_Surge = Smooth(0.0f, 0.35f, s);
+			m_Gamma = std::lerp(0.2f, 1.6f, Smooth(0.0f, 0.4f, s));
+			m_LockRate = SimDt / 0.4f;
+			if (s > 0.6f)
 			{
-				builder.AddColorAttachment(nebula, band == 0 ? Rdn::AttachmentLoadOp::Clear : Rdn::AttachmentLoadOp::Load, Rdn::AttachmentStoreOp::Store, { 0.0f, 0.0f, 0.0f, 0.0f });
-				builder.NeverCull();
-			},
-			[this, band, bands, nebulaSize](Rdn::CommandBuffer& cmd, const Rdn::PassContext&)
+				if (m_Shape.Structure && m_Shape.Pending.Figure >= 0)
+				{
+					const std::optional<Hit> hit = ScreenHit(m_LastCamera, { 0.63f, 0.55f });
+					m_Fig.Target = 1.0f;
+					m_Fig.Kind = m_Shape.Pending.Figure;
+					m_Fig.Centre = hit ? hit->Plate : glm::vec2(0.0f);
+					m_Fig.Start = m_Clock;
+				}
+				else if (m_Shape.Structure)
+				{
+					const std::optional<Hit> hit = ScreenHit(m_LastCamera, { 0.6f, 0.66f });
+					m_BakeKind = m_Shape.Pending.Statue;
+					m_Stat.Mode = 1;
+					m_Stat.Start = m_Clock;
+					m_Stat.Kind = m_Shape.Pending.Statue;
+					m_Stat.Base = hit ? glm::vec3(hit->Plate.x * PH, 0.0f, hit->Plate.y * PH) : glm::vec3(0.0f);
+				}
+				else
+				{
+					m_Om = m_Shape.Target;
+					m_Fig.Target = 0.0f;
+					if (m_Stat.Mode == 1)
+					{
+						m_Stat.Mode = 2;
+						m_Stat.Collapse = m_Clock;
+					}
+				}
+				m_Shape.Phase = 2;
+			}
+		}
+		else
+		{
+			const float u = s - 0.6f;
+			m_Surge = 1.0f - Smooth(0.0f, 0.7f, u);
+			m_Gamma = std::lerp(1.6f, 0.2f, Smooth(0.3f, 2.6f, u));
+			m_LockRate = SimDt / std::lerp(0.4f, 1.5f, Smooth(0.5f, 3.0f, u));
+			m_PullK = std::lerp(3.5f, PullK, Smooth(0.8f, 3.4f, u));
+			if (u > 3.4f)
+				m_Shape.Phase = 0;
+		}
+	}
+
+	void MenuBackdrop::Govern(float dt)
+	{
+		if (m_TierLocked)
+			return;
+		m_GovernTime += dt;
+		m_GovernFrames++;
+		if (m_GovernTime < 2.5f)
+			return;
+		const float fps = float(m_GovernFrames) / m_GovernTime;
+		m_GovernTime = 0.0f;
+		m_GovernFrames = 0;
+		if (fps < 48.0f && m_Tier > 0 && m_Clock - m_IntroTime > 5.0f)
+		{
+			m_Tier--;
+			RDN_LOG("Menu backdrop runs at {:.0f} fps, atmosphere lowered to tier {}", fps, m_Tier);
+		}
+	}
+
+	void MenuBackdrop::Update(float dt, const Camera& camera, const BackdropView& view, Rdn::Extent2D extent)
+	{
+		m_LastCamera = camera;
+		Govern(dt);
+		const int station = view.Station >= 0 && view.Station < int(std::size(Stations)) ? view.Station : -1;
+		const std::array<float, 5>& goal = station >= 0 ? Stations[station] : IdleStation;
+		const glm::vec2 motion = station >= 0 ? Motions[station] : IdleMotion;
+		constexpr float W = 1.4f;
+		for (size_t k = 0; k < 5; k++)
+		{
+			m_StationVelocity[k] += ((goal[k] - m_Station[k]) * W * W - 2.0f * W * m_StationVelocity[k]) * dt;
+			m_Station[k] += m_StationVelocity[k] * dt;
+		}
+		m_Swirl = std::lerp(m_Swirl, motion.x, Damp(dt, 0.6f));
+		m_SwirlAngle += m_Swirl * dt;
+		StepShape(dt);
+		const float t = m_Clock;
+		const float introEnergy = Smooth(1.0f, 4.5f, t - m_IntroTime);
+		m_Beat = 0.85f + 0.15f * std::exp(-std::fmod(t, 2.4f) * 2.2f);
+		m_Energy = std::lerp(m_Energy, motion.y * introEnergy, Damp(dt, 1.5f));
+		for (int i = 0; i < 4; i++)
+		{
+			if (i == 0)
+				m_Sources[i] = glm::vec4(0.06f * std::sin(t * 0.007f), 0.06f * std::cos(t * 0.006f), 1.0f, 0.0f);
+			else
 			{
-				const uint32_t height = (nebulaSize + bands - 1) / bands;
-				cmd.SetScissor(0, int32_t(band * height), nebulaSize, height);
-				const PassConstants constants{ 0, 0, band, bands };
-				cmd.BindPipeline(m_Bake->GetHandle());
-				cmd.PushConstants(Rdn::ShaderStage::Vertex | Rdn::ShaderStage::Fragment, m_Bake->GetLayout(), &constants, sizeof(constants));
-				cmd.Draw(3, 1, 0, 0);
-			});
+				const float angle = m_SwirlAngle + float(i) * 2.1f + 0.3f * std::sin(t * 0.005f * float(i) + float(i));
+				m_Sources[i] = glm::vec4(0.55f * std::cos(angle), 0.55f * std::sin(angle), 0.24f, 0.0f);
+			}
+		}
+		m_WaveSteps.clear();
+		m_WaveDebt += dt * 60.0f * 20.0f;
+		const int steps = std::min(int(m_WaveDebt / 2.0f) * 2, 30);
+		m_WaveDebt = std::min(m_WaveDebt - float(steps), 2.0f);
+		for (int s = 0; s < steps; s++)
+		{
+			m_Phase1 += double(BaseOm * m_Om * SimDt);
+			m_Phase2 += double(BaseOm * m_Om * 1.5f * SimDt);
+			m_WaveSteps.push_back(glm::vec4(float(std::sin(m_Phase1)), float(std::sin(m_Phase2)), float(std::cos(m_Phase1)), float(std::cos(m_Phase2))));
+		}
+
+		const std::optional<Hit> hit = ScreenHit(camera, m_MouseScreen);
+		const std::optional<Hit> previous = ScreenHit(camera, m_PloughScreen);
+		m_PloughScreen = m_MouseScreen;
+		if (hit)
+		{
+			m_Plough = hit->Plate;
+			glm::vec2 velocity(0.0f);
+			if (previous)
+				velocity = (hit->Plate - previous->Plate) / std::max(dt, 1e-3f);
+			const float speed = glm::length(velocity);
+			if (speed > 1.5f)
+				velocity *= 1.5f / speed;
+			m_PloughVelocity = glm::mix(m_PloughVelocity, velocity, Damp(dt, 12.0f));
+		}
+		m_PloughStrength = std::lerp(m_PloughStrength, hit && m_MouseInside && m_Clock - m_LastMove < 0.2f ? 1.0f : 0.0f, Damp(dt, 10.0f));
+		if (view.Click && hit && m_RiftTime < 0.0f)
+			AddShock(m_Plough, 0.55f, 3.2f);
+
+		if (m_RiftTime >= 0.0f)
+		{
+			const float rt = m_Clock - m_RiftTime;
+			m_Levitate = Smooth(0.3f, 2.0f, rt) * (1.0f - Smooth(3.6f, 3.9f, rt));
+			m_Flare = Smooth(2.4f, 3.4f, rt) * (1.0f - Smooth(3.9f, 4.9f, rt));
+			if (rt > 3.9f && rt - dt <= 3.9f)
+				Intro();
+			if (rt > 4.9f)
+			{
+				m_RiftTime = -1.0f;
+				m_Flare = 0.0f;
+				m_Levitate = 0.0f;
+			}
+		}
+		std::erase_if(m_Shocks, [&](const Shock& shock) { return shock.Strength * std::exp(-(m_Clock - shock.Start) * shock.Decay) < 0.04f; });
+		m_ShockData = {};
+		for (size_t i = 0; i < m_Shocks.size(); i++)
+		{
+			const float age = m_Clock - m_Shocks[i].Start;
+			m_ShockData[i] = glm::vec4(m_Shocks[i].At, ShockSpeed * age, m_Shocks[i].Strength * std::exp(-age * m_Shocks[i].Decay));
+		}
+
+		const bool rested = m_Clock - m_LastMove > 0.4f;
+		if (hit && m_MouseInside)
+		{
+			if (rested)
+				m_FocusTarget = hit->Depth;
+		}
+		else
+			m_FocusTarget = camera.Distance;
+		if (m_Stat.Mode == 1 && m_Clock - m_Stat.Start > 1.0f)
+		{
+			const glm::vec2 heights = StatueHeights[m_Stat.Kind];
+			const float y = 0.5f * (heights.x + heights.y) * StatueScale;
+			m_FocusTarget = glm::dot(glm::vec3(m_Stat.Base.x, y, m_Stat.Base.z) - camera.Pos, camera.Fwd);
+		}
+		m_FocusZ = std::lerp(m_FocusZ, m_FocusTarget, Damp(dt, 1.4f));
+
+		m_RectCount = 0;
+		if (m_RiftTime < 0.0f && m_Dive <= 0.0f)
+		{
+			const glm::vec2 scale = glm::vec2(view.UiScale) / glm::vec2(float(extent.Width), float(extent.Height));
+			for (const BackdropAvoid& avoid : view.Avoid)
+			{
+				if (m_RectCount >= m_Rects.size())
+					break;
+				const glm::vec2 low = glm::vec2(avoid.Rect.X, avoid.Rect.Y) * scale;
+				const glm::vec2 high = glm::vec2(avoid.Rect.X + avoid.Rect.W, avoid.Rect.Y + avoid.Rect.H) * scale;
+				m_Rects[m_RectCount] = glm::vec4(low.x, 1.0f - high.y, high.x, 1.0f - low.y);
+				m_Pads[m_RectCount] = avoid.Pad;
+				m_RectCount++;
+			}
+		}
+		m_GlowK = m_Beat * (0.6f + 0.4f * m_Energy) * (1.0f + 0.4f * m_Levitate);
 	}
 
 	bool MenuBackdrop::Render(Rdn::RenderGraph& graph, Rdn::RGImage target, Rdn::Extent2D extent, uint32_t frameIndex, const BackdropView& view)
@@ -349,228 +561,518 @@ namespace Game
 		m_Light = {};
 		if (!m_Ready || extent.Width == 0 || extent.Height == 0)
 			return false;
-		const float dt = m_LastTime < 0.0f ? 0.0f : std::clamp(view.Time - m_LastTime, 0.0f, 0.1f);
-		UpdateCamera(view, dt);
+		const bool resumed = m_LastTime >= 0.0f && view.Time - m_LastTime > 1.0f;
+		const float dt = m_LastTime < 0.0f ? 1.0f / 60.0f : std::clamp(view.Time - m_LastTime, 0.0f, 0.1f);
 		m_LastTime = view.Time;
+		m_Clock += dt;
+		if (resumed || m_SeedCount == 0)
+			Intro();
 
-		const Rdn::Extent2D size{ std::max(uint32_t(float(extent.Width) * m_Scale), 1u), std::max(uint32_t(float(extent.Height) * m_Scale), 1u) };
-		const float pixelsPerUnit = view.UiScale * float(size.Width) / float(extent.Width);
-		const glm::vec2 mouse = view.Mouse * pixelsPerUnit;
 		const bool mouseValid = view.Mouse.x > -1e3f;
-		if (mouseValid && m_Mouse.x > -1e3f)
-			m_Stir += glm::length(mouse - m_Mouse) * 0.0035f / std::max(pixelsPerUnit, 0.1f);
-		m_Stir = std::min(m_Stir * std::exp(-dt * 1.6f), 1.6f);
-		m_Mouse = mouseValid ? mouse : glm::vec2(-1e4f);
-
-		const float dive = 1.0f - std::exp(-view.Dive * 0.75f);
-		Camera camera = m_Shown;
-		camera.Yaw += view.Time * 0.0085f + view.Parallax.x * 0.05f + view.Dive * 0.22f;
-		camera.Yaw += view.Orbit.x + view.Tour * 0.16f * std::sin(view.Time * 0.045f);
-		const float homeYaw = CosmosStations[0].Yaw + view.Time * 0.0085f;
-		const float homePitch = CosmosStations[0].Pitch;
-		const glm::vec3 behind = -WardenDepth * glm::vec3(std::cos(homePitch) * std::sin(homeYaw), std::sin(homePitch), std::cos(homePitch) * std::cos(homeYaw));
-		const float lean = homePitch;
-		const float wardenRoll = CosmosStations[0].Roll * (1.0f - 0.6f * view.Tour);
-		camera.Pitch = std::lerp(camera.Pitch, homePitch + 0.05f * std::sin(view.Time * 0.043f), view.Tour) + view.Orbit.y;
-		camera.Distance = std::lerp(camera.Distance, 2.2f + 0.12f * std::sin(view.Time * 0.031f), view.Tour);
-		camera.Frame = glm::mix(camera.Frame, glm::vec2(0.0f, 0.2f), view.Tour);
-		camera.Roll *= 1.0f - 0.6f * view.Tour;
-		camera.Pitch = std::clamp(camera.Pitch + 0.03f * std::sin(view.Time * 0.071f) - view.Parallax.y * 0.03f, -1.35f, 1.35f);
-		camera.Distance *= 1.0f + 0.025f * std::sin(view.Time * 0.053f + 1.3f);
-		camera.Distance *= std::lerp(1.0f, 0.16f, dive);
-		camera.Target = glm::mix(camera.Target, glm::vec3(0.0f), dive);
-		camera.Frame = glm::mix(camera.Frame, glm::vec2(0.0f), dive);
-		const glm::vec3 position = camera.Target + camera.Distance * glm::vec3(std::cos(camera.Pitch) * std::sin(camera.Yaw), std::sin(camera.Pitch), std::cos(camera.Pitch) * std::cos(camera.Yaw));
-		const glm::vec3 forward = glm::normalize(camera.Target - position);
-		glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
-		glm::vec3 up = glm::cross(right, forward);
-		const float roll = camera.Roll + view.Parallax.x * 0.015f;
-		const glm::vec3 rolledRight = right * std::cos(roll) + up * std::sin(roll);
-		up = glm::cross(rolledRight, forward);
-		right = rolledRight;
-		const float tanY = std::tan(FieldOfView * 0.5f) * (1.0f + 0.35f * dive);
-		const float aspect = float(size.Width) / float(size.Height);
-		const float tanX = tanY * aspect;
-
-		glm::mat4 viewMatrix(1.0f);
-		viewMatrix[0] = glm::vec4(right.x, up.x, -forward.x, 0.0f);
-		viewMatrix[1] = glm::vec4(right.y, up.y, -forward.y, 0.0f);
-		viewMatrix[2] = glm::vec4(right.z, up.z, -forward.z, 0.0f);
-		viewMatrix[3] = glm::vec4(-glm::dot(right, position), -glm::dot(up, position), glm::dot(forward, position), 1.0f);
-		glm::mat4 projection(0.0f);
-		projection[0][0] = 1.0f / tanX;
-		projection[1][1] = -1.0f / tanY;
-		projection[2][0] = -camera.Frame.x;
-		projection[2][1] = -camera.Frame.y;
-		projection[2][3] = -1.0f;
-		projection[2][2] = 0.0f;
-		projection[3][2] = 0.001f;
-		const glm::mat4 viewProjection = projection * viewMatrix;
-		if (!m_HasPrevious)
-			m_PreviousViewProjection = viewProjection;
-
-		const float flash = view.Dive > 0.0f ? std::clamp((view.Dive - 1.6f) / 1.2f, 0.0f, 1.0f) : 0.0f;
-		Frame frame{
-			.ViewProjection = viewProjection,
-			.PreviousViewProjection = m_PreviousViewProjection,
-			.Camera = glm::vec4(position, view.Time),
-			.Right = glm::vec4(right, tanX),
-			.Up = glm::vec4(up, tanY),
-			.Forward = glm::vec4(forward, pixelsPerUnit),
-			.Screen = glm::vec4(float(size.Width), float(size.Height), 1.0f / float(size.Width), 1.0f / float(size.Height)),
-			.Lens = glm::vec4(camera.Frame, camera.Exposure * (1.0f - 0.35f * dive), view.Fade),
-			.Mouse = glm::vec4(m_Mouse, m_Stir, mouseValid ? 1.0f : 0.0f),
-			.Tint = glm::vec4(camera.Tint, dive),
-			.Galaxy = glm::vec4(view.Time * 0.004f, m_Quality, flash, view.Time),
-			.Title = glm::vec4(view.TitleTime, view.TitleShown, 0.0f, 0.0f),
-			.Counts = glm::vec4(float(m_GalaxyStars), float(m_DustMotes), float(m_TitleMotes), float(m_BakedBands) / float(m_BakeBands)),
-			.Cloud = glm::vec4((view.Cloud.x + view.Cloud.z * 0.5f) * view.UiScale / float(extent.Width), (view.Cloud.y + view.Cloud.w * 0.5f) * view.UiScale / float(extent.Height), view.Cloud.z * 0.5f * view.UiScale / float(extent.Height), view.Cloud.w * 0.5f * view.UiScale / float(extent.Height)),
-			.CloudState = glm::vec4(0.0f, view.Time, view.PageShown, 0.0f),
-		};
-		m_PreviousViewProjection = viewProjection;
-		m_HasPrevious = true;
-		const float wardenShown = m_WardenCount > 0 ? (1.0f - dive) * std::lerp(std::lerp(0.55f, 0.3f, view.PageShown), 1.0f, view.Tour) : 0.0f;
-		frame.Warden[0] = glm::vec4(behind, WardenScale * (1.0f + 0.01f * std::sin(view.Time * 0.52f)));
-		frame.Warden[1] = glm::vec4(std::cos(homeYaw), std::sin(homeYaw), wardenShown, glm::smoothstep(0.8f, 5.0f, view.TitleTime));
-		frame.Warden[2] = glm::vec4(m_WardenLow, float(m_WardenCount));
-		frame.Warden[3] = glm::vec4(m_WardenExtent, lean);
-		frame.Warden[4] = glm::vec4(m_WardenEyes[0], wardenRoll);
-		frame.Warden[5] = glm::vec4(m_WardenEyes[1], 0.0f);
-		const uint32_t wardenStars = wardenShown > 0.002f ? std::max(uint32_t(float(m_WardenStars) * std::lerp(1.0f, 0.35f, view.PageShown * (1.0f - view.Tour))), 4u) : 0u;
-		frame.Warden[6] = glm::vec4(view.Tour, wardenStars > 0 ? float(m_WardenCount) / float(wardenStars) : 1.0f, 0.0f, 0.0f);
-		PoseWarden(view.Time, view.Tour, lean, frame.WardenBones, frame.Warden + 7);
-
-		Glyph glyphs[MaxGlyphs];
-		uint32_t glyphCount = 0;
-		float area = 0.0f;
-		for (const UiPrimitive& primitive : view.Title)
+		if (mouseValid)
 		{
-			if (primitive.Info.x != uint32_t(UiMode::Glyph) || glyphCount >= MaxGlyphs)
-				continue;
-			const glm::vec2 center = glm::vec2(primitive.Rect) * pixelsPerUnit;
-			const glm::vec2 half = glm::vec2(primitive.Rect.z, primitive.Rect.w) * pixelsPerUnit;
-			area += half.x * half.y;
-			glyphs[glyphCount++] = { glm::vec4(center, half), primitive.Uv, glm::vec4(area, 0.0f, 0.0f, 0.0f) };
+			if (view.MouseFree && m_MouseRaw.x > -1e3f && glm::length(view.Mouse - m_MouseRaw) > 0.5f)
+				m_LastMove = m_Clock;
+			m_MouseScreen = view.Mouse * view.UiScale / glm::vec2(float(extent.Width), float(extent.Height));
 		}
-		frame.Title.z = float(glyphCount);
-		frame.Title.w = area;
-		uint8_t* mapped = static_cast<uint8_t*>(m_Buffer->GetMappedPtr()) + m_Buffer->GetOffset(frameIndex);
-		std::memcpy(mapped, &frame, sizeof(Frame));
-		if (glyphCount > 0)
-			std::memcpy(mapped + sizeof(Frame), glyphs, glyphCount * sizeof(Glyph));
-		const uint64_t bufferOffset = m_Buffer->GetOffset(frameIndex);
-		const uint64_t bufferSize = sizeof(Frame) + MaxGlyphs * sizeof(Glyph);
-
-		const Rdn::RGImage nebula = graph.ImportImage("Cosmos nebula", m_Nebula.get());
-		BakeBand(graph, nebula);
-
-		const Rdn::RGImage hdr = graph.CreateImage("Cosmos", Rdn::RGImageDesc{ .Size = { size.Width, size.Height, 1 }, .Format = HdrFormat });
-		const auto frameWrite = [this, bufferOffset, bufferSize]()
+		m_MouseRaw = view.Mouse;
+		m_MouseInside = mouseValid && view.MouseFree;
+		if (view.Dive > 0.0f && m_Dive <= 0.0f && m_RiftTime < 0.0f)
 		{
-			return Rdn::BufferWrite(0, Rdn::DescriptorType::StorageBuffer, m_Buffer->GetHandle(), bufferOffset, bufferSize);
+			m_RiftTime = m_Clock - view.Dive;
+			m_Shape.Phase = 0;
+			AddShock(glm::vec2(0.0f), 1.6f, 0.45f);
+		}
+		else if (view.Dive <= 0.0f && m_Dive > 0.0f)
+		{
+			m_RiftTime = -1.0f;
+			m_Flare = 0.0f;
+			m_Levitate = 0.0f;
+		}
+		m_Dive = view.Dive;
+		if (view.Pulse)
+			NextShape(nullptr);
+		if (!m_Triggers.empty() && m_Shape.Phase == 0 && m_RiftTime < 0.0f)
+		{
+			const Event event = m_Triggers.front();
+			m_Triggers.erase(m_Triggers.begin());
+			NextShape(event.Figure < 0 && event.Statue < 0 ? nullptr : &event);
+		}
+
+		const Rdn::Extent2D size{ std::max(uint32_t(float(extent.Width) * m_Scale), 16u), std::max(uint32_t(float(extent.Height) * m_Scale), 16u) };
+		const Rdn::Extent2D half{ std::max(size.Width / 2u, 1u), std::max(size.Height / 2u, 1u) };
+		CreateHistory(half);
+		const float aspect = float(size.Width) / float(size.Height);
+		const Camera camera = MakeCamera(aspect);
+		Update(dt, camera, view, extent);
+
+		const uint32_t grainCount = m_GrainWidth * m_GrainWidth;
+		const glm::vec3 lightRight = glm::normalize(glm::cross(camera.Light, glm::vec3(0.0f, 1.0f, 0.0f)));
+		const glm::vec3 lightUp = glm::cross(lightRight, camera.Light);
+		constexpr float Reach = 1.62f;
+		const glm::vec3 lightExtent(Reach,
+			Reach * std::hypot(lightUp.x, lightUp.z) + 0.15f * std::abs(lightUp.y) + 0.02f,
+			Reach * std::hypot(camera.Light.x, camera.Light.z) + 0.15f * std::abs(camera.Light.y) + 0.05f);
+		const float shadowPixels = std::sqrt(float(ShadowSize.Width) / (2.0f * lightExtent.x) * float(ShadowSize.Height) / (2.0f * lightExtent.y));
+		const float sc = float(size.Height) / 900.0f;
+		const float lightK = 7.5f * Smooth(0.0f, 1.6f, m_Clock - m_IntroTime);
+		const float pixelFocal = float(size.Height) / (2.0f * std::tan(Fov * 0.5f));
+		const Camera& previous = m_HistoryValid ? m_PreviousCamera : camera;
+		const bool statueEvent = m_Shape.Structure && m_Shape.Pending.Statue >= 0;
+		const glm::vec2 statueHeights = StatueHeights[std::clamp(m_Stat.Kind, 0, 2)];
+		const float statueAge = m_Clock - m_Stat.Start;
+		const float backHeight = m_Stat.Mode == 1 ? (statueAge - 1.3f) / StatueBuild : 1.0f - (m_Clock - m_Stat.Collapse) / 1.6f - 0.15f;
+		const float figureK = m_Fig.K > 0.002f ? m_Fig.K : 0.0f;
+		m_FrameCount++;
+
+		Frame frame{};
+		frame.CamPos = glm::vec4(camera.Pos, m_Clock);
+		frame.CamRight = glm::vec4(camera.Right, camera.Tan.x);
+		frame.CamUp = glm::vec4(camera.Up, camera.Tan.y);
+		frame.CamFwd = glm::vec4(camera.Fwd, aspect);
+		frame.PrevPos = glm::vec4(previous.Pos, m_HistoryValid ? 1.0f : 0.0f);
+		frame.PrevRight = glm::vec4(previous.Right, previous.Tan.x);
+		frame.PrevUp = glm::vec4(previous.Up, previous.Tan.y);
+		frame.PrevFwd = glm::vec4(previous.Fwd, pixelFocal);
+		frame.LightDir = glm::vec4(camera.Light, 0.8f * m_GlowK);
+		frame.LightCol = glm::vec4(lightK, lightK * 0.83f, lightK * 0.64f, 1.0f);
+		frame.FillDir = glm::vec4(camera.Fill, Near);
+		frame.FillCol = glm::vec4(0.55f, 0.5f, 0.46f, Far);
+		frame.Pool = glm::vec4(camera.Pool, HMax, 0.175f * (1024.0f * 1024.0f) / float(grainCount));
+		frame.Lr = glm::vec4(lightRight, m_Tier >= 1 ? 1.0f : 0.0f);
+		frame.Lu = glm::vec4(lightUp, m_Tier >= 2 ? 0.5f : 0.0f);
+		frame.LExt = glm::vec4(lightExtent, 20.0f);
+		frame.Dof = glm::vec4(m_FocusZ, 26.0f * sc, 18.0f * sc, 0.1f);
+		frame.Post = glm::vec4(m_Flare, std::fmod(float(m_FrameCount) * 0.618034f, 1.0f), 0.5f, 0.55f);
+		frame.Dust = glm::vec4(camera.Pos + camera.Fwd * camera.Distance, 0.035f);
+		frame.Grains = glm::vec4(float(m_GrainWidth), float(grainCount), shadowPixels, 0.0f);
+		frame.Sim0 = glm::vec4(std::min(dt, 1.0f / 30.0f), m_Energy * m_Beat, m_Levitate, m_Surge * (statueEvent ? 0.3f : 1.0f) * 0.7f);
+		frame.Sim1 = glm::vec4(0.5f, 0.75f, figureK, m_PullK);
+		frame.Sim2 = glm::vec4(2.0f, 0.6f, 0.0006f, 0.75f);
+		frame.Sim3 = glm::vec4(0.2f, ShockSpeed, float(m_FrameCount), float(m_RectCount));
+		frame.Mouse = glm::vec4(m_Plough, m_PloughStrength, 0.04f);
+		frame.MouseVel = glm::vec4(m_PloughVelocity, 0.0f, 0.0f);
+		for (int i = 0; i < 4; i++)
+			frame.Shock[i] = m_ShockData[i];
+		for (uint32_t i = 0; i < m_RectCount; i++)
+		{
+			frame.Rects[i] = m_Rects[i];
+			frame.Pads[i / 4][i % 4] = m_Pads[i];
+		}
+		frame.Stat0 = glm::vec4(float(m_Stat.Mode), statueAge, m_Stat.Mode == 2 ? m_Clock - m_Stat.Collapse : 0.0f, StatueBuild);
+		frame.Stat1 = glm::vec4(m_Stat.Base, StatueScale);
+		frame.Stat2 = glm::vec4(0.5f + 0.1f * statueAge, 256.0f, float(m_Stat.Kind), backHeight);
+		frame.Stat3 = glm::vec4(statueHeights, 0.0f, 0.0f);
+		frame.Fig0 = glm::vec4(float(m_Fig.Kind), m_Fig.Centre, FigureScale);
+		frame.Fig1 = glm::vec4(0.0f, 1.0f, m_Clock - m_Fig.Start, 0.018f);
+		for (int i = 0; i < 4; i++)
+			frame.Src[i] = m_Sources[i];
+		frame.Wave = glm::vec4(m_Gamma, 400.0f, m_LockRate, SimDt);
+		const float heightK = m_ResetHeight ? 1.0f : 1.0f - std::pow(0.8f, dt * 60.0f);
+		m_ResetHeight = false;
+		m_FrameBuffer->Write(frameIndex, &frame, sizeof(frame));
+		const Rdn::BufferWrite frameWrite(0, Rdn::DescriptorType::StorageBuffer, m_FrameBuffer->GetHandle(), m_FrameBuffer->GetOffset(frameIndex), sizeof(Frame));
+
+		const Rdn::RGBuffer grains = graph.ImportBuffer("Table grains", m_Grains.get());
+		const Rdn::RGBuffer draws = graph.ImportBuffer("Table grain draws", m_Draws.get());
+		const Rdn::RGBuffer wave = graph.ImportBuffer("Table wave", m_WaveState.get());
+		const Rdn::RGBuffer globals = graph.ImportBuffer("Table globals", m_Globals.get());
+		const Rdn::RGBuffer splats = graph.ImportBuffer("Table splats", m_Splats.get());
+		const Rdn::RGBuffer blur = graph.ImportBuffer("Table blur", m_Blur.get());
+		const Rdn::RGBuffer statue = graph.ImportBuffer("Table statue", m_Statue.get());
+		const Rdn::RGImage amp = graph.ImportImage("Table amplitude", m_AmpImage.get());
+		const Rdn::RGImage figure = graph.ImportImage("Table figure", m_FigureImage.get());
+		const Rdn::RGImage height0 = graph.ImportImage("Table height", m_Height[0].get());
+		const Rdn::RGImage height1 = graph.ImportImage("Table height half", m_Height[1].get());
+		const Rdn::RGImage height4 = graph.ImportImage("Table height coarse", m_Height[2].get());
+		const Rdn::RGImage history = graph.ImportImage("Table history", m_History[m_HistoryIndex].get());
+		const Rdn::RGImage historyPrevious = graph.ImportImage("Table history previous", m_History[1 - m_HistoryIndex].get());
+		m_HistoryIndex = 1 - m_HistoryIndex;
+
+		const auto heightWrites = [=, this](Rdn::DescriptorWrite& writes, const Rdn::PassContext& context)
+		{
+			writes.AddWrite(Rdn::ImageWrite(1, Rdn::DescriptorType::CombinedImageSampler, context.GetImageView(height0), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_Linear->GetHandle()))
+				.AddWrite(Rdn::ImageWrite(2, Rdn::DescriptorType::CombinedImageSampler, context.GetImageView(height1), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_Linear->GetHandle()))
+				.AddWrite(Rdn::ImageWrite(3, Rdn::DescriptorType::CombinedImageSampler, context.GetImageView(height4), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_Linear->GetHandle()));
 		};
-		graph.AddPass("Cosmos sky", Rdn::PassType::Graphics,
+		const auto useHeights = [=](Rdn::PassBuilder& builder)
+		{
+			builder.UseImage(height0, Rdn::RGImageUsage::Sampled);
+			builder.UseImage(height1, Rdn::RGImageUsage::Sampled);
+			builder.UseImage(height4, Rdn::RGImageUsage::Sampled);
+		};
+		const auto sampled = [this](uint32_t binding, const Rdn::PassContext& context, Rdn::RGImage image, bool nearest = false)
+		{
+			return Rdn::ImageWrite(binding, Rdn::DescriptorType::CombinedImageSampler, context.GetImageView(image), Rdn::ImageLayout::ShaderReadOnlyOptimal, (nearest ? m_Nearest : m_Linear)->GetHandle());
+		};
+
+		if (m_NeedSeed)
+		{
+			m_NeedSeed = false;
+			const bool first = m_SeedCount == 1;
+			if (first)
+			{
+				graph.AddPass("Table clear", Rdn::PassType::Transfer,
+					[&](Rdn::PassBuilder& builder)
+					{
+						builder.UseBuffer(wave, Rdn::RGBufferUsage::TransferDst);
+						builder.UseBuffer(splats, Rdn::RGBufferUsage::TransferDst);
+						for (Rdn::RGImage image : { height0, height1, height4, figure })
+							builder.UseImage(image, Rdn::RGImageUsage::TransferDst);
+						builder.NeverCull();
+					},
+					[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
+					{
+						cmd.FillBuffer(m_WaveState->GetHandle(), 0u);
+						cmd.FillBuffer(m_Splats->GetHandle(), 0u);
+						for (Rdn::RGImage image : { height0, height1, height4, figure })
+							cmd.ClearColorImage(context.GetImage(image), { 0.0f, 0.0f, 0.0f, 0.0f }, Rdn::ImageLayout::TransferDstOptimal);
+					});
+			}
+			const uint32_t seed = m_SeedCount * 2654435761u + 977u;
+			graph.AddPass("Table seed", Rdn::PassType::Compute,
+				[&](Rdn::PassBuilder& builder)
+				{
+					builder.UseBuffer(grains, Rdn::RGBufferUsage::StorageWrite);
+					builder.NeverCull();
+				},
+				[this, frameWrite, seed, grainCount](Rdn::CommandBuffer& cmd, const Rdn::PassContext&)
+				{
+					const uint32_t constants[2] = { seed, grainCount };
+					cmd.BindComputePipeline(m_Seed->GetHandle());
+					cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Compute, m_Seed->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(frameWrite).AddWrite(Storage(6, *m_Grains)));
+					cmd.PushConstants(Rdn::ShaderStage::Compute, m_Seed->GetLayout(), constants, sizeof(constants));
+					cmd.DispatchThreads(m_Seed, grainCount);
+				});
+		}
+
+		if (m_BakeKind >= 0 && m_BakeKind != m_BakedKind)
+		{
+			const int kind = m_BakeKind;
+			m_BakedKind = kind;
+			graph.AddPass("Table statue bake", Rdn::PassType::Compute,
+				[&](Rdn::PassBuilder& builder)
+				{
+					builder.UseBuffer(statue, Rdn::RGBufferUsage::StorageWrite);
+					builder.NeverCull();
+				},
+				[this, frameWrite, kind](Rdn::CommandBuffer& cmd, const Rdn::PassContext&)
+				{
+					struct { int Kind; float Ymin; float Ymax; } constants{ kind, StatueHeights[kind].x, StatueHeights[kind].y };
+					cmd.BindComputePipeline(m_StatueBake->GetHandle());
+					cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Compute, m_StatueBake->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(frameWrite).AddWrite(Storage(7, *m_Statue)));
+					cmd.PushConstants(Rdn::ShaderStage::Compute, m_StatueBake->GetLayout(), &constants, sizeof(constants));
+					cmd.DispatchThreads(m_StatueBake, 1024, 256);
+				});
+		}
+
+		std::vector<glm::vec4> steps = m_WaveSteps;
+		graph.AddPass("Table wave", Rdn::PassType::Compute,
 			[&](Rdn::PassBuilder& builder)
 			{
-				builder.AddColorAttachment(hdr, Rdn::AttachmentLoadOp::DontCare, Rdn::AttachmentStoreOp::Store);
-				builder.UseImage(nebula, Rdn::RGImageUsage::Sampled);
+				builder.UseBuffer(wave, Rdn::RGBufferUsage::StorageReadWrite);
+				builder.NeverCull();
 			},
-			[this, nebula, frameWrite](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
+			[this, frameWrite, steps](Rdn::CommandBuffer& cmd, const Rdn::PassContext&)
 			{
-				cmd.BindPipeline(m_Sky->GetHandle());
-				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Sky->GetLayout(), 0, Rdn::DescriptorWrite()
-					.AddWrite(frameWrite())
-					.AddWrite(Rdn::ImageWrite(1, Rdn::DescriptorType::CombinedImageSampler, context.GetImageView(nebula), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_Sampler->GetHandle())));
-				cmd.Draw(3, 1, 0, 0);
+				cmd.BindComputePipeline(m_Wave->GetHandle());
+				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Compute, m_Wave->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(frameWrite).AddWrite(Storage(7, *m_WaveState)));
+				const Rdn::GlobalBarrier barrier{ Rdn::PipelineStage::ComputeShader, Rdn::PipelineStage::ComputeShader, Rdn::AccessMask::ShaderWrite, Rdn::AccessMask::ShaderRead | Rdn::AccessMask::ShaderWrite };
+				for (size_t i = 0; i < steps.size(); i++)
+				{
+					const WaveStep step{ steps[i].x, steps[i].y, steps[i].z, steps[i].w, uint32_t(i & 1) };
+					if (i > 0)
+						cmd.Barrier(barrier);
+					cmd.PushConstants(Rdn::ShaderStage::Compute, m_Wave->GetLayout(), &step, sizeof(step));
+					cmd.DispatchThreads(m_Wave, 256, 256);
+				}
 			});
-
-		const uint32_t titleMotes = glyphCount > 0 ? m_TitleMotes : 0u;
-				const auto pointsPass = [&](const char* name, uint32_t kinds)
+		graph.AddPass("Table amplitude", Rdn::PassType::Compute,
+			[&](Rdn::PassBuilder& builder)
+			{
+				builder.UseBuffer(wave, Rdn::RGBufferUsage::StorageRead);
+				builder.UseImage(amp, Rdn::RGImageUsage::StorageWrite);
+			},
+			[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
+			{
+				cmd.BindComputePipeline(m_Amp->GetHandle());
+				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Compute, m_Amp->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(Storage(7, *m_WaveState)).AddWrite(StorageImage(8, context, amp)));
+				cmd.DispatchThreads(m_Amp, 64, 64);
+			});
+		graph.AddPass("Table amplitude norm", Rdn::PassType::Compute,
+			[&](Rdn::PassBuilder& builder)
+			{
+				builder.UseImage(amp, Rdn::RGImageUsage::StorageRead);
+				builder.UseBuffer(globals, Rdn::RGBufferUsage::StorageWrite);
+			},
+			[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
+			{
+				cmd.BindComputePipeline(m_Norm->GetHandle());
+				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Compute, m_Norm->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(StorageImage(8, context, amp)).AddWrite(Storage(9, *m_Globals)));
+				cmd.DispatchThreads(m_Norm, 256);
+			});
+		if (figureK > 0.0f)
 		{
-			graph.AddPass(name, Rdn::PassType::Graphics,
+			graph.AddPass("Table figure", Rdn::PassType::Compute,
 				[&](Rdn::PassBuilder& builder)
 				{
-					builder.AddColorAttachment(hdr, Rdn::AttachmentLoadOp::Load, Rdn::AttachmentStoreOp::Store);
+					builder.UseImage(figure, Rdn::RGImageUsage::StorageWrite);
 				},
-				[this, frameWrite, titleMotes, wardenStars, kinds](Rdn::CommandBuffer& cmd, const Rdn::PassContext&)
+				[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
 				{
-					cmd.BindPipeline(m_Points->GetHandle());
-					cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Points->GetLayout(), 0, Rdn::DescriptorWrite()
-						.AddWrite(frameWrite())
-						.AddWrite(Rdn::ImageWrite(1, Rdn::DescriptorType::CombinedImageSampler, m_Atlas->GetImageView(), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_ClampSampler->GetHandle()))
-						.AddWrite(Rdn::BufferWrite(2, Rdn::DescriptorType::StorageBuffer, m_Warden->GetHandle(), 0, m_Warden->GetSize())));
-					const uint32_t counts[] = { m_GalaxyStars, m_DustMotes, titleMotes, wardenStars };
-					for (uint32_t kind = 0; kind < 4; kind++)
-					{
-						if ((kinds & (1u << kind)) == 0 || counts[kind] == 0)
-							continue;
-						const PassConstants constants{ kind, counts[kind], 0, 1 };
-						cmd.PushConstants(Rdn::ShaderStage::Vertex | Rdn::ShaderStage::Fragment, m_Points->GetLayout(), &constants, sizeof(constants));
-						cmd.Draw(6, counts[kind], 0, 0);
-					}
+					cmd.BindComputePipeline(m_Figure->GetHandle());
+					cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Compute, m_Figure->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(frameWrite).AddWrite(StorageImage(7, context, figure)));
+					cmd.DispatchThreads(m_Figure, 256, 256);
+				});
+		}
+		graph.AddPass("Table sim", Rdn::PassType::Compute,
+			[&](Rdn::PassBuilder& builder)
+			{
+				builder.UseBuffer(grains, Rdn::RGBufferUsage::StorageReadWrite);
+				builder.UseBuffer(statue, Rdn::RGBufferUsage::StorageRead);
+				builder.UseBuffer(globals, Rdn::RGBufferUsage::StorageRead);
+				builder.UseImage(amp, Rdn::RGImageUsage::Sampled);
+				builder.UseImage(figure, Rdn::RGImageUsage::Sampled);
+				useHeights(builder);
+			},
+			[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
+			{
+				Rdn::DescriptorWrite writes;
+				writes.AddWrite(frameWrite).AddWrite(Storage(5, *m_Statue)).AddWrite(Storage(6, *m_Grains)).AddWrite(sampled(8, context, amp)).AddWrite(Storage(9, *m_Globals)).AddWrite(sampled(10, context, figure));
+				heightWrites(writes, context);
+				cmd.BindComputePipeline(m_Sim->GetHandle());
+				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Compute, m_Sim->GetLayout(), 0, writes);
+				cmd.DispatchThreads(m_Sim, grainCount);
+			});
+		graph.AddPass("Table splat", Rdn::PassType::Compute,
+			[&](Rdn::PassBuilder& builder)
+			{
+				builder.UseBuffer(grains, Rdn::RGBufferUsage::StorageRead);
+				builder.UseBuffer(splats, Rdn::RGBufferUsage::StorageReadWrite);
+			},
+			[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext&)
+			{
+				cmd.BindComputePipeline(m_Splat->GetHandle());
+				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Compute, m_Splat->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(frameWrite).AddWrite(Storage(6, *m_Grains)).AddWrite(Storage(7, *m_Splats)));
+				cmd.DispatchThreads(m_Splat, grainCount);
+			});
+		graph.AddPass("Table blur x", Rdn::PassType::Compute,
+			[&](Rdn::PassBuilder& builder)
+			{
+				builder.UseBuffer(splats, Rdn::RGBufferUsage::StorageRead);
+				builder.UseBuffer(blur, Rdn::RGBufferUsage::StorageWrite);
+			},
+			[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext&)
+			{
+				cmd.BindComputePipeline(m_BlurX->GetHandle());
+				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Compute, m_BlurX->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(Storage(7, *m_Splats)).AddWrite(Storage(8, *m_Blur)));
+				cmd.DispatchThreads(m_BlurX, Hres, Hres);
+			});
+		graph.AddPass("Table blur y", Rdn::PassType::Compute,
+			[&](Rdn::PassBuilder& builder)
+			{
+				builder.UseBuffer(splats, Rdn::RGBufferUsage::StorageWrite);
+				builder.UseBuffer(blur, Rdn::RGBufferUsage::StorageRead);
+				builder.UseImage(height0, Rdn::RGImageUsage::StorageReadWrite);
+			},
+			[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
+			{
+				cmd.BindComputePipeline(m_BlurY->GetHandle());
+				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Compute, m_BlurY->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(Storage(7, *m_Splats)).AddWrite(Storage(8, *m_Blur)).AddWrite(StorageImage(9, context, height0)));
+				cmd.PushConstants(Rdn::ShaderStage::Compute, m_BlurY->GetLayout(), &heightK, sizeof(heightK));
+				cmd.DispatchThreads(m_BlurY, Hres, Hres);
+			});
+		const auto downPass = [&](const char* name, Rdn::RGImage source, Rdn::RGImage destination, int factor, uint32_t extentOut)
+		{
+			graph.AddPass(name, Rdn::PassType::Compute,
+				[&](Rdn::PassBuilder& builder)
+				{
+					builder.UseImage(source, Rdn::RGImageUsage::StorageRead);
+					builder.UseImage(destination, Rdn::RGImageUsage::StorageWrite);
+				},
+				[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
+				{
+					cmd.BindComputePipeline(m_Down->GetHandle());
+					cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Compute, m_Down->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(StorageImage(7, context, source)).AddWrite(StorageImage(8, context, destination)));
+					cmd.PushConstants(Rdn::ShaderStage::Compute, m_Down->GetLayout(), &factor, sizeof(factor));
+					cmd.DispatchThreads(m_Down, extentOut, extentOut);
 				});
 		};
-		pointsPass("Cosmos stars", 1u);
-		pointsPass("Cosmos dust", 10u);
+		downPass("Table height half", height0, height1, 2, Hres / 2);
+		downPass("Table height coarse", height1, height4, 8, Hres / 16);
 
-		const Rdn::RGImageDesc quarter{ .Size = { std::max(size.Width / 4u, 1u), std::max(size.Height / 4u, 1u), 1 }, .Format = HdrFormat };
-		const auto bloomPass = [&](const char* name, Rdn::RGImage source, Rdn::RGImage destination)
+		Rdn::RGImage shadow = height4;
+		bool nearestShadow = false;
+		if (m_Tier >= 1)
+		{
+			shadow = graph.CreateImage("Table shadow", Rdn::RGImageDesc{ .Size = { ShadowSize.Width, ShadowSize.Height, 1 }, .Format = DepthFormat });
+			nearestShadow = true;
+			graph.AddPass("Table shadow", Rdn::PassType::Graphics,
+				[&](Rdn::PassBuilder& builder)
+				{
+					builder.SetDepthAttachment(shadow, Rdn::AttachmentLoadOp::Clear, Rdn::AttachmentStoreOp::Store, 1.0f);
+					builder.UseBuffer(grains, Rdn::RGBufferUsage::StorageRead);
+					useHeights(builder);
+				},
+				[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
+				{
+					Rdn::DescriptorWrite writes;
+					writes.AddWrite(frameWrite).AddWrite(Storage(6, *m_Grains));
+					heightWrites(writes, context);
+					cmd.BindPipeline(m_Shadow->GetHandle());
+					cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Shadow->GetLayout(), 0, writes);
+					cmd.Draw(6, grainCount, 0, 0);
+				});
+		}
+		const auto shadowWrite = [=, this](const Rdn::PassContext& context)
+		{
+			return Rdn::ImageWrite(4, Rdn::DescriptorType::CombinedImageSampler, context.GetImageView(shadow), Rdn::ImageLayout::ShaderReadOnlyOptimal, (nearestShadow ? m_Nearest : m_Linear)->GetHandle());
+		};
+		graph.AddPass("Table grain prep", Rdn::PassType::Compute,
+			[&](Rdn::PassBuilder& builder)
+			{
+				builder.UseBuffer(grains, Rdn::RGBufferUsage::StorageRead);
+				builder.UseBuffer(draws, Rdn::RGBufferUsage::StorageWrite);
+				builder.UseBuffer(statue, Rdn::RGBufferUsage::StorageRead);
+				useHeights(builder);
+				if (shadow.Index != height4.Index)
+					builder.UseImage(shadow, Rdn::RGImageUsage::Sampled);
+			},
+			[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
+			{
+				Rdn::DescriptorWrite writes;
+				writes.AddWrite(frameWrite).AddWrite(shadowWrite(context)).AddWrite(Storage(5, *m_Statue)).AddWrite(Storage(6, *m_Grains)).AddWrite(Storage(7, *m_Draws));
+				heightWrites(writes, context);
+				cmd.BindComputePipeline(m_GrainPrep->GetHandle());
+				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Compute, m_GrainPrep->GetLayout(), 0, writes);
+				cmd.DispatchThreads(m_GrainPrep, grainCount);
+			});
+
+		const Rdn::RGImageDesc full{ .Size = { size.Width, size.Height, 1 }, .Format = HdrFormat };
+		const Rdn::RGImage scene = graph.CreateImage("Table scene", full);
+		const Rdn::RGImage depth = graph.CreateImage("Table depth", Rdn::RGImageDesc{ .Size = { size.Width, size.Height, 1 }, .Format = DepthFormat });
+		graph.AddPass("Table plate", Rdn::PassType::Graphics,
+			[&](Rdn::PassBuilder& builder)
+			{
+				builder.AddColorAttachment(scene, Rdn::AttachmentLoadOp::DontCare, Rdn::AttachmentStoreOp::Store);
+				builder.SetDepthAttachment(depth, Rdn::AttachmentLoadOp::Clear, Rdn::AttachmentStoreOp::Store, 1.0f);
+				useHeights(builder);
+				if (shadow.Index != height4.Index)
+					builder.UseImage(shadow, Rdn::RGImageUsage::Sampled);
+			},
+			[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
+			{
+				Rdn::DescriptorWrite writes;
+				writes.AddWrite(frameWrite).AddWrite(shadowWrite(context));
+				heightWrites(writes, context);
+				cmd.BindPipeline(m_Plate->GetHandle());
+				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Plate->GetLayout(), 0, writes);
+				cmd.Draw(3, 1, 0, 0);
+			});
+		if (m_Stat.Mode != 0 && backHeight > 0.0f)
+		{
+			graph.AddPass("Table statue", Rdn::PassType::Graphics,
+				[&](Rdn::PassBuilder& builder)
+				{
+					builder.AddColorAttachment(scene, Rdn::AttachmentLoadOp::Load, Rdn::AttachmentStoreOp::Store);
+					builder.SetDepthAttachment(depth, Rdn::AttachmentLoadOp::Load, Rdn::AttachmentStoreOp::Store);
+					builder.UseImage(shadow, Rdn::RGImageUsage::Sampled);
+				},
+				[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
+				{
+					cmd.BindPipeline(m_StatueBack->GetHandle());
+					cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_StatueBack->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(frameWrite).AddWrite(shadowWrite(context)));
+					cmd.Draw(3, 1, 0, 0);
+				});
+		}
+		graph.AddPass("Table grains", Rdn::PassType::Graphics,
+			[&](Rdn::PassBuilder& builder)
+			{
+				builder.AddColorAttachment(scene, Rdn::AttachmentLoadOp::Load, Rdn::AttachmentStoreOp::Store);
+				builder.SetDepthAttachment(depth, Rdn::AttachmentLoadOp::Load, Rdn::AttachmentStoreOp::DontCare);
+				builder.UseBuffer(draws, Rdn::RGBufferUsage::StorageRead);
+			},
+			[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext&)
+			{
+				cmd.BindPipeline(m_Grain->GetHandle());
+				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Grain->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(frameWrite).AddWrite(Storage(7, *m_Draws)));
+				cmd.Draw(6, grainCount, 0, 0);
+			});
+
+		const auto screenPass = [&](const char* name, Rdn::Pipeline* pipeline, Rdn::RGImage output, std::vector<std::pair<uint32_t, Rdn::RGImage>> inputs, bool usesFrame = true)
 		{
 			graph.AddPass(name, Rdn::PassType::Graphics,
 				[&](Rdn::PassBuilder& builder)
 				{
-					builder.AddColorAttachment(destination, Rdn::AttachmentLoadOp::DontCare, Rdn::AttachmentStoreOp::Store);
-					builder.UseImage(source, Rdn::RGImageUsage::Sampled);
+					builder.AddColorAttachment(output, Rdn::AttachmentLoadOp::DontCare, Rdn::AttachmentStoreOp::Store);
+					for (const auto& [binding, image] : inputs)
+						builder.UseImage(image, Rdn::RGImageUsage::Sampled);
 				},
-				[this, source, frameWrite](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
+				[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
 				{
-					cmd.BindPipeline(m_Bloom->GetHandle());
-					cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Bloom->GetLayout(), 0, Rdn::DescriptorWrite()
-						.AddWrite(frameWrite())
-						.AddWrite(Rdn::ImageWrite(1, Rdn::DescriptorType::CombinedImageSampler, context.GetImageView(source), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_ClampSampler->GetHandle())));
+					Rdn::DescriptorWrite writes;
+					if (usesFrame)
+						writes.AddWrite(frameWrite);
+					for (const auto& [binding, image] : inputs)
+						writes.AddWrite(sampled(binding, context, image));
+					cmd.BindPipeline(pipeline->GetHandle());
+					cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, pipeline->GetLayout(), 0, writes);
 					cmd.Draw(3, 1, 0, 0);
 				});
 		};
-		const Rdn::RGImage glare = graph.CreateImage("Cosmos glare", quarter);
-		const Rdn::RGImage bloom = graph.CreateImage("Cosmos bloom", quarter);
-		bloomPass("Cosmos glare", hdr, glare);
-		bloomPass("Cosmos bloom", glare, bloom);
-		if (titleMotes > 0)
-			pointsPass("Cosmos title", 4u);
+		const Rdn::RGImageDesc halfDesc{ .Size = { half.Width, half.Height, 1 }, .Format = HdrFormat };
+		const Rdn::RGImage dofA = graph.CreateImage("Table dof prep", halfDesc);
+		const Rdn::RGImage dofB = graph.CreateImage("Table dof gather", halfDesc);
+		const Rdn::RGImage composed = graph.CreateImage("Table dof", full);
+		screenPass("Table dof prep", m_DofPrep, dofA, { { 1, scene } });
+		screenPass("Table dof gather", m_DofGather, dofB, { { 1, dofA } });
+		screenPass("Table dof history", m_Taa, history, { { 1, dofB }, { 2, historyPrevious }, { 3, scene } });
+		screenPass("Table dof composite", m_DofComp, composed, { { 1, scene }, { 2, history } });
+		Rdn::RGImage lit = composed;
+		if (m_Tier >= 2)
+		{
+			graph.AddPass("Table dust", Rdn::PassType::Graphics,
+				[&](Rdn::PassBuilder& builder)
+				{
+					builder.AddColorAttachment(composed, Rdn::AttachmentLoadOp::Load, Rdn::AttachmentStoreOp::Store);
+					builder.UseImage(scene, Rdn::RGImageUsage::Sampled);
+					builder.UseImage(shadow, Rdn::RGImageUsage::Sampled);
+				},
+				[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
+				{
+					cmd.BindPipeline(m_Dust->GetHandle());
+					cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Dust->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(frameWrite).AddWrite(shadowWrite(context)).AddWrite(sampled(7, context, scene, true)));
+					cmd.Draw(6, DustCount, 0, 0);
+				});
+			const Rdn::RGImage volume = graph.CreateImage("Table volume", Rdn::RGImageDesc{ .Size = { std::max(size.Width / 4u, 1u), std::max(size.Height / 4u, 1u), 1 }, .Format = HdrFormat });
+			screenPass("Table volume", m_Vol, volume, { { 7, scene } });
+			lit = graph.CreateImage("Table lit", full);
+			screenPass("Table volume composite", m_VolComp, lit, { { 1, composed }, { 2, volume } }, false);
+		}
 
-		graph.AddPass("Cosmos composite", Rdn::PassType::Graphics,
-			[&](Rdn::PassBuilder& builder)
-			{
-				builder.AddColorAttachment(target, Rdn::AttachmentLoadOp::DontCare, Rdn::AttachmentStoreOp::Store);
-				builder.UseImage(hdr, Rdn::RGImageUsage::Sampled);
-				builder.UseImage(bloom, Rdn::RGImageUsage::Sampled);
-			},
-			[this, hdr, bloom, frameWrite](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
-			{
-				cmd.BindPipeline(m_Composite->GetHandle());
-				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Composite->GetLayout(), 0, Rdn::DescriptorWrite()
-					.AddWrite(frameWrite())
-					.AddWrite(Rdn::ImageWrite(1, Rdn::DescriptorType::CombinedImageSampler, context.GetImageView(hdr), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_ClampSampler->GetHandle()))
-					.AddWrite(Rdn::ImageWrite(2, Rdn::DescriptorType::CombinedImageSampler, context.GetImageView(bloom), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_ClampSampler->GetHandle())));
-				cmd.Draw(3, 1, 0, 0);
-			});
-
-		const Rdn::RGImage light = graph.CreateImage("Cosmos light", Rdn::RGImageDesc{ .Size = { std::max(extent.Width / 8u, 1u), std::max(extent.Height / 8u, 1u), 1 }, .Format = LightFormat });
-		graph.AddPass("Cosmos light", Rdn::PassType::Graphics,
-			[&](Rdn::PassBuilder& builder)
-			{
-				builder.AddColorAttachment(light, Rdn::AttachmentLoadOp::DontCare, Rdn::AttachmentStoreOp::Store);
-				builder.UseImage(hdr, Rdn::RGImageUsage::Sampled);
-			},
-			[this, hdr, frameWrite](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
-			{
-				cmd.BindPipeline(m_LightPass->GetHandle());
-				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_LightPass->GetLayout(), 0, Rdn::DescriptorWrite()
-					.AddWrite(frameWrite())
-					.AddWrite(Rdn::ImageWrite(1, Rdn::DescriptorType::CombinedImageSampler, context.GetImageView(hdr), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_ClampSampler->GetHandle())));
-				cmd.Draw(3, 1, 0, 0);
-			});
+		Rdn::RGImage down[6];
+		Rdn::Extent2D levelSize = size;
+		for (int i = 0; i < 6; i++)
+		{
+			levelSize = { std::max(levelSize.Width / 2u, 1u), std::max(levelSize.Height / 2u, 1u) };
+			down[i] = graph.CreateImage("Table bloom down", Rdn::RGImageDesc{ .Size = { levelSize.Width, levelSize.Height, 1 }, .Format = HdrFormat });
+			screenPass("Table bloom down", m_BloomDown, down[i], { { 1, i == 0 ? lit : down[i - 1] } }, false);
+		}
+		Rdn::RGImage bloom = down[5];
+		for (int i = 4; i >= 0; i--)
+		{
+			const Rdn::Extent3D levelExtent{ std::max(size.Width >> (i + 1), 1u), std::max(size.Height >> (i + 1), 1u), 1 };
+			const Rdn::RGImage up = graph.CreateImage("Table bloom up", Rdn::RGImageDesc{ .Size = levelExtent, .Format = HdrFormat });
+			screenPass("Table bloom up", m_BloomUp, up, { { 1, down[i] }, { 2, bloom } }, false);
+			bloom = up;
+		}
+		screenPass("Table composite", m_Composite, target, { { 1, lit }, { 2, bloom } });
+		const Rdn::RGImage light = graph.CreateImage("Table light", Rdn::RGImageDesc{ .Size = { std::max(extent.Width / 8u, 1u), std::max(extent.Height / 8u, 1u), 1 }, .Format = LightFormat });
+		screenPass("Table light", m_LightPass, light, { { 1, lit } }, false);
 		m_Light = light;
+
+		m_PreviousCamera = camera;
+		m_HistoryValid = true;
 		return true;
 	}
 }

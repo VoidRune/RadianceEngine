@@ -1,0 +1,37 @@
+#version 450
+#include "Table.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(std430, set = 0, binding = 7) buffer WaveBuffer { vec4 Wave[]; };
+layout(push_constant) uniform Pass { float S1; float S2; float C1; float C2; uint Read; } pass;
+
+const int N = 256;
+const uint Cells = 65536u;
+const uint LockBase = 2u * Cells;
+
+vec4 W(ivec2 c) { return Wave[pass.Read * Cells + uint(c.y * N + c.x)]; }
+
+void main()
+{
+	ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+	float h = 2.0 / float(N);
+	vec2 p = (vec2(c) + 0.5) * h - 1.0;
+	uint o = (1u - pass.Read) * Cells + uint(c.y * N + c.x), li = LockBase + uint(c.y * N + c.x);
+	if (plateSD(p) > 0.0) { Wave[o] = vec4(0.0); Wave[li] = vec4(0.0); return; }
+	float dt = F.Wave.w, gamma = F.Wave.x, drive = F.Wave.y, lockRate = F.Wave.z;
+	vec4 s = W(c);
+	vec4 lk = Wave[li];
+	Wave[li] = lk + (vec4(s.x * pass.S1, s.x * pass.C1, s.z * pass.S2, s.z * pass.C2) - lk) * lockRate;
+	vec4 l = plateSD(p - vec2(h, 0.0)) <= 0.0 ? W(c - ivec2(1, 0)) : s;
+	vec4 r = plateSD(p + vec2(h, 0.0)) <= 0.0 ? W(c + ivec2(1, 0)) : s;
+	vec4 d = plateSD(p - vec2(0.0, h)) <= 0.0 ? W(c - ivec2(0, 1)) : s;
+	vec4 u = plateSD(p + vec2(0.0, h)) <= 0.0 ? W(c + ivec2(0, 1)) : s;
+	vec4 lap = (l + r + d + u - 4.0 * s) / (h * h);
+	float k = 1.0 + 0.32 * (vnoise(vec3(p * 2.6, 0.5)) - 0.5); k *= k;
+	float d1 = 0.0, d2 = 0.0;
+	for (int i = 0; i < 4; i++) { vec2 q = p - F.Src[i].xy; float g = exp(-dot(q, q) / 0.005); d1 += F.Src[i].z * g; d2 += F.Src[i].w * g; }
+	float v1 = s.y + dt * (k * lap.x - gamma * s.y + d1 * pass.S1 * drive);
+	float v2 = s.w + dt * (k * lap.z - gamma * s.w + d2 * pass.S2 * drive);
+	Wave[o] = vec4(s.x + dt * v1, v1, s.z + dt * v2, v2);
+}

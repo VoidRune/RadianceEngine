@@ -1,0 +1,136 @@
+#version 450
+#define TABLE_HEIGHT
+#define TABLE_STATUE
+#include "Table.glsl"
+
+layout(local_size_x = 256) in;
+
+layout(std430, set = 0, binding = 6) buffer GrainBuffer { vec4 Grain[]; };
+layout(set = 0, binding = 8) uniform sampler2D AmpTex;
+layout(std430, set = 0, binding = 9) readonly buffer Globals { vec4 Norm; };
+layout(set = 0, binding = 10) uniform sampler2D FigTex;
+
+vec2 randInDisc(inout uint s) { float r = 0.95 * sqrt(rnd(s)), a = rnd(s) * 6.2831853; return r * vec2(cos(a), sin(a)); }
+vec2 toScreen(vec2 p) { vec3 v = vec3(p.x * uPH, 0.0, p.y * uPH) - uCamPos; float z = max(dot(v, uCamFwd), 1e-3); return vec2(dot(v, uCamRight) / (z * uTan.x), dot(v, uCamUp) / (z * uTan.y)) * 0.5 + 0.5; }
+float sdBox(vec2 q, vec4 r) { vec2 c = (r.xy + r.zw) * 0.5, h = (r.zw - r.xy) * 0.5; vec2 d = abs(q - c) - h; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
+float uiField(vec2 p)
+{
+	vec2 s = toScreen(p); s.x *= uAspect; float f = 1e3;
+	for (int i = 0; i < 8; i++)
+	{
+		if (i >= uRectCount) break;
+		vec4 r = F.Rects[i]; r.xz *= uAspect;
+		f = min(f, sdBox(s, r) - F.Pads[i / 4][i % 4]);
+	}
+	return f;
+}
+
+void main()
+{
+	uint id = gl_GlobalInvocationID.x;
+	if (id >= uGrainCount) return;
+	ivec2 c = ivec2(int(id) % uGrainW, int(id) / uGrainW);
+	vec4 A = Grain[2u * id], B = Grain[2u * id + 1u];
+	uint seed = pcg(uint(c.x) + uint(c.y) * 4096u) ^ pcg(uFrame * 2654435761u + 17u);
+	vec2 p = A.xy; float z = A.z, vz = A.w; vec2 vel = B.xy; float size = B.z;
+	bool fine = size < 0.08;
+	float norm = Norm.x;
+	vec2 uv = p * 0.5 + 0.5; float e = 1.0 / 64.0;
+	float a = textureLod(AmpTex, uv, 0.0).r * norm;
+	vec2 g = vec2(textureLod(AmpTex, uv + vec2(e, 0.0), 0.0).r - textureLod(AmpTex, uv - vec2(e, 0.0), 0.0).r, textureLod(AmpTex, uv + vec2(0.0, e), 0.0).r - textureLod(AmpTex, uv - vec2(0.0, e), 0.0).r) * norm / (4.0 * e);
+	if (uFigK > 0.0)
+	{
+		float ef = 2.0 / 512.0;
+		vec2 f0 = textureLod(FigTex, uv, 0.0).rg;
+		vec2 gf = vec2(textureLod(FigTex, uv + vec2(ef, 0.0), 0.0).r - textureLod(FigTex, uv - vec2(ef, 0.0), 0.0).r, textureLod(FigTex, uv + vec2(0.0, ef), 0.0).r - textureLod(FigTex, uv - vec2(0.0, ef), 0.0).r) / (4.0 * ef);
+		float fk = uFigK * (1.0 - smoothstep(0.1, 0.3, f0.g));
+		a = mix(a, f0.r, fk); g = mix(g, gf, fk);
+	}
+	float shiver = 0.0;
+	for (int i = 0; i < 4; i++) { vec4 s = F.Shock[i]; if (s.w <= 0.0) continue; vec2 d = p - s.xy; shiver += s.w * 2.2 * exp(-dot(d, d) / (0.02 + s.z * s.z)); }
+	bool mote = fine && B.w < 0.12;
+	bool ballistic = !mote && z > 0.0;
+	vec4 ST; bool sabs = !mote && statOn(c);
+	if (!mote && statBound(c, ST))
+	{
+		vec3 Pw = statWorld(ST.xyz);
+		vec2 toB = uStatBase.xz - p * uPH; float hb = length(toB);
+		if (z <= 0.0 && hb > uStatS * 0.32)
+		{
+			vec2 dir = toB / hb, perp = vec2(-dir.y, dir.x);
+			float sp = 0.55 * smoothstep(0.0, 0.15, hb) + 0.08;
+			vec2 v2 = (dir * sp + perp * 0.12 * sin(hb * 9.0 + ST.w * 6.0)) / uPH;
+			vel += (v2 - vel) * min(uDt * 5.0, 1.0);
+			Grain[2u * id] = vec4(p + vel * uDt, 0.0, 0.0); Grain[2u * id + 1u] = vec4(vel, size, B.w);
+			return;
+		}
+		vec3 Pc = vec3(p.x * uPH, z > 0.0 ? z : pile0(uv) + 0.001, p.y * uPH);
+		vec3 V3 = vec3(vel.x * uPH, vz, vel.y * uPH);
+		vec3 dv = Pw - Pc; float dist = length(dv);
+		vec3 des = dv * 4.0; float dl = length(des); if (dl > 0.7) des *= 0.7 / dl;
+		des.y += min(dist, 0.15) * 0.5 * smoothstep(0.03, 0.15, dist);
+		V3 += (des - V3) * min(uDt * 6.0, 1.0);
+		Pc += V3 * uDt;
+		if (dist < 0.004) { Pc = mix(Pc, Pw, min(uDt * 10.0, 1.0)); V3 *= 0.8; }
+		Grain[2u * id] = vec4(Pc.xz / uPH, max(Pc.y, 1e-4), V3.y); Grain[2u * id + 1u] = vec4(V3.xz / uPH, size, B.w);
+		return;
+	}
+	if (mote)
+	{
+		float lift = clamp(smoothstep(0.6, 1.5, a * uEnergy) + uLevitate * 0.6 + uSurge * 0.5, 0.0, 1.0);
+		float hT = lift * (0.012 + 0.05 * (B.w / 0.12));
+		z += (hT - z) * min(uDt * (hT > z ? 0.7 : 1.2), 1.0);
+		if (z < 0.002 && hT < 0.002) z = 0.0;
+		float up = smoothstep(0.004, 0.03, z);
+		float dm = exp(-uDt / 0.8), u1 = max(rnd(seed), 1e-6), u2 = rnd(seed);
+		vel = vel * dm + sqrt(-2.0 * log(u1)) * vec2(cos(6.2831853 * u2), sin(6.2831853 * u2)) * (0.002 + 0.006 * up) * sqrt(1.0 - dm * dm);
+		p += vel * uDt;
+	}
+	else if (ballistic)
+	{
+		z += vz * uDt; vz -= 3.5 * uDt; p += vel * uDt;
+		if (z <= (sabs ? pile0(uv) : 0.0)) { z = 0.0; vz = 0.0; vel *= 0.15; }
+	}
+	else
+	{
+		float aa = a * uEnergy * (1.0 + uSurge) + uSurge * 0.8 + shiver;
+		float sd = 0.0025 * aa * sqrt(uBaseHop + aa * aa) * (fine ? 1.2 : 1.0) + 0.0002;
+		vec2 pull = -a * g * (fine ? -0.4 : 1.0);
+		float dk = exp(-uDt / uTau), u1 = max(rnd(seed), 1e-6), u2 = rnd(seed);
+		vec2 gn = sqrt(-2.0 * log(u1)) * vec2(cos(6.2831853 * u2), sin(6.2831853 * u2));
+		vel = vel * dk + pull * uPull * uPullK * (1.0 - dk) * 5.0 + gn * sd * uCalm * sqrt(30.0 / uTau) * sqrt(1.0 - dk * dk);
+		p += vel * uDt;
+		if (!fine && size > 0.65 && rnd(seed) < 0.004 * max(aa - 1.1, 0.0) * uDt * 60.0)
+		{
+			float ang = rnd(seed) * 6.2831853; vz = 0.035 + 0.035 * rnd(seed); vel = vec2(cos(ang), sin(ang)) * 0.02; z = 1e-5;
+		}
+		vec2 du = vec2(2.0 / 2048.0, 0.0);
+		vec2 slope = vec2(pile1(uv + du.xy) - pile1(uv - du.xy), pile1(uv + du.yx) - pile1(uv - du.yx)) / (4.0 * du.x * uPH);
+		float sl = length(slope);
+		if (sl > uRepose) p -= slope / sl * min(sl - uRepose, 1.0) * uAval * (0.6 + 0.8 * fract(B.w * 91.7)) * uDt;
+	}
+	if (!ballistic)
+	{
+		float f = uiField(p);
+		if (f < 0.0)
+		{
+			float ee = 0.003; vec2 gr = vec2(uiField(p + vec2(ee, 0.0)) - f, uiField(p + vec2(0.0, ee)) - f); vec2 dir = normalize(gr + 1e-7);
+			p += dir * min(-f * 4.0, 1.0) * 0.10 * uDt;
+		}
+		vec2 dm = p - uMouse.xy; float infl = uMouse.z * exp(-dot(dm, dm) / (uMouse.w * uMouse.w));
+		if (uMouse.z > 0.0) p += (normalize(dm + 1e-5) * 0.12 + uMouseVel * 0.45) * infl * uDt;
+		for (int i = 0; i < 4; i++)
+		{
+			vec4 s = F.Shock[i]; if (s.w <= 0.0) continue;
+			vec2 d = p - s.xy; float L = length(d) + 1e-5; float x = (L - s.z) / 0.03;
+			float b = x < 0.0 ? exp(-x * x * 0.3) : exp(-x * x * 3.0);
+			p += d / L * uShockSpeed * min(s.w * b * (0.8 + 0.4 * rnd(seed)), 1.0) * uDt;
+		}
+	}
+	if (length(p) > 0.96)
+	{
+		if (z > 0.0) { vel = -vel * 0.3; p *= 0.96 / length(p); }
+		else { p = randInDisc(seed); vel = vec2(0.0); }
+	}
+	Grain[2u * id] = vec4(p, z, vz); Grain[2u * id + 1u] = vec4(vel, size, B.w);
+}

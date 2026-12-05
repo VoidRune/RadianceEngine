@@ -1,0 +1,16 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(std430, set = 0, binding = 7) readonly buffer WaveBuffer { vec4 Wave[]; };
+layout(set = 0, binding = 8, r32f) writeonly uniform image2D Amp;
+
+void main()
+{
+	ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+	float s = 0.0;
+	for (int y = 0; y < 4; y++)
+		for (int x = 0; x < 4; x++)
+			s += 2.0 * length(Wave[131072u + uint((c.y * 4 + y) * 256 + c.x * 4 + x)].xy);
+	imageStore(Amp, c, vec4(s / 16.0));
+}

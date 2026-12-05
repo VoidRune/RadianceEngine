@@ -1,0 +1,30 @@
+#version 450
+#include "Table.glsl"
+#include "TableSdf.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(std430, set = 0, binding = 7) writeonly buffer StatueBuffer { vec4 StatOut[]; };
+layout(push_constant) uniform Pass { int Kind; float Ymin; float Ymax; } pass;
+
+void main()
+{
+	ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+	uint slot = uint(c.y) * 1024u + uint(c.x), slots = 1024u * 256u;
+	uint s = pcg(uint(c.x) + uint(c.y) * 1024u + uint(pass.Kind) * 7919u + 13u);
+	vec3 bmin = vec3(-0.5, pass.Ymin - 0.05, -0.5), bmax = vec3(0.5, pass.Ymax + 0.05, 0.5);
+	StatOut[slot] = vec4(0.0, 0.0, 0.0, -1.0);
+	StatOut[slots + slot] = vec4(0.0, 1.0, 0.0, 0.0);
+	for (int a = 0; a < 12; a++)
+	{
+		vec3 p = mix(bmin, bmax, vec3(rnd(s), rnd(s), rnd(s)));
+		vec3 g = vec3(0.0, 1.0, 0.0);
+		for (int i = 0; i < 24; i++) { float d = statSDF(p, pass.Kind); g = statGrad(p, pass.Kind); p -= d * g / max(dot(g, g), 1e-4); }
+		if (abs(statSDF(p, pass.Kind)) < 0.002 && p.y > pass.Ymin - 0.02 && p.y < pass.Ymax + 0.02 && abs(p.x) < 0.6 && abs(p.z) < 0.6)
+		{
+			StatOut[slot] = vec4(p, clamp((p.y - pass.Ymin) / (pass.Ymax - pass.Ymin), 0.0, 1.0));
+			StatOut[slots + slot] = vec4(normalize(g), statGlowFlag(p, pass.Kind));
+			return;
+		}
+	}
+}

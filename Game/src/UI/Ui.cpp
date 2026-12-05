@@ -563,6 +563,41 @@ namespace Game
 		return clicked;
 	}
 
+	bool Ui::PlainEntry(UiId id, const UiRect& rect, std::string_view title, std::string_view subtitle, bool selected)
+	{
+		const UiInteraction interaction = Interact(id, rect);
+		if (interaction.Hovered)
+		{
+			if (m_EntryHoveredBefore != id)
+				m_HoverEntry = m_EntryCount;
+			m_EntryHovered = id;
+		}
+		m_EntryCount++;
+		const float hover = Animate(id, interaction.Hovered, 7.0f);
+		const float chosen = Animate(id ^ 0xA5A5A5A55A5A5A5Aull, selected, 8.0f);
+		const float lit = std::max(hover, chosen);
+		UiDrawList& draw = Draw();
+		TextStyle titleStyle = Theme::Caps(30.0f, glm::mix(Hex(0xEADCBC), Hex(0xF4CF86), lit), 2.5f);
+		titleStyle.ShadowOffset = { 0.0f, 2.0f };
+		titleStyle.ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.9f * lit);
+		titleStyle.ShadowBlur = 8.0f;
+		titleStyle.GlowColor = Rgba(0.945f, 0.745f, 0.47f, 0.45f * lit);
+		titleStyle.GlowBlur = 18.0f;
+		TextStyle subtitleStyle = Theme::Body(14.5f, Rgba(0.882f, 0.843f, 0.765f, 0.55f + 0.15f * lit));
+		subtitleStyle.Tracking = 0.4f;
+		subtitleStyle.ShadowOffset = { 0.0f, 1.0f };
+		subtitleStyle.ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.9f);
+		subtitleStyle.ShadowBlur = 6.0f;
+		const float x = rect.X + 34.0f + 10.0f * hover;
+		const float titleWidth = draw.MeasureWidth(title, titleStyle);
+		draw.TextAligned({ x, rect.Y + 9.0f, titleWidth + 4.0f, 36.0f }, title, titleStyle, { 0.0f, 0.5f });
+		if (!subtitle.empty())
+			draw.Text({ x, rect.Y + 46.0f }, subtitle, subtitleStyle);
+		const bool clicked = interaction.Clicked;
+		m_Clicks += clicked ? 1u : 0u;
+		return clicked;
+	}
+
 	bool Ui::Checkbox(UiId id, const UiRect& rect, std::string_view label, bool& value)
 	{
 		const UiInteraction interaction = Interact(id, rect);

@@ -114,6 +114,7 @@ namespace Game
 		GameAudio& GetGameAudio() { return *m_GameAudio; }
 		SteamPlatform& GetSteam() { return *m_Steam; }
 		Settings& GetSettings() { return m_Settings; }
+		const LaunchOptions& GetLaunchOptions() const { return m_Launch; }
 		void ApplyAudioSettings();
 		void ApplyVisualSettings();
 		void RememberSettings(SettingsGroup group);

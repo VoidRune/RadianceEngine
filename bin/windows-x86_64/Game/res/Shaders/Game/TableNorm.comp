@@ -1,0 +1,27 @@
+#version 450
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 8, r32f) readonly uniform image2D Amp;
+layout(std430, set = 0, binding = 9) writeonly buffer Globals { vec4 Norm; };
+
+shared float Part[256];
+
+void main()
+{
+	uint t = gl_LocalInvocationIndex;
+	float s = 0.0;
+	for (uint i = 0u; i < 16u; i++) { uint k = t * 16u + i; s += imageLoad(Amp, ivec2(k % 64u, k / 64u)).r; }
+	Part[t] = s;
+	barrier();
+	for (uint w = 128u; w > 0u; w >>= 1u)
+	{
+		if (t < w) Part[t] += Part[t + w];
+		barrier();
+	}
+	if (t == 0u)
+	{
+		float mean = Part[0] / 4096.0;
+		Norm = vec4(1.0 / (1.6 * max(mean / 0.785, 1e-6)), mean, 0.0, 0.0);
+	}
+}

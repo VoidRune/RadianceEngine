@@ -41,6 +41,8 @@ namespace Game
 		float ScreenshotDelay = 0.0f;
 		uint8_t DebugView = 0;
 		uint8_t MenuPage = 0;
+		int MenuHover = -1;
+		int MenuEvent = -1;
 		std::optional<uint8_t> Tonemap;
 		std::optional<uint8_t> Shadows;
 		std::optional<uint8_t> Grass;

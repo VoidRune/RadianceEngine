@@ -1,5 +1,6 @@
 #pragma once
 #include "App/AppState.h"
+#include "Rendering/MenuBackdrop.h"
 #include "UI/UiTypes.h"
 #include <GameShared/Content/Cosmetics.h>
 #include <GameShared/Save/CharacterProfile.h>
@@ -58,19 +59,13 @@ namespace Game
 		Page m_Page = Page::None;
 		float m_Reveal = 0.0f;
 		float m_Time = 0.0f;
-		glm::vec2 m_Parallax{ 0.0f };
 		std::vector<UiPrimitive> m_TitleGlyphs;
 		std::vector<float> m_TitleWarmth;
 		UiRect m_PageRect;
 		float m_PageShown = 0.0f;
-		float m_Idle = 0.0f;
-		float m_Tour = 0.0f;
-		glm::vec2 m_Orbit{ 0.0f };
-		glm::vec2 m_OrbitTarget{ 0.0f };
-		glm::vec2 m_OrbitVelocity{ 0.0f };
-		glm::vec2 m_OrbitFling{ 0.0f };
-		bool m_Dragging = false;
-		float m_SinceDrag = 10.0f;
-		glm::vec2 m_LastPointer{ 0.0f };
+		int m_Hovered = -1;
+		bool m_Click = false;
+		bool m_Pulse = false;
+		std::vector<BackdropAvoid> m_Avoid;
 	};
 }

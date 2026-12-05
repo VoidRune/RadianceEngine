@@ -1,0 +1,94 @@
+#version 450
+#include "Table.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(set = 0, binding = 7, rg16f) writeonly uniform image2D Figure;
+
+int uKind;
+float uT;
+
+float seg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
+mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(1, 0, 0, 0, c, s, 0, -s, c); }
+mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0, -s, 0, 1, 0, s, 0, c); }
+mat3 rotZ(float a) { float c = cos(a), s = sin(a); return mat3(c, s, 0, -s, c, 0, 0, 0, 1); }
+vec2 cubeV(int i, mat3 R) { vec3 v = vec3(i & 1, (i >> 1) & 1, (i >> 2) & 1) * 1.1 - 0.55; vec3 w = R * v; return w.xy * (1.0 + w.z * 0.25); }
+vec2 tessV(int i, mat3 R)
+{
+	vec4 v = vec4(i & 1, (i >> 1) & 1, (i >> 2) & 1, (i >> 3) & 1) * 0.84 - 0.42;
+	float a = uT * 0.07, b = uT * 0.04, ca = cos(a), sa = sin(a), cb = cos(b), sb = sin(b);
+	v = vec4(ca * v.x - sa * v.w, v.y, v.z, sa * v.x + ca * v.w);
+	v = vec4(v.x, cb * v.y - sb * v.w, v.z, sb * v.y + cb * v.w);
+	vec3 p = v.xyz * (1.25 / (1.6 - v.w));
+	vec3 w = R * p; return w.xy * (1.0 + w.z * 0.2);
+}
+float wrapA(float x) { return x - 6.2831853 * floor(x / 6.2831853 + 0.5); }
+
+vec2 figure(vec2 uv)
+{
+	float sc = F.Fig0.w * (uKind == 1 ? 1.25 : uKind == 2 ? 1.5 : 1.0);
+	vec2 p = uv * 2.0 - 1.0, q = (p - F.Fig0.yz) / sc;
+	float d = 1e3;
+	if (uKind == 0)
+	{
+		mat3 R = rotY(uT * 0.11) * rotX(0.62) * rotZ(0.3 + uT * 0.05);
+		for (int i = 0; i < 8; i++) for (int k = 0; k < 3; k++) { int j = i ^ (1 << k); if (j > i) d = min(d, seg(q, cubeV(i, R), cubeV(j, R))); }
+	}
+	else if (uKind == 1)
+	{
+		mat3 R = rotX(0.5) * rotZ(0.4);
+		vec2 V[16]; for (int i = 0; i < 16; i++) V[i] = tessV(i, R);
+		for (int i = 0; i < 16; i++) for (int k = 0; k < 4; k++) { int j = i ^ (1 << k); if (j > i) d = min(d, seg(q, V[i], V[j])); }
+	}
+	else if (uKind == 2)
+	{
+		float r = length(q), an = atan(q.y, q.x) + uT * 0.02;
+		an = mod(an + 0.5235988, 1.0471976) - 0.5235988;
+		vec2 s = r * vec2(cos(an), abs(sin(an)));
+		const vec2 B1 = vec2(0.5, 0.8660254);
+		d = seg(s, vec2(0.0), vec2(1.0, 0.0));
+		for (int i = 1; i <= 4; i++)
+		{
+			float t = 0.2 * float(i), L = 0.5 * (1.05 - t);
+			vec2 o0 = vec2(t, 0.0);
+			d = min(d, seg(s, o0, o0 + B1 * L));
+			vec2 o1 = o0 + B1 * L * 0.5; float L2 = L * 0.4 + 0.03;
+			d = min(d, seg(s, o1, o1 + vec2(1.0, 0.0) * L2));
+			d = min(d, seg(s, o1, o1 + vec2(-0.5, 0.8660254) * L2));
+		}
+	}
+	else if (uKind == 3)
+	{
+		float r = length(q), th = atan(q.y, q.x), b = 0.32, n = 3.0;
+		float base = log(max(r, 1e-3) / 0.07) / b + uT * 0.05;
+		float dth = 1e3; for (int k = 0; k < 3; k++) dth = min(dth, abs(wrapA(th - base - 6.2831853 * float(k) / n)));
+		d = r * dth * b / sqrt(1.0 + b * b) + max(r - 1.0, 0.0) * 2.0;
+		d = min(d, max(r - 0.07, 0.0));
+	}
+	else
+	{
+		float ga = 2.3999632, s = uT * 0.03;
+		for (int k = 1; k < 140; k++)
+		{
+			float rk = sqrt(float(k) / 140.0), ak = float(k) * ga + s;
+			d = min(d, length(q - rk * vec2(cos(ak), sin(ak))) - 0.018);
+		}
+		d = max(d, 0.0);
+	}
+	d *= sc;
+	float w = F.Fig1.w;
+	float near = 1.0 - exp(-d * d / (w * w)), far = 1.0 - exp(-d / 0.08);
+	return vec2(0.1 + 0.45 * near + 0.35 * far, d);
+}
+
+void main()
+{
+	uKind = int(F.Fig0.x);
+	uT = F.Fig1.z;
+	ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+	vec2 o = vec2(0.0);
+	for (int y = 0; y < 2; y++)
+		for (int x = 0; x < 2; x++)
+			o += figure((vec2(c * 2 + ivec2(x, y)) + 0.5) / 512.0);
+	imageStore(Figure, c, vec4(o * 0.25, 0.0, 0.0));
+}
