@@ -314,6 +314,36 @@ namespace Game
 		m_Shown = Blend(m_From, goal, m_Flight);
 	}
 
+	void MenuBackdrop::Prebake(Rdn::RenderGraph& graph)
+	{
+		if (m_Ready && m_BakedBands < m_BakeBands)
+			BakeBand(graph, graph.ImportImage("Cosmos nebula", m_Nebula.get()));
+	}
+
+	void MenuBackdrop::BakeBand(Rdn::RenderGraph& graph, Rdn::RGImage nebula)
+	{
+		if (m_BakedBands >= m_BakeBands)
+			return;
+		const uint32_t band = m_BakedBands++;
+		const uint32_t bands = m_BakeBands;
+		const uint32_t nebulaSize = m_NebulaSize;
+		graph.AddPass("Cosmos nebula bake", Rdn::PassType::Graphics,
+			[&](Rdn::PassBuilder& builder)
+			{
+				builder.AddColorAttachment(nebula, band == 0 ? Rdn::AttachmentLoadOp::Clear : Rdn::AttachmentLoadOp::Load, Rdn::AttachmentStoreOp::Store, { 0.0f, 0.0f, 0.0f, 0.0f });
+				builder.NeverCull();
+			},
+			[this, band, bands, nebulaSize](Rdn::CommandBuffer& cmd, const Rdn::PassContext&)
+			{
+				const uint32_t height = (nebulaSize + bands - 1) / bands;
+				cmd.SetScissor(0, int32_t(band * height), nebulaSize, height);
+				const PassConstants constants{ 0, 0, band, bands };
+				cmd.BindPipeline(m_Bake->GetHandle());
+				cmd.PushConstants(Rdn::ShaderStage::Vertex | Rdn::ShaderStage::Fragment, m_Bake->GetLayout(), &constants, sizeof(constants));
+				cmd.Draw(3, 1, 0, 0);
+			});
+	}
+
 	bool MenuBackdrop::Render(Rdn::RenderGraph& graph, Rdn::RGImage target, Rdn::Extent2D extent, uint32_t frameIndex, const BackdropView& view)
 	{
 		m_Light = {};
@@ -432,26 +462,7 @@ namespace Game
 		const uint64_t bufferSize = sizeof(Frame) + MaxGlyphs * sizeof(Glyph);
 
 		const Rdn::RGImage nebula = graph.ImportImage("Cosmos nebula", m_Nebula.get());
-		if (m_BakedBands < m_BakeBands)
-		{
-			const uint32_t band = m_BakedBands++;
-			const uint32_t bands = m_BakeBands;
-			const uint32_t nebulaSize = m_NebulaSize;
-			graph.AddPass("Cosmos nebula bake", Rdn::PassType::Graphics,
-				[&](Rdn::PassBuilder& builder)
-				{
-					builder.AddColorAttachment(nebula, band == 0 ? Rdn::AttachmentLoadOp::Clear : Rdn::AttachmentLoadOp::Load, Rdn::AttachmentStoreOp::Store, { 0.0f, 0.0f, 0.0f, 0.0f });
-				},
-				[this, band, bands, nebulaSize](Rdn::CommandBuffer& cmd, const Rdn::PassContext&)
-				{
-					const uint32_t height = (nebulaSize + bands - 1) / bands;
-					cmd.SetScissor(0, int32_t(band * height), nebulaSize, height);
-					const PassConstants constants{ 0, 0, band, bands };
-					cmd.BindPipeline(m_Bake->GetHandle());
-					cmd.PushConstants(Rdn::ShaderStage::Vertex | Rdn::ShaderStage::Fragment, m_Bake->GetLayout(), &constants, sizeof(constants));
-					cmd.Draw(3, 1, 0, 0);
-				});
-		}
+		BakeBand(graph, nebula);
 
 		const Rdn::RGImage hdr = graph.CreateImage("Cosmos", Rdn::RGImageDesc{ .Size = { size.Width, size.Height, 1 }, .Format = HdrFormat });
 		const auto frameWrite = [this, bufferOffset, bufferSize]()

@@ -16,6 +16,7 @@
 #include <string>
 #include <unordered_set>
 #include <unordered_map>
+#include <mutex>
 
 namespace Rdn
 {
@@ -157,5 +158,6 @@ namespace Rdn
 		void DestroyDescriptorSet(DescriptorSet* descriptorSet);
 
 		std::unordered_map<DescriptorSetLayoutKey, DescriptorSetLayoutHandle, DescriptorSetLayoutKeyHasher> m_DescriptorSetLayouts;
+		std::recursive_mutex m_Mutex;
 	};
 }

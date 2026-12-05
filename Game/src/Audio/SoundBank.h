@@ -135,6 +135,7 @@ namespace Game
 		ShadeEnter,
 		ShadeLoop,
 		ShadeExit,
+		SplashSting,
 		Count,
 	};
 

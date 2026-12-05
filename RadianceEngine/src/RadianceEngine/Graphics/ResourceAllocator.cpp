@@ -236,6 +236,7 @@ namespace Rdn
 
     void ResourceAllocator::FreeResources()
     {
+        std::scoped_lock lock(m_Mutex);
         for (auto& [key, layout] : m_DescriptorSetLayouts)
         {
             vkDestroyDescriptorSetLayout(toVk(m_LogicalDevice), toVk(layout), nullptr);
@@ -480,6 +481,7 @@ namespace Rdn
         gpuBuffer->m_MappedPtr = buffer.MappedPtr;
         gpuBuffer->m_SyncState = {};
 
+        std::scoped_lock lock(m_Mutex);
         m_Buffers.insert(gpuBuffer);
     }
 
@@ -490,6 +492,7 @@ namespace Rdn
 
     void ResourceAllocator::ReleaseResource(GpuBuffer* gpuBuffer)
     {
+        std::scoped_lock lock(m_Mutex);
         if (!m_Buffers.contains(gpuBuffer))
         {
             RDN_LOG_ERROR("Cannot find GpuBuffer resource to release!");
@@ -518,6 +521,7 @@ namespace Rdn
         gpuRingBuffer->m_ElementCount = desc.ElementCount;
         gpuRingBuffer->m_MappedPtr = buffer.MappedPtr;
 
+        std::scoped_lock lock(m_Mutex);
         m_RingBuffers.insert(gpuRingBuffer);
     }
 
@@ -528,6 +532,7 @@ namespace Rdn
 
     void ResourceAllocator::ReleaseResource(GpuRingBuffer* gpuRingBuffer)
     {
+        std::scoped_lock lock(m_Mutex);
         if (!m_RingBuffers.contains(gpuRingBuffer))
         {
             RDN_LOG_ERROR("Cannot find GpuRingBuffer resource to release!");
@@ -602,6 +607,7 @@ namespace Rdn
         gpuImage->m_MipLevels = desc.MipLevels;
         gpuImage->m_SyncState = {};
 
+        std::scoped_lock lock(m_Mutex);
         m_Images.insert(gpuImage);
 	}
 
@@ -613,6 +619,7 @@ namespace Rdn
 
     void ResourceAllocator::ReleaseResource(GpuImage* gpuImage)
     {
+        std::scoped_lock lock(m_Mutex);
         if (!m_Images.contains(gpuImage))
         {
             RDN_LOG_ERROR("Cannot find GpuImage resource to release!");
@@ -648,6 +655,7 @@ namespace Rdn
         VK_CHECK(vkCreateSampler(toVk(m_LogicalDevice), &samplerInfo, nullptr, &samplerEx));
         sampler->m_Sampler = fromVk(samplerEx);
 
+        std::scoped_lock lock(m_Mutex);
         m_Samplers.insert(sampler);
     }
 
@@ -658,6 +666,7 @@ namespace Rdn
 
     void ResourceAllocator::ReleaseResource(Sampler* sampler)
     {
+        std::scoped_lock lock(m_Mutex);
         if (!m_Samplers.contains(sampler))
         {
             RDN_LOG_ERROR("Cannot find Sampler resource to release!");
@@ -755,6 +764,7 @@ namespace Rdn
             };
         }
 
+        std::scoped_lock lock(m_Mutex);
         m_Shaders.insert(shader);
     }
 
@@ -765,6 +775,7 @@ namespace Rdn
 
     void ResourceAllocator::ReleaseResource(Shader* shader)
     {
+        std::scoped_lock lock(m_Mutex);
         if (!m_Shaders.contains(shader))
         {
             RDN_LOG_ERROR("Cannot find Shader resource to release!");
@@ -874,6 +885,7 @@ namespace Rdn
         bottomLevelAS->m_Allocation = fromVk(result.Storage.Allocation);
         bottomLevelAS->m_DeviceAddress = vkGetAccelerationStructureDeviceAddressKHR(device, &addressInfo);
 
+        std::scoped_lock lock(m_Mutex);
         m_BottomLevelASs.insert(bottomLevelAS);
     }
 
@@ -885,6 +897,7 @@ namespace Rdn
 
     void ResourceAllocator::ReleaseResource(BottomLevelAS* bottomLevelAS)
     {
+        std::scoped_lock lock(m_Mutex);
         if (!m_BottomLevelASs.contains(bottomLevelAS))
         {
             RDN_LOG_ERROR("Cannot find BottomLevelAS resource to release!");
@@ -973,6 +986,7 @@ namespace Rdn
     void ResourceAllocator::CreateTopLevelAS(TopLevelAS* topLevelAS)
     {
         m_Device->Require(DeviceCapability::RayTracing, "CreateTopLevelAS");
+        std::scoped_lock lock(m_Mutex);
         m_TopLevelASs.insert(topLevelAS);
     }
 
@@ -987,6 +1001,7 @@ namespace Rdn
 
     void ResourceAllocator::ReleaseResource(TopLevelAS* topLevelAS)
     {
+        std::scoped_lock lock(m_Mutex);
         if (!m_TopLevelASs.contains(topLevelAS))
         {
             RDN_LOG_ERROR("Cannot find TopLevelAS resource to release!");
@@ -998,6 +1013,7 @@ namespace Rdn
 
     DescriptorSetLayoutHandle ResourceAllocator::GetOrCreateDescriptorSetLayout(const DescriptorSetLayoutKey& key)
     {
+        std::scoped_lock lock(m_Mutex);
         auto it = m_DescriptorSetLayouts.find(key);
         if (it != m_DescriptorSetLayouts.end())
             return it->second;
@@ -1233,6 +1249,7 @@ namespace Rdn
         VK_CHECK(vkCreateGraphicsPipelines(toVk(m_LogicalDevice), VK_NULL_HANDLE, 1, &pipelineCI, nullptr, &vkPipeline));
         pipeline->m_Pipeline = fromVk(vkPipeline);
 
+        std::scoped_lock lock(m_Mutex);
         m_Pipelines.insert(pipeline);
     }
 
@@ -1244,6 +1261,7 @@ namespace Rdn
 
     void ResourceAllocator::ReleaseResource(Pipeline* pipeline)
     {
+        std::scoped_lock lock(m_Mutex);
         if (!m_Pipelines.contains(pipeline))
         {
             RDN_LOG_ERROR("Cannot find Pipeline resource to release!");
@@ -1438,11 +1456,13 @@ namespace Rdn
         raytracingPipeline->m_ShaderBindingTableBuffer = fromVk(buffer);
         raytracingPipeline->m_ShaderBindingTableAllocation = fromVk(allocation);
 
+        std::scoped_lock lock(m_Mutex);
         m_RaytracingPipelines.insert(raytracingPipeline);
     }
 
     void ResourceAllocator::ReleaseResource(RayTracingPipeline* raytracingPipeline)
     {
+        std::scoped_lock lock(m_Mutex);
         if (!m_RaytracingPipelines.contains(raytracingPipeline))
         {
             RDN_LOG_ERROR("Cannot find RaytracingPipeline resource to release!");
@@ -1483,6 +1503,7 @@ namespace Rdn
         computePipeline->m_Pipeline = fromVk(pipeline);
         computePipeline->m_WorkgroupSize = shader->m_WorkgroupSize;
 
+        std::scoped_lock lock(m_Mutex);
         m_ComputePipelines.insert(computePipeline);
     }
 
@@ -1494,6 +1515,7 @@ namespace Rdn
 
     void ResourceAllocator::ReleaseResource(ComputePipeline* computePipeline)
     {
+        std::scoped_lock lock(m_Mutex);
         if (!m_ComputePipelines.contains(computePipeline))
         {
             RDN_LOG_ERROR("Cannot find ComputePipeline resource to release!");
@@ -1520,6 +1542,7 @@ namespace Rdn
 
     void ResourceAllocator::AllocateDescriptorSetFromLayout(DescriptorSet* descriptorSet, DescriptorSetLayoutHandle layout, uint32_t variableDescriptorCount)
     {
+        std::scoped_lock lock(m_Mutex);
         VkDescriptorSetLayout vkLayout = toVk(layout);
 
         VkDescriptorSetVariableDescriptorCountAllocateInfo variableCountInfo{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_ALLOCATE_INFO };
@@ -1553,6 +1576,7 @@ namespace Rdn
 
     void ResourceAllocator::ReleaseResource(DescriptorSet* descriptorSet)
     {
+        std::scoped_lock lock(m_Mutex);
         if (!m_DescriptorSets.contains(descriptorSet))
         {
             RDN_LOG_ERROR("Cannot find DescriptorSet resource to release!");

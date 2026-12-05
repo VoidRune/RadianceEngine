@@ -193,3 +193,8 @@ Sfx/Spell (ShadeEnter, ShadeLoop, ShadeExit)
     synthesized sub sweeps and low filtered noise
     (Game/tools/Audio/shadesfx.py)
     License: CC0
+
+Sfx/UI/SplashSting
+    Fully synthesized for the Supervoid Studios splash: Lydian supersaw swell, sub-bass
+    pull and a twinkling shimmer in a long space reverb (Game/tools/Audio/splashsfx.py)
+    License: original work

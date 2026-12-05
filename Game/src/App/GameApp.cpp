@@ -10,6 +10,7 @@
 #include "States/LightingTestState.h"
 #include "States/MainMenuState.h"
 #include "States/SessionState.h"
+#include "States/SplashState.h"
 #include "UI/ImGuiLayer.h"
 #include "UI/Ui.h"
 #include "UI/UiAssets.h"
@@ -202,6 +203,7 @@ namespace Game
 	}
 
 	GameApp::GameApp(const LaunchOptions& options)
+		: m_Launch(options)
 	{
 		m_Settings.SaveProfiles = options.SaveProfile;
 		if (m_Settings.SaveProfiles)
@@ -349,41 +351,69 @@ namespace Game
 		}
 		m_Ui = std::make_unique<Ui>(*m_UiAssets, *m_Window);
 		m_Performance = std::make_unique<PerformanceWindow>();
-		m_WorldRenderer = std::make_unique<WorldRenderer>(*m_Device, *m_Allocator, m_PresentQueue->GetSurfaceFormat());
-		if (std::string modelError; !m_WorldRenderer->LoadModels(ModelPacks, modelError))
-		{
-			RDN_LOG_FATAL("Can't load the models: {}", modelError);
-			std::exit(1);
-		}
-		RegisterSpellMeshes(*m_WorldRenderer);
-		RegisterPeakMeshes(*m_WorldRenderer);
-		RegisterLakeMeshes(*m_WorldRenderer);
 		m_MenuBackdrop = std::make_unique<MenuBackdrop>(*m_Device, *m_Allocator, m_PresentQueue->GetSurfaceFormat(), m_UiRenderer->GetTexture(m_UiAssets->GetAtlasTexture()));
-		m_WorldRenderer->SetDebugView(DebugView(options.DebugView));
-		m_WorldRenderer->GetDistortion().Enabled = m_Settings.Distortion;
-		m_WorldRenderer->GetTrails().Enabled = m_Settings.Trails;
-		m_WorldRenderer->GetSun().Enabled = options.Sun;
-		m_WorldRenderer->SetTranslucency(options.Translucency);
-		m_WorldRenderer->SetPointLights(options.PointLights);
-		m_WorldRenderer->SetGlassModels(options.Refraction);
 		if (options.Shadows)
 			m_Settings.Shadows = ShadowQuality(*options.Shadows);
-		m_WorldRenderer->SetShadowQuality(m_Settings.Shadows);
 		if (options.Grass)
 			m_Settings.Grass = GrassQuality(*options.Grass);
 		if (options.Gi)
 			m_Settings.Gi = GiQuality(*options.Gi);
+
+		const bool session = options.LightingTest || options.HostPort || options.JoinAddress;
+		if (options.Splash.value_or(!session && m_ScreenshotPath.empty()))
+		{
+			m_Loading = std::async(std::launch::async, &GameApp::LoadWorld, std::ref(*m_Device), std::ref(*m_Allocator), m_PresentQueue->GetSurfaceFormat());
+			m_State = std::make_unique<SplashState>(*this);
+		}
+		else
+		{
+			AdoptWorld(LoadWorld(*m_Device, *m_Allocator, m_PresentQueue->GetSurfaceFormat()));
+			m_State = CreateStartState();
+		}
+	}
+
+	GameApp::LoadedWorld GameApp::LoadWorld(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format format)
+	{
+		const Rdn::Timer timer;
+		LoadedWorld world;
+		world.Renderer = std::make_unique<WorldRenderer>(device, allocator, format);
+		if (!world.Renderer->LoadModels(ModelPacks, world.Error))
+			return world;
+		RegisterSpellMeshes(*world.Renderer);
+		RegisterPeakMeshes(*world.Renderer);
+		RegisterLakeMeshes(*world.Renderer);
+		world.Renderer->FlushMeshes();
+		RDN_LOG("Loaded the world in {:.0f} ms", timer.ElapsedMilliseconds());
+		return world;
+	}
+
+	void GameApp::AdoptWorld(LoadedWorld world)
+	{
+		if (!world.Error.empty())
+		{
+			RDN_LOG_FATAL("Can't load the models: {}", world.Error);
+			std::exit(1);
+		}
+		m_WorldRenderer = std::move(world.Renderer);
+		m_WorldRenderer->SetDebugView(DebugView(m_Launch.DebugView));
+		m_WorldRenderer->GetDistortion().Enabled = m_Settings.Distortion;
+		m_WorldRenderer->GetTrails().Enabled = m_Settings.Trails;
+		m_WorldRenderer->GetSun().Enabled = m_Launch.Sun;
+		m_WorldRenderer->SetTranslucency(m_Launch.Translucency);
+		m_WorldRenderer->SetPointLights(m_Launch.PointLights);
+		m_WorldRenderer->SetGlassModels(m_Launch.Refraction);
+		m_WorldRenderer->SetShadowQuality(m_Settings.Shadows);
 		m_WorldRenderer->SetGiQuality(m_Settings.Gi);
 		m_WorldRenderer->SetGrassQuality(m_Settings.Grass);
 		m_WorldRenderer->SetRenderScale(float(m_Settings.RenderScale) / 100.0f);
 		m_WorldRenderer->SetAntiAliasing(m_Settings.Aa);
 		m_WorldRenderer->SetLakeFullResolution(m_RecommendedGraphics != GraphicsTier::Low);
 		PostProcess& post = m_WorldRenderer->GetPost();
-		if (options.Tonemap)
-			post.Tonemap = Tonemapper(*options.Tonemap);
-		if (options.Exposure)
-			post.Exposure = *options.Exposure;
-		post.Grading = options.Grading;
+		if (m_Launch.Tonemap)
+			post.Tonemap = Tonemapper(*m_Launch.Tonemap);
+		if (m_Launch.Exposure)
+			post.Exposure = *m_Launch.Exposure;
+		post.Grading = m_Launch.Grading;
 		if (std::filesystem::exists(GradingLutPath))
 		{
 			if (std::string lutError; post.LoadGradingLut(GradingLutPath, lutError))
@@ -391,30 +421,32 @@ namespace Game
 			else
 				RDN_LOG_ERROR("Using the built-in grade because {}", lutError);
 		}
+	}
 
-		if (options.LightingTest)
-			m_State = std::make_unique<LightingTestState>(*this);
-		else if (options.HostPort || options.JoinAddress)
+	std::unique_ptr<AppState> GameApp::CreateStartState()
+	{
+		if (m_Launch.LightingTest)
+			return std::make_unique<LightingTestState>(*this);
+		if (m_Launch.HostPort || m_Launch.JoinAddress)
 		{
 			SessionConfig config;
-			config.Host = options.HostPort.has_value();
+			config.Host = m_Launch.HostPort.has_value();
 			config.Port = m_Settings.Port;
 			config.Address = m_Settings.JoinAddress;
 			config.Map = m_Settings.Map;
 			config.StartMode = m_Settings.StartMode;
-			config.Profile = LoadCharacter(m_Settings.PlayerName, options.NewCharacter);
-			if (options.WornOutfit)
-				config.Profile.Style.Body = *options.WornOutfit;
-			if (options.CastFocus)
-				config.Profile.Style.Cast = *options.CastFocus;
-			if (options.WornAura)
-				config.Profile.Style.Glow = *options.WornAura;
-			if (options.WornHeadpiece)
-				config.Profile.Style.Crown = *options.WornHeadpiece;
-			m_State = std::make_unique<SessionState>(*this, std::move(config));
+			config.Profile = LoadCharacter(m_Settings.PlayerName, m_Launch.NewCharacter);
+			if (m_Launch.WornOutfit)
+				config.Profile.Style.Body = *m_Launch.WornOutfit;
+			if (m_Launch.CastFocus)
+				config.Profile.Style.Cast = *m_Launch.CastFocus;
+			if (m_Launch.WornAura)
+				config.Profile.Style.Glow = *m_Launch.WornAura;
+			if (m_Launch.WornHeadpiece)
+				config.Profile.Style.Crown = *m_Launch.WornHeadpiece;
+			return std::make_unique<SessionState>(*this, std::move(config));
 		}
-		else
-			m_State = std::make_unique<MainMenuState>(*this, std::string(), options.MenuPage);
+		return std::make_unique<MainMenuState>(*this, std::string(), m_Launch.MenuPage);
 	}
 
 	CharacterProfile GameApp::LoadCharacter(const std::string& name, bool fresh) const
@@ -460,6 +492,8 @@ namespace Game
 	{
 		if (m_PreferencesDirty)
 			SavePreferences();
+		if (m_Loading.valid())
+			m_Loading.get();
 		m_NextState.reset();
 		m_State.reset();
 		m_Steam.reset();
@@ -485,12 +519,15 @@ namespace Game
 
 	void GameApp::ApplyVisualSettings()
 	{
-		m_WorldRenderer->SetShadowQuality(m_Settings.Shadows);
-		m_WorldRenderer->SetGiQuality(m_Settings.Gi);
-		m_WorldRenderer->SetGrassQuality(m_Settings.Grass);
-		m_WorldRenderer->SetRenderScale(float(m_Settings.RenderScale) / 100.0f);
-		m_WorldRenderer->SetAntiAliasing(m_Settings.Aa);
-		m_WorldRenderer->SetLakeFullResolution(m_RecommendedGraphics != GraphicsTier::Low);
+		if (m_WorldRenderer)
+		{
+			m_WorldRenderer->SetShadowQuality(m_Settings.Shadows);
+			m_WorldRenderer->SetGiQuality(m_Settings.Gi);
+			m_WorldRenderer->SetGrassQuality(m_Settings.Grass);
+			m_WorldRenderer->SetRenderScale(float(m_Settings.RenderScale) / 100.0f);
+			m_WorldRenderer->SetAntiAliasing(m_Settings.Aa);
+			m_WorldRenderer->SetLakeFullResolution(m_RecommendedGraphics != GraphicsTier::Low);
+		}
 		m_Window->SetFullscreen(m_Settings.Fullscreen);
 		m_PresentQueue->SetPresentMode(PresentModeFor(m_Settings.Vsync));
 	}
@@ -541,6 +578,12 @@ namespace Game
 	void GameApp::ChangeState(std::unique_ptr<AppState> state)
 	{
 		m_NextState = std::move(state);
+	}
+
+	void GameApp::FadeFromBlack(float seconds)
+	{
+		m_Curtain = 1.0f;
+		m_CurtainSeconds = std::max(seconds, 0.01f);
 	}
 
 	int GameApp::Run()
@@ -672,6 +715,8 @@ namespace Game
 	void GameApp::Frame(float dt, bool minimized)
 	{
 		const double start = m_Clock.ElapsedSeconds();
+		if (m_Loading.valid() && m_Loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+			AdoptWorld(m_Loading.get());
 		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::F2) && !UiWantsKeyboard())
 			m_Settings.ShowPerformance = !m_Settings.ShowPerformance;
 		m_Graph->SetTimingEnabled(m_ProfileGpu || m_Settings.ShowPerformance);
@@ -679,10 +724,17 @@ namespace Game
 		m_DebugUi->BeginFrame(dt, extent);
 		m_Ui->BeginFrame(dt, glm::vec2(float(extent.Width), float(extent.Height)), !m_DebugUi->WantsMouse());
 		m_Steam->Update(dt);
-		if (const std::optional<LobbyJoin> join = m_Steam->TakeJoin())
-			JoinFriend(*join);
+		if (m_WorldRenderer)
+			if (const std::optional<LobbyJoin> join = m_Steam->TakeJoin())
+				JoinFriend(*join);
 		m_State->Update(dt);
 		m_State->DrawUi();
+		if (m_Curtain > 0.0f)
+		{
+			const glm::vec2 size = m_Ui->GetSize();
+			m_Ui->Draw(UiLayer::Overlay).Rect({ 0.0f, 0.0f, size.x, size.y }, RectStyle{ .Fill = Rgba(0.0f, 0.0f, 0.0f, m_Curtain * m_Curtain * (3.0f - 2.0f * m_Curtain)) });
+			m_Curtain = std::max(m_Curtain - dt / m_CurtainSeconds, 0.0f);
+		}
 		if (m_Settings.ShowPerformance)
 			m_Performance->Draw(*this, m_Settings.ShowPerformance);
 		m_Ui->EndFrame();

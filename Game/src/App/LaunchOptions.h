@@ -31,6 +31,7 @@ namespace Game
 		NetworkSimulation Simulation;
 		bool Validation = true;
 		bool ShaderCache = true;
+		std::optional<bool> Splash;
 		std::string ScreenshotPath;
 		std::string AudioCapturePath;
 		bool LogAudio = false;

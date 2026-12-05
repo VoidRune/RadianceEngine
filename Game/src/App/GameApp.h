@@ -17,6 +17,7 @@
 #include <RadianceEngine/Graphics/ResourceAllocator.h>
 #include <RadianceEngine/Window/Window.h>
 #include <TimbreAudio/AudioEngine.h>
+#include <future>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -94,6 +95,11 @@ namespace Game
 
 		int Run();
 		void ChangeState(std::unique_ptr<AppState> state);
+		std::unique_ptr<AppState> CreateStartState();
+		bool IsWorldReady() const { return m_WorldRenderer != nullptr; }
+		void FadeFromBlack(float seconds);
+		Rdn::Device& GetDevice() { return *m_Device; }
+		Rdn::ResourceAllocator& GetAllocator() { return *m_Allocator; }
 		void Quit() { m_Running = false; }
 
 		Rdn::Window& GetWindow() { return *m_Window; }
@@ -123,6 +129,14 @@ namespace Game
 		void SaveCharacter(const CharacterProfile& profile) const;
 
 	private:
+		struct LoadedWorld
+		{
+			std::unique_ptr<WorldRenderer> Renderer;
+			std::string Error;
+		};
+
+		static LoadedWorld LoadWorld(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format format);
+		void AdoptWorld(LoadedWorld world);
 		void Frame(float dt, bool minimized);
 		void RenderFrame();
 		void CaptureFrame(Rdn::RGImage backbuffer, Rdn::Extent2D extent);
@@ -136,6 +150,7 @@ namespace Game
 		void AdoptGraphicsTier();
 		void JoinFriend(const LobbyJoin& join);
 
+		LaunchOptions m_Launch;
 		Settings m_Settings;
 		Settings m_Stored;
 		bool m_NamedInSettings = false;
@@ -165,10 +180,13 @@ namespace Game
 		std::unique_ptr<Ui> m_Ui;
 		std::vector<UiPrimitive> m_UiPrimitives;
 		std::unique_ptr<WorldRenderer> m_WorldRenderer;
+		std::future<LoadedWorld> m_Loading;
 		std::unique_ptr<MenuBackdrop> m_MenuBackdrop;
 		std::unique_ptr<AppState> m_State;
 		std::unique_ptr<AppState> m_NextState;
 		bool m_Running = true;
+		float m_Curtain = 0.0f;
+		float m_CurtainSeconds = 1.0f;
 		std::string m_ScreenshotPath;
 		uint32_t m_ScreenshotFrames = 0;
 		uint32_t m_ScreenshotBurst = 1;

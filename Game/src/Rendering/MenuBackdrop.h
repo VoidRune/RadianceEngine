@@ -74,9 +74,11 @@ namespace Game
 		bool Render(Rdn::RenderGraph& graph, Rdn::RGImage target, Rdn::Extent2D extent, uint32_t frameIndex, const BackdropView& view);
 		void RenderVeil(Rdn::RenderGraph& graph, Rdn::Extent2D extent, float time);
 		Rdn::RGImage TakeLight() { return std::exchange(m_Light, Rdn::RGImage{}); }
+		void Prebake(Rdn::RenderGraph& graph);
 
 	private:
 		static constexpr int WardenBoneCount = 7;
+		void BakeBand(Rdn::RenderGraph& graph, Rdn::RGImage nebula);
 
 		struct Frame
 		{

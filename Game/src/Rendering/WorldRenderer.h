@@ -136,6 +136,7 @@ namespace Game
 		uint32_t AddEffectMesh(std::string_view name, const std::vector<ModelVertex>& vertices, const std::vector<uint32_t>& indices, const EffectMaterial& material, uint32_t flags = 0);
 		uint32_t AddEffectMesh(std::string_view name, const std::vector<ModelVertex>& vertices, const std::vector<uint32_t>& indices, uint32_t material, uint32_t flags = 0);
 		std::optional<uint32_t> FindEffectMesh(std::string_view name) const;
+		void FlushMeshes();
 		uint32_t AddLevelGeometry(const std::vector<ModelVertex>& vertices, const std::vector<uint32_t>& indices, const std::vector<LevelMeshDesc>& meshes);
 		void ClearLevelGeometry();
 		void SetSkyMask(uint32_t width, uint32_t height, const std::vector<uint8_t>& openness, glm::vec2 origin, glm::vec2 size);
@@ -374,6 +375,8 @@ namespace Game
 		std::vector<ModelVertex> m_LevelVertices;
 		std::vector<uint32_t> m_LevelIndices;
 		uint32_t m_LibraryMeshes = 0;
+		bool m_GeometryDirty = false;
+		bool m_MaterialsDirty = false;
 		uint32_t m_TilingMaterialBase = 0;
 		uint32_t m_ReliefMaskSlot = UINT32_MAX;
 		uint32_t m_PlainMaterial = 0;

@@ -158,6 +158,7 @@ namespace Game
 			{ Cue::ShadeEnter, "Sfx/Spell/ShadeEnter", 2, World, Medium, 0.7f, 0.4f, 0.05f, 4, 0.2f, 175 },
 			{ Cue::ShadeLoop, "Sfx/Spell/ShadeLoop", 0, World, Medium, 0.6f, 0.0f, 0.0f, 4, 0.1f, 160, true },
 			{ Cue::ShadeExit, "Sfx/Spell/ShadeExit", 2, World, Medium, 0.7f, 0.4f, 0.05f, 4, 0.2f, 175 },
+			{ Cue::SplashSting, "Sfx/UI/SplashSting", 0, Interface, Flat, 1.0f, 0.0f, 0.0f, 1, 0.35f, 230 },
 		};
 
 		constexpr bool CueDefsMatchIds()

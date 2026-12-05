@@ -504,6 +504,7 @@ namespace Game
 
 	void WorldRenderer::UploadGeometry(const std::vector<ModelVertex>& levelVertices, const std::vector<uint32_t>& levelIndices)
 	{
+		m_GeometryDirty = false;
 		const ModelLibraryData& data = m_Models.GetData();
 		for (Rdn::GpuBuffer* buffer : { m_ModelVertices.get(), m_ModelIndices.get() })
 			if (buffer)
@@ -536,6 +537,7 @@ namespace Game
 
 	void WorldRenderer::UploadMaterials()
 	{
+		m_MaterialsDirty = false;
 		if (m_MaterialBuffer)
 			m_Allocator.ReleaseResource(m_MaterialBuffer.get());
 		m_MaterialBuffer = std::make_unique<Rdn::GpuBuffer>();
@@ -569,9 +571,8 @@ namespace Game
 	{
 		if (const std::optional<uint32_t> existing = FindEffectMesh(name))
 			return *existing;
-		m_Device.WaitIdle();
 		m_Materials.push_back({ .Flags = 2u | 64u | (material.Translucency > 0.0f ? MaterialTranslucent : 0u), .Color = glm::vec4(material.Color, 0.0f), .Params = glm::vec4(material.Roughness, material.Translucency > 0.0f ? 1.0f : material.Metallic, 1.0f, material.Translucency), .Extra = glm::vec4(material.Emission, 0.0f) });
-		UploadMaterials();
+		m_MaterialsDirty = true;
 		const uint32_t mesh = AddEffectMesh(name, vertices, indices, uint32_t(m_Materials.size() - 1), flags);
 		if (material.Transmission > 0.0f && mesh < m_DrawMeshes.size() && !vertices.empty())
 		{
@@ -583,6 +584,7 @@ namespace Game
 			}
 			m_DrawMeshes[mesh].Glass = uint32_t(m_GlassSurfaces.size());
 			m_GlassSurfaces.push_back(surface);
+			m_LibraryGlassSurfaces = m_GlassSurfaces.size();
 		}
 		return mesh;
 	}
@@ -596,7 +598,6 @@ namespace Game
 			RDN_LOG_ERROR("Effect mesh {} must be added before any level geometry", name);
 			return 0;
 		}
-		m_Device.WaitIdle();
 		const uint32_t firstIndex = uint32_t(m_Models.GetData().Indices.size() + m_EffectIndices.size());
 		const uint32_t baseVertex = uint32_t(m_EffectVertices.size());
 		m_EffectVertices.insert(m_EffectVertices.end(), vertices.begin(), vertices.end());
@@ -606,13 +607,24 @@ namespace Game
 		m_DrawMeshes.push_back({ .FirstIndex = firstIndex, .IndexCount = uint32_t(indices.size()), .Material = material, .Flags = flags });
 		m_LibraryMeshes = uint32_t(m_DrawMeshes.size());
 		m_EffectMeshes.emplace_back(std::string(name), mesh);
-		UploadGeometry({}, {});
+		m_GeometryDirty = true;
 		m_ModelDraws.resize(m_DrawMeshes.size());
 		m_ModelShadowDraws.resize(m_DrawMeshes.size());
 		m_ModelDissolveDraws.resize(m_DrawMeshes.size());
 		m_ModelGlassDraws.resize(m_DrawMeshes.size());
 		m_ModelUnderDraws.resize(m_DrawMeshes.size());
 		return mesh;
+	}
+
+	void WorldRenderer::FlushMeshes()
+	{
+		if (!m_GeometryDirty && !m_MaterialsDirty)
+			return;
+		m_Device.WaitIdle();
+		if (m_MaterialsDirty)
+			UploadMaterials();
+		if (m_GeometryDirty)
+			UploadGeometry(m_LevelVertices, m_LevelIndices);
 	}
 
 	std::optional<uint32_t> WorldRenderer::FindEffectMesh(std::string_view name) const
@@ -1391,6 +1403,7 @@ namespace Game
 
 	void WorldRenderer::Render(Rdn::RenderGraph& graph, Rdn::RGImage target, Rdn::Extent2D display, uint32_t frameIndex, const std::array<float, 4>& clearColor)
 	{
+		FlushMeshes();
 		constexpr float MaxRenderExtent = 8192.0f;
 		const bool gi = HasGi();
 		const float guardBand = GetGuardBand();
