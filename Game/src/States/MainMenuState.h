@@ -65,7 +65,9 @@ namespace Game
 		float m_PageShown = 0.0f;
 		int m_Hovered = -1;
 		bool m_Click = false;
+		bool m_Rendered = false;
 		bool m_Pulse = false;
+		int m_PendingStart = -1;
 		std::vector<BackdropAvoid> m_Avoid;
 	};
 }

@@ -100,9 +100,15 @@ Sfx/UI (Confirm, Error, Notify, Reward, Rare, Success, Fail)
     "OWI_Crystal class ping.wav" (#542561, high partials filtered out), "Aud Pure tone 12" #2"
     crystal bowl (#530848), "ANI - Wine glass - Rubbing 1a" (#198403),
     "MAGShim_Ethereal Crystal Ball Ambience" (#832552) and "Backwards Whoosh" (#446010); plus Sfx/World/FightHit
-    and the CountdownSwell source below
     License: CC0 (https://creativecommons.org/publicdomain/zero/1.0/)
     https://freesound.org/s/<number>/
+
+Sfx/Flow (RoundWon, RoundLost, CardDeal, CardPickRare, CardPickLegendary, CardPickForbidden),
+Sfx/World/CountdownSwell
+    String section, contrabass, harp and flute samples from "Versilian Studios Chamber Orchestra 2
+    Community Edition" (VSCO 2 CE), layered, pitched and processed
+    License: CC0 (https://creativecommons.org/publicdomain/zero/1.0/)
+    https://github.com/sgossner/VSCO-2-CE
 
 Sfx/UI (Click, Open, Close, Shatter, Rift)
     "Atmospheric Interaction Sound Pack" (sounds from the game Krank) by legoluft
@@ -127,11 +133,6 @@ Sfx/Impact (Explosion, Thunder, Rumble), Sfx/Whoosh, Sfx/Craft/Anvil, Sfx/World 
     Recordings by Joseph Sardin, BigSoundBank (https://bigsoundbank.com), sounds #0956, #1483,
     #1795-#1802, #1807, #1808, #2338, #2524, #3113, #3114, #3115, #3461-#3465 and #3589
     License: CC0
-
-Sfx/World/CountdownSwell
-    Built from "Dark Mystical atmosphere - Healing / Ghostly Presence" by Vrymaa
-    License: CC0 (https://creativecommons.org/publicdomain/zero/1.0/)
-    https://freesound.org/people/Vrymaa/sounds/825857/
 
 Sfx/World/FightHit
     "Riser Hit sfx 072" by AudioPapkin

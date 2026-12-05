@@ -97,6 +97,7 @@ namespace Game
 		void ChangeState(std::unique_ptr<AppState> state);
 		std::unique_ptr<AppState> CreateStartState();
 		bool IsWorldReady() const { return m_WorldRenderer != nullptr; }
+		void EnsureWorld();
 		void FadeFromBlack(float seconds);
 		Rdn::Device& GetDevice() { return *m_Device; }
 		Rdn::ResourceAllocator& GetAllocator() { return *m_Allocator; }

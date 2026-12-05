@@ -1,6 +1,7 @@
 #version 450
 #define TABLE_HEIGHT
 #define TABLE_SHADOW
+#define TABLE_CAUSTIC
 #include "Table.glsl"
 
 layout(location = 0) in vec2 inUv;
@@ -47,10 +48,13 @@ void main()
 	{
 		vec3 N = Np;
 		float NoL = max(dot(N, L), 0.0), NoV = max(dot(N, V), 1e-3), NoH = max(dot(N, H), 0.0), VoH = max(dot(V, H), 0.0);
-		float a = 0.3 * 0.3;
+		float sm = vnoise(vec3(P.xz * 3.0, 4.0)) * 0.6 + vnoise(vec3(P.xz * 11.0, 5.0)) * 0.4;
+		float wipe = vnoise(vec3(length(P.xz) * 90.0, atan(P.z, P.x + 1e-7) * 5.0, 2.0));
+		float rough = 0.3 * mix(0.7, 1.5, sm) + (wipe - 0.5) * 0.06, a = rough * rough;
+		vec3 coat = vec3(1.0, 0.8, 0.52);
 		col = vec3(0.010, 0.0085, 0.007) / PI * Lc * NoL * sh;
-		col += D_GGX(NoH, a) * V_Smith(NoV, NoL, a) * F_Schlick(vec3(0.04), VoH) * Lc * NoL * sh * 0.3;
-		col += studio(reflect(rd, N)) * F_Schlick(vec3(0.04), NoV) * ao * pl;
+		col += D_GGX(NoH, a) * V_Smith(NoV, NoL, a) * F_Schlick(vec3(0.04), VoH) * coat * Lc * NoL * sh * 0.3 * mix(1.15, 0.75, sm);
+		col += studio(reflect(rd, N)) * F_Schlick(vec3(0.04), NoV) * coat * ao * pl;
 		col += vec3(0.010, 0.009, 0.008) * uFillCol * ao;
 		float fade = smoothstep(3.2, 1.2, zv);
 		vec2 gc = P.xz * 700.0; vec2 gi = floor(gc); vec3 h3 = hash33(vec3(gi, 3.0));
@@ -64,11 +68,12 @@ void main()
 	{
 		vec3 N = Ns;
 		float NoL = max(dot(N, L), 0.0), NoV = max(dot(N, V), 1e-3), NoH = max(dot(N, H), 0.0), VoH = max(dot(V, H), 0.0);
-		vec3 alb = vec3(0.46, 0.29, 0.10) * (0.8 + 0.4 * vnoise(vec3(P.xz * 300.0, 2.0)));
+		vec3 alb = pileAlbedo() * (0.8 + 0.4 * vnoise(vec3(P.xz * 300.0, 2.0)));
 		float a = 0.6 * 0.6; vec3 f0 = mix(vec3(0.04), alb, 0.4);
 		vec3 cs = (alb * 0.6 / PI + D_GGX(NoH, a) * V_Smith(NoV, NoL, a) * F_Schlick(f0, VoH)) * Lc * NoL * sh;
 		cs += alb * uFillCol * max(dot(N, uFillDir), 0.0) * 0.08 * ao + alb * 0.006 * ao;
 		col = mix(col, cs, sandK);
+		col += causticLight(P.xz) * uLightCol * mix(vec3(0.05), pileAlbedo() * 0.55, sandK);
 	}
 	col += uLightCol * uHaze * pow(max(dot(rd, uLightDir), 0.0), 5.0) * 0.012;
 	gl_FragDepth = clamp((zv - uNear) / (uFar - uNear), 0.0, 1.0);

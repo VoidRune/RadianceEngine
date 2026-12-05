@@ -2,12 +2,13 @@
 #define TABLE_HEIGHT
 #define TABLE_SHADOW
 #define TABLE_STATUE
+#define TABLE_CAUSTIC
 #include "Table.glsl"
 
 layout(local_size_x = 256) in;
 
 layout(std430, set = 0, binding = 6) readonly buffer GrainBuffer { vec4 Grain[]; };
-layout(std430, set = 0, binding = 7) writeonly buffer DrawBuffer { vec4 Draw[]; };
+layout(std430, set = 0, binding = 7) buffer DrawBuffer { vec4 Draw[]; };
 
 void main()
 {
@@ -23,8 +24,9 @@ void main()
 	bool air = A.z > 0.0;
 	bool gm = size < 0.08 && B.w < 0.12; vec4 ST; bool sb = !gm && statBound(c, ST), sabs = !gm && statOn(c) && air;
 	vec4 SN = vec4(0.0);
-	if (sb) { vec4 n = statNormal(c); SN = vec4(statDir(n.xyz), 1.0 + n.w); }
-	float glow = gm ? smoothstep(0.004, 0.035, A.z) : sb && SN.w > 1.5 ? 0.07 : 0.0;
+	float sglow = 0.0;
+	if (sb) { vec4 n = statNormal(c); sglow = step(1.5, n.w); SN = vec4(statDir(n.xyz), 1.0 + n.w - 2.0 * sglow); }
+	float glow = gm ? smoothstep(0.004, 0.035, A.z) : sglow * 0.07;
 	float y = (air ? (sabs ? A.z : ph + A.z) : ph - r * 0.5 * fract(h * 5.3)) + glow * 0.005 * sin(uTime * 0.9 + h * 40.0);
 	r *= 1.0 + glow * 0.6;
 	vec3 P = vec3(A.x * uPH, y + r * 0.55, A.y * uPH);
@@ -32,15 +34,18 @@ void main()
 	float elong = 1.0 + 0.7 * fract(h * 11.3);
 	vec2 ndc = vec2(dot(v, uCamRight) / (z * uTan.x), dot(v, uCamUp) / (z * uTan.y));
 	float reach = 1.0 + 2.0 * r * elong / max(z * uTan.y, 1e-4);
-	if (z < uNear || any(greaterThan(abs(ndc), vec2(reach * 1.02)))) { Draw[3u * id] = vec4(0.0); return; }
+	if (z < uNear || any(greaterThan(abs(ndc), vec2(reach * 1.02)))) { Draw[3u * id] = vec4(0.0); Draw[3u * id + 1u] = vec4(0.0); return; }
 	float sh = 1.0; vec2 dir = normalize(uLightDir.xz); float slope = uLightDir.y / length(uLightDir.xz);
 	for (int i = 1; i <= 12; i++)
 	{
 		float dist = float(i) * 0.007; float hh = pile0(uv + dir * dist / (2.0 * uPH));
 		sh = min(sh, clamp(1.0 - (hh - (y + r + dist * slope)) * 90.0, 0.0, 1.0));
 	}
-	sh = min(sh, gshadow(P, r * 1.6 + 0.001)) * goboS(P);
+	sh = min(sh, sb ? gshadowWide(P + SN.xyz * 0.007, 0.002) : gshadow(P, r * 1.6 + 0.001)) * goboS(P);
 	Draw[3u * id] = vec4(P, r);
-	Draw[3u * id + 1u] = vec4(sh * pool(P.xz), glow, size, 0.0);
+	float lit = sh * pool(P.xz);
+	if (sb) { vec4 prev = Draw[3u * id + 1u]; if (prev.w > 0.5) lit = mix(prev.x, lit, 1.0 - exp(-uDt * 14.0)); }
+	Draw[3u * id + 1u] = vec4(lit, glow, size, sb ? 1.0 : 0.0);
+	if (!sb) SN = vec4(causticLight(P.xz), 0.0);
 	Draw[3u * id + 2u] = SN;
 }

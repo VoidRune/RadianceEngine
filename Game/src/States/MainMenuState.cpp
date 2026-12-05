@@ -109,6 +109,8 @@ namespace Game
 	void MainMenuState::Update(float dt)
 	{
 		m_Time += dt;
+		if (m_PendingStart >= 0 && m_App.IsWorldReady())
+			StartSession(std::exchange(m_PendingStart, -1) == 1);
 		SteamPlatform& steam = m_App.GetSteam();
 		steam.SetPresence({});
 		if (std::string error = steam.TakeError(); !error.empty())
@@ -136,6 +138,8 @@ namespace Game
 		view.MouseFree = !ui.WantsMouse();
 		view.Click = std::exchange(m_Click, false);
 		view.Pulse = std::exchange(m_Pulse, false);
+		view.Entered = !std::exchange(m_Rendered, true);
+		view.Throttled = !m_App.GetWindow().IsFocused();
 		view.UiScale = ui.GetScale();
 		view.Avoid = m_Avoid;
 		return m_App.GetMenuBackdrop().Render(graph, target, extent, frameIndex, view);
@@ -453,6 +457,11 @@ namespace Game
 
 	void MainMenuState::StartSession(bool host)
 	{
+		if (!m_App.IsWorldReady())
+		{
+			m_PendingStart = host ? 1 : 0;
+			return;
+		}
 		SessionConfig config;
 		config.Profile = PrepareProfile();
 		const Settings& settings = m_App.GetSettings();

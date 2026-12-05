@@ -41,21 +41,33 @@ void main()
 	else if (ty < 0.88) { alb = vec3(0.34, 0.2, 0.08) * (0.8 + 0.4 * fract(h * 3.1)); metal = 0.6; rough = 0.4; }
 	else if (ty < 0.98) { alb = vec3(1.0, 0.86, 0.6); metal = 0.7; rough = 0.25; }
 	else { alb = vec3(0.86, 0.83, 0.78); metal = 0.0; rough = 0.1; }
+	int gem = gemOf(h, inMat.y < 0.08);
+	if (gem > 0) { alb = GemCol[gem - 1] * (0.75 + 0.5 * fract(h * 5.9)); metal = 0.0; rough = mix(0.06, 0.18, fract(h * 3.7)); }
 	float px = inInfo.y * uPxFocal / max(inInfo.x, 1e-3);
 	float sAA = smoothstep(1.5, 7.0, px);
 	rough = mix(max(rough, 0.42), rough, sAA);
 	N = normalize(mix(normalize(uCamRight * nl.x * 0.3 + uCamUp * nl.y * 0.3 - uCamFwd * nl.z), N, sAA));
-	if (inSN.w > 0.5) N = normalize(mix(N, inSN.xyz, 0.7));
+	if (inSN.w > 0.5) N = normalize(mix(N, inSN.xyz, 0.45));
 	NoL = max(dot(N, L), 0.0); NoV = max(dot(N, V), 1e-3); NoH = max(dot(N, H), 0.0);
 	float a = rough * rough;
-	vec3 f0 = mix(vec3(0.04), alb, metal);
+	vec3 f0 = gem > 0 ? vec3(0.08) : mix(vec3(0.04), alb, metal);
 	vec3 spec = min(D_GGX(NoH, a) * V_Smith(NoV, NoL, a), 6.0) * F_Schlick(f0, VoH);
-	vec3 diff = alb * (1.0 - metal) / PI;
+	vec3 diff = alb * (1.0 - metal) / PI * (gem > 0 ? 0.35 : 1.0);
 	float sh = inInfo.z;
 	vec3 col = (diff + spec) * uLightCol * NoL * sh;
 	col += (diff + alb * metal * 0.15) * uFillCol * max(dot(N, uFillDir), 0.0) * 0.5;
-	col += alb * vec3(0.012, 0.010, 0.009) * (0.5 + 0.5 * N.y);
-	col += vec3(1.0, 0.5, 0.15) * inMat.w * uGlow * (0.4 + 0.6 * nl.z);
+	col += alb * vec3(0.0105, 0.0102, 0.0108) * (0.5 + 0.5 * N.y);
+	vec3 glowCol = vec3(1.0, 0.5, 0.15);
+	if (gem > 0)
+	{
+		float back = pow(clamp(dot(-V, normalize(L + N * 0.35)), 0.0, 1.0), 3.0);
+		float fire = mix(0.9, 0.25 + 2.2 * pow(hs(k * 3.1 + 1.0, h), 4.0), sAA);
+		col += alb * alb * uLightCol * sh * (back * 1.6 + 0.1) * fire;
+		glowCol = GemCol[gem - 1] * 1.4 + 0.08;
+	}
+	if (inSN.w < 0.5) col += inSN.xyz * uLightCol * (alb * 0.55 + 0.02);
+	if (inSN.w > 0.5) col *= mix(0.22, 1.0, clamp(inSN.w - 1.0, 0.0, 1.0));
+	col += glowCol * inMat.w * uGlow * (0.4 + 0.6 * nl.z);
 	float zf = inInfo.x - inInfo.y * (1.0 - min(rr, 1.0)) * 0.7;
 	gl_FragDepth = clamp((zf - uNear) / (uFar - uNear), 0.0, 1.0);
 	outColor = vec4(col, zf);

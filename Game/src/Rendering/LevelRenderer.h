@@ -121,6 +121,8 @@ namespace Game
 		const PeakRelief* GetRelief() const { return m_Scene.Relief.IsEmpty() ? nullptr : &m_Scene.Relief; }
 		const LakeArt& GetLake() const { return m_Lake; }
 		const ForgeArt& GetForge() const { return m_Forge; }
+		bool NeedsPrepare(const Level& level) const { return KeyOf(level) != m_Key; }
+		void Prepare(WorldRenderer& renderer, const Level& level);
 
 	private:
 		struct SceneKey
@@ -134,7 +136,7 @@ namespace Game
 			bool operator==(const SceneKey&) const = default;
 		};
 
-		void Prepare(WorldRenderer& renderer, const Level& level);
+		static SceneKey KeyOf(const Level& level) { return { &level, level.Kind, level.Seed, level.Props.size(), level.Walls.size() }; }
 		void DrawTerrain(WorldRenderer& renderer, const Level& level, const LevelView& view) const;
 		void DrawLava(WorldRenderer& renderer, const LevelView& view) const;
 		void DrawWalls(WorldRenderer& renderer, const Level& level, const LevelView& view) const;

@@ -23,7 +23,9 @@ void main()
 		if (abs(statSDF(p, pass.Kind)) < 0.002 && p.y > pass.Ymin - 0.02 && p.y < pass.Ymax + 0.02 && abs(p.x) < 0.6 && abs(p.z) < 0.6)
 		{
 			StatOut[slot] = vec4(p, clamp((p.y - pass.Ymin) / (pass.Ymax - pass.Ymin), 0.0, 1.0));
-			StatOut[slots + slot] = vec4(normalize(g), statGlowFlag(p, pass.Kind));
+			vec3 n = normalize(g); float occ = 0.0, sca = 1.0;
+			for (int i = 0; i < 5; i++) { float h = 0.02 + 0.03 * float(i); occ += (h - statSDF(p + n * h, pass.Kind)) * sca; sca *= 0.8; }
+			StatOut[slots + slot] = vec4(n, statGlowFlag(p, pass.Kind) * 2.0 + clamp(1.0 - 1.6 * occ, 0.0, 1.0));
 			return;
 		}
 	}

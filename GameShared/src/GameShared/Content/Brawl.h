@@ -997,6 +997,7 @@ namespace Game
 	inline void ApplyAspects(PlayerTraits& traits, CardMask cards)
 	{
 		int32_t health = 0;
+		float mana = 0.0f;
 		float cast = 1.0f;
 		if (HasCard(cards, CardId::Fleet))
 		{
@@ -1013,18 +1014,19 @@ namespace Game
 		if (HasCard(cards, CardId::Nimble))
 		{
 			traits.Dodge.Cooldown -= NimbleDodge;
-			traits.MaxMana = std::max(traits.MaxMana - NimbleMana, traits.MaxMana * 0.5f);
+			mana -= NimbleMana;
 		}
 		if (HasCard(cards, CardId::Wellspring))
 		{
 			traits.ManaRegen *= WellspringRegen;
-			health -= WellspringHealth;
+			mana -= WellspringMana;
 		}
 		if (HasCard(cards, CardId::Stoneskin))
 			cast *= StoneskinCast;
 		if (HasCard(cards, CardId::RecklessHaste))
 			cast /= RecklessCast;
 		traits.MaxHealth = std::max(traits.MaxHealth + health, traits.MaxHealth / 2);
+		traits.MaxMana = std::max(traits.MaxMana + mana, traits.MaxMana * 0.5f);
 		if (cast != 1.0f)
 			for (SkillTraits& skill : traits.Skills)
 			{

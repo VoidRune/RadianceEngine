@@ -505,6 +505,8 @@ namespace Game
 
 	SessionState::~SessionState()
 	{
+		if (m_LevelBuild.valid())
+			m_LevelBuild.wait();
 		SaveProgress(true);
 		m_Client.Disconnect();
 		PostProcess& post = m_App.GetWorldRenderer().GetPost();
@@ -742,8 +744,19 @@ namespace Game
 			return ReturnToMenu(m_Client.GetDisconnectReason().empty() ? "Disconnected from the server" : m_Client.GetDisconnectReason());
 		if (m_Client.GetState() != ClientState::InGame)
 			return;
+		if (m_LevelBuild.valid())
+		{
+			if (m_LevelBuild.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+				return;
+			m_LevelBuild.get();
+		}
 		if (m_Client.GetTravelCount() != m_SeenTravels || m_SeenMode == GameMode::Count)
 			OnTravel();
+		if (std::shared_ptr<const Level> level = m_Client.ShareLevel(); level && m_LevelRenderer.NeedsPrepare(*level))
+		{
+			m_LevelBuild = std::async(std::launch::async, [this, level] { m_LevelRenderer.Prepare(m_App.GetWorldRenderer(), *level); });
+			return;
+		}
 		SyncSpellbook();
 
 		if (IsProfileDirty())
@@ -779,6 +792,8 @@ namespace Game
 		const Level* level = m_Client.GetLevel();
 		if (!level)
 			return 0.0f;
+		if (IsBuilding())
+			return level->Map.GetHeight(position);
 		return m_LevelRenderer.GroundHeight(*level, m_Client.GetSession().Mode == GameMode::Brawl ? &m_Client.GetStatus().Brawl : nullptr, position, m_Client.GetArenaClock(m_Client.GetPresentTick()));
 	}
 
@@ -3696,17 +3711,19 @@ namespace Game
 	{
 		const Level* level = m_Client.GetLevel();
 		WorldRenderer& renderer = m_App.GetWorldRenderer();
-		if (!level || !renderer.IsReady())
+		if (!level || !renderer.IsReady() || IsBuilding())
 		{
-			if (m_Client.GetState() == ClientState::InGame)
+			if (m_Client.GetState() == ClientState::InGame && m_WorldShown)
 				return false;
 			BackdropView view;
 			view.Time = m_App.GetUi().GetTime() + 30.0f;
 			view.Station = m_Config.Host ? 0 : 1;
 			view.Dive = m_Time;
+			view.Throttled = !m_App.GetWindow().IsFocused();
 			view.UiScale = m_App.GetUi().GetScale();
 			return m_App.GetMenuBackdrop().Render(graph, target, extent, frameIndex, view);
 		}
+		m_WorldShown = true;
 		if (extent != m_Extent)
 		{
 			m_Extent = extent;
@@ -6054,7 +6071,9 @@ namespace Game
 		if (m_Leaving)
 			return;
 		Ui& ui = m_App.GetUi();
-		if (m_Client.GetState() != ClientState::InGame)
+		if (IsBuilding() && m_WorldShown)
+			return;
+		if (m_Client.GetState() != ClientState::InGame || IsBuilding())
 		{
 			m_App.GetWindow().SetCursorMode(Rdn::CursorMode::Normal);
 			DrawConnecting();
@@ -6303,7 +6322,7 @@ namespace Game
 		TextStyle title = Theme::Title(30.0f);
 		title.Tracking = 4.0f;
 		draw.TextAligned({ 0.0f, center.y + 136.0f, ui.GetSize().x, 40.0f }, m_Config.Host ? "Opening the Rift" : "Following the Rift", title, { 0.5f, 0.5f });
-		const std::string detail = m_Config.Host ? "Binding UDP port " + std::to_string(m_Config.Port)
+		const std::string detail = IsBuilding() ? std::string("Shaping the world") : m_Config.Host ? "Binding UDP port " + std::to_string(m_Config.Port)
 			: m_Config.RelayHost != 0 ? "Reaching " + (m_Config.HostName.empty() ? std::string("your friend") : m_Config.HostName) + " through Steam" : "Reaching " + m_Config.Address;
 		draw.TextAligned({ 0.0f, center.y + 178.0f, ui.GetSize().x, 24.0f }, detail, Theme::Body(16.0f, Theme::Muted), { 0.5f, 0.5f });
 		if (ui.MenuEntry(Ui::MakeId("cancel"), UiRect::Centered({ center.x, center.y + 238.0f }, { 320.0f, 44.0f }), "Turn Back", {}, false, true))

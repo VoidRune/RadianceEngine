@@ -52,6 +52,8 @@ void main()
 			total += w;
 		}
 		result = sum / max(total, 1e-5);
+		if (any(equal(floatBitsToUint(result) & 0x7F800000u, uvec3(0x7F800000u))))
+			result = vec3(0.0);
 	}
 	else
 		result = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;

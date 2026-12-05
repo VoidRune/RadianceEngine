@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <random>
 #include <span>
 #include <utility>
 #include <vector>
@@ -27,6 +28,8 @@ namespace Game
 		bool MouseFree = true;
 		bool Click = false;
 		bool Pulse = false;
+		bool Entered = false;
+		bool Throttled = false;
 		float Dive = 0.0f;
 		float UiScale = 1.0f;
 		std::span<const BackdropAvoid> Avoid;
@@ -40,9 +43,21 @@ namespace Game
 		Snowflake,
 		Galaxy,
 		Phyllotaxis,
+		Icosahedron,
+		Knot,
+		Orbits,
+		Spirograph,
 		Mandelbulb,
 		Spire,
 		Lattice,
+		Frame,
+		Gem,
+		Armillary,
+		Helix,
+		Twist,
+		Gate,
+		Crystals,
+		Planet,
 	};
 
 	class MenuBackdrop
@@ -58,6 +73,7 @@ namespace Game
 		Rdn::RGImage TakeLight() { return std::exchange(m_Light, Rdn::RGImage{}); }
 		void Prebake(Rdn::RenderGraph& graph);
 		void Trigger(BackdropEvent event);
+		void SetPalette(int palette) { m_Palette = palette; }
 
 	private:
 		struct Frame
@@ -129,7 +145,7 @@ namespace Game
 		struct Shock
 		{
 			glm::vec2 At{ 0.0f };
-			float Start = 0.0f;
+			float Age = 0.0f;
 			float Strength = 0.0f;
 			float Decay = 1.0f;
 		};
@@ -141,13 +157,15 @@ namespace Game
 		Rdn::Pipeline* CreatePipeline(const char* vertex, const char* fragment, std::vector<Rdn::Format> formats, Rdn::BlendMode blend, Rdn::Format depth = Rdn::Format::Undefined, Rdn::CompareOperation compare = Rdn::CompareOperation::Less);
 		Rdn::ComputePipeline* CreateCompute(const char* path);
 		void CreateHistory(Rdn::Extent2D size);
-		Camera MakeCamera(float aspect) const;
+		Camera MakeCamera(float aspect, bool rest = false) const;
+		std::optional<Hit> RestHit(glm::vec2 screen) const { return ScreenHit(MakeCamera(m_Aspect, true), screen); }
 		std::optional<Hit> ScreenHit(const Camera& camera, glm::vec2 screen) const;
 		void Intro();
 		void NextShape(const Event* force);
+		int DrawFromBag(std::vector<int>& bag, std::span<const int> order, int& last);
 		void StepShape(float dt);
 		void AddShock(glm::vec2 at, float strength, float decay);
-		void Govern(float dt);
+		void Govern(float dt, bool throttled);
 		void Update(float dt, const Camera& camera, const BackdropView& view, Rdn::Extent2D extent);
 
 		Rdn::Device& m_Device;
@@ -168,7 +186,9 @@ namespace Game
 		Rdn::ComputePipeline* m_Down = nullptr;
 		Rdn::ComputePipeline* m_StatueBake = nullptr;
 		Rdn::ComputePipeline* m_GrainPrep = nullptr;
+		Rdn::ComputePipeline* m_CausticPass = nullptr;
 		Rdn::Pipeline* m_Shadow = nullptr;
+		Rdn::Pipeline* m_StatueShadow = nullptr;
 		Rdn::Pipeline* m_Plate = nullptr;
 		Rdn::Pipeline* m_StatueBack = nullptr;
 		Rdn::Pipeline* m_Grain = nullptr;
@@ -179,6 +199,7 @@ namespace Game
 		Rdn::Pipeline* m_Dust = nullptr;
 		Rdn::Pipeline* m_Vol = nullptr;
 		Rdn::Pipeline* m_VolComp = nullptr;
+		Rdn::Pipeline* m_Reflect = nullptr;
 		Rdn::Pipeline* m_BloomDown = nullptr;
 		Rdn::Pipeline* m_BloomUp = nullptr;
 		Rdn::Pipeline* m_Composite = nullptr;
@@ -195,6 +216,7 @@ namespace Game
 		std::unique_ptr<Rdn::GpuBuffer> m_Splats;
 		std::unique_ptr<Rdn::GpuBuffer> m_Blur;
 		std::unique_ptr<Rdn::GpuBuffer> m_Statue;
+		std::unique_ptr<Rdn::GpuBuffer> m_Caustic;
 		std::unique_ptr<Rdn::GpuImage> m_AmpImage;
 		std::unique_ptr<Rdn::GpuImage> m_FigureImage;
 		std::array<std::unique_ptr<Rdn::GpuImage>, 3> m_Height;
@@ -209,6 +231,7 @@ namespace Game
 		bool m_TierLocked = false;
 		float m_GovernTime = 0.0f;
 		uint32_t m_GovernFrames = 0;
+		float m_GovernHold = 0.0f;
 
 		bool m_NeedSeed = true;
 		bool m_ResetHeight = true;
@@ -222,12 +245,14 @@ namespace Game
 		std::array<float, 5> m_StationVelocity{};
 		float m_Swirl = 0.006f;
 		float m_SwirlAngle = 0.0f;
+		uint32_t m_SeedSalt = 0;
 		double m_Phase1 = 0.0;
 		double m_Phase2 = 0.0;
 		float m_Om = 1.0f;
 		float m_Energy = 0.0f;
 		float m_IntroTime = 0.0f;
 		float m_RiftTime = -1.0f;
+		glm::vec2 m_DiveFocus{ 0.0f };
 		float m_Flare = 0.0f;
 		float m_Levitate = 0.0f;
 		float m_FocusZ = 1.5f;
@@ -242,6 +267,7 @@ namespace Game
 		bool m_HistoryValid = false;
 		Camera m_PreviousCamera;
 		Camera m_LastCamera;
+		float m_Aspect = 16.0f / 9.0f;
 		bool m_HasCamera = false;
 
 		struct
@@ -251,7 +277,6 @@ namespace Game
 			int Kind = 0;
 			glm::vec2 Centre{ 0.0f };
 			float Start = 0.0f;
-			uint32_t Next = 0;
 		} m_Fig;
 
 		struct
@@ -278,6 +303,13 @@ namespace Game
 		std::vector<Shock> m_Shocks;
 		std::array<glm::vec4, 4> m_ShockData{};
 		std::vector<Event> m_Triggers;
+		std::mt19937 m_Rng{ std::random_device{}() };
+		std::vector<int> m_StatueBag;
+		std::vector<int> m_FigureBag;
+		int m_LastStatue = -1;
+		int m_LastFigure = -1;
+		bool m_NextStatue = false;
+		int m_Palette = 0;
 
 		glm::vec2 m_MouseScreen{ 0.6f, 0.5f };
 		glm::vec2 m_MouseRaw{ -1e4f };

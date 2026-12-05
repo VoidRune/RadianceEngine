@@ -874,7 +874,7 @@ namespace Game
 
 	void LevelRenderer::Prepare(WorldRenderer& renderer, const Level& level)
 	{
-		const SceneKey key{ &level, level.Kind, level.Seed, level.Props.size(), level.Walls.size() };
+		const SceneKey key = KeyOf(level);
 		if (key == m_Key)
 			return;
 		m_Key = key;

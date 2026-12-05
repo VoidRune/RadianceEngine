@@ -42,6 +42,7 @@ namespace Game
 		uint8_t DebugView = 0;
 		uint8_t MenuPage = 0;
 		int MenuHover = -1;
+		int MenuPalette = -1;
 		int MenuEvent = -1;
 		std::optional<uint8_t> Tonemap;
 		std::optional<uint8_t> Shadows;

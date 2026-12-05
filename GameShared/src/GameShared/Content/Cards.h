@@ -235,9 +235,9 @@ namespace Game
 		{ CardId::Ironhide, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Ironhide", "15 more maximum health, but your dodge recharges 0.5 s slower." },
 		{ CardId::SecondBreath, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Second Breath", "For 1.5 s after you dodge, you move 20% faster." },
 		{ CardId::Nimble, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Nimble", "Your dodge recharges 0.5 s faster, but you have 20 less maximum mana." },
-		{ CardId::Wellspring, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Wellspring", "Mana regenerates 25% faster, but you have 8 less maximum health." },
+		{ CardId::Wellspring, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Wellspring", "Mana regenerates 50% faster, but you have 25 less maximum mana." },
 		{ CardId::Stoneskin, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Stoneskin", "You take 10% less damage, but cast and charge spells 10% slower." },
-		{ CardId::RecklessHaste, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Reckless Haste", "You cast and charge spells 12% faster, but take 6% more damage." },
+		{ CardId::RecklessHaste, CardKind::Aspect, CardRarity::Common, AbilityId::Count, "Reckless Haste", "You cast and charge spells 25% faster, but take 8% more damage." },
 	};
 	static_assert(std::size(Cards) == size_t(CardId::Count));
 
@@ -518,12 +518,12 @@ namespace Game
 	inline constexpr float SecondBreathSpeed = 1.2f;
 	inline constexpr float NimbleDodge = 0.5f;
 	inline constexpr float NimbleMana = 20.0f;
-	inline constexpr float WellspringRegen = 1.25f;
-	inline constexpr int32_t WellspringHealth = 8;
+	inline constexpr float WellspringRegen = 1.5f;
+	inline constexpr float WellspringMana = 25.0f;
 	inline constexpr float StoneskinDamageTaken = 0.9f;
 	inline constexpr float StoneskinCast = 1.1f;
-	inline constexpr float RecklessCast = 1.12f;
-	inline constexpr float RecklessDamageTaken = 1.06f;
+	inline constexpr float RecklessCast = 1.25f;
+	inline constexpr float RecklessDamageTaken = 1.08f;
 	inline constexpr float BlackIceChill = 2.0f;
 	inline constexpr float ImplosionDamage = 0.45f;
 	inline constexpr float SeekerDamage = 0.6f;

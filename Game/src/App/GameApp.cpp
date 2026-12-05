@@ -352,6 +352,8 @@ namespace Game
 		m_Ui = std::make_unique<Ui>(*m_UiAssets, *m_Window);
 		m_Performance = std::make_unique<PerformanceWindow>();
 		m_MenuBackdrop = std::make_unique<MenuBackdrop>(*m_Device, *m_Allocator, m_PresentQueue->GetSurfaceFormat());
+		if (options.MenuPalette >= 0)
+			m_MenuBackdrop->SetPalette(options.MenuPalette);
 		if (options.Shadows)
 			m_Settings.Shadows = ShadowQuality(*options.Shadows);
 		if (options.Grass)
@@ -423,8 +425,16 @@ namespace Game
 		}
 	}
 
+	void GameApp::EnsureWorld()
+	{
+		if (!m_WorldRenderer && m_Loading.valid())
+			AdoptWorld(m_Loading.get());
+	}
+
 	std::unique_ptr<AppState> GameApp::CreateStartState()
 	{
+		if (m_Launch.LightingTest || m_Launch.HostPort || m_Launch.JoinAddress)
+			EnsureWorld();
 		if (m_Launch.LightingTest)
 			return std::make_unique<LightingTestState>(*this);
 		if (m_Launch.HostPort || m_Launch.JoinAddress)
@@ -467,6 +477,7 @@ namespace Game
 
 	void GameApp::JoinFriend(const LobbyJoin& join)
 	{
+		EnsureWorld();
 		m_NextState.reset();
 		m_State.reset();
 		SessionConfig config;

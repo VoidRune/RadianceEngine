@@ -88,6 +88,7 @@ namespace Game
 		bool IsLocal() const { return m_Local; }
 		const std::string& GetDisconnectReason() const { return m_DisconnectReason; }
 		const Level* GetLevel() const { return m_Level.get(); }
+		std::shared_ptr<const Level> ShareLevel() const { return m_Level; }
 		const TileMap* GetMap() const { return m_Level ? &m_Level->Map : nullptr; }
 		uint32_t GetTeleportCount() const { return m_Teleports; }
 		const std::vector<EntityState>& GetEntities() const { return m_View; }
@@ -222,7 +223,7 @@ namespace Game
 		std::vector<ServerNotice> m_Notices;
 		std::vector<Achievement> m_Achieved;
 		std::vector<KillRecord> m_Kills;
-		std::unique_ptr<Level> m_Level;
+		std::shared_ptr<Level> m_Level;
 		uint32_t m_Teleports = 0;
 		std::vector<PlayerInfo> m_Players;
 		GameStatus m_Status;

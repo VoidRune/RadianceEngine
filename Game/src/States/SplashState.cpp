@@ -99,14 +99,13 @@ namespace Game
 	{
 		m_Time += dt;
 		m_Clock += dt;
-		const bool ready = m_App.IsWorldReady();
 		if (!m_Skip && m_Clock > SkipGrace && SkipPressed())
 		{
 			m_Skip = true;
 			if (m_Card == Card::Studio && m_Leave < 0.0f)
 				m_Leave = m_Time;
 		}
-		const Card next = m_Skip && ready ? Card::Done : Card::Engine;
+		const Card next = m_Skip ? Card::Done : Card::Engine;
 		switch (m_Card)
 		{
 		case Card::Lead:
@@ -129,7 +128,7 @@ namespace Game
 				Enter(next);
 			break;
 		case Card::Engine:
-			if (m_Leave < 0.0f && ready && (m_Skip || m_Time >= EngineHold))
+			if (m_Leave < 0.0f && (m_Skip || m_Time >= EngineHold))
 				m_Leave = m_Time;
 			if (m_Leave >= 0.0f && m_Time >= m_Leave + (m_Skip ? SkipFade : EngineOut))
 				Enter(Card::Done);
@@ -137,7 +136,7 @@ namespace Game
 		case Card::Done:
 			break;
 		}
-		if (m_Card == Card::Done && ready && !m_Handed)
+		if (m_Card == Card::Done && !m_Handed)
 		{
 			m_Handed = true;
 			m_App.FadeFromBlack(1.2f);

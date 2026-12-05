@@ -17,6 +17,7 @@
 #include <glm/glm.hpp>
 #include <array>
 #include <cstdint>
+#include <future>
 #include <memory>
 #include <optional>
 #include <span>
@@ -430,6 +431,7 @@ namespace Game
 		std::optional<glm::vec3> MouseAimPoint() const;
 		std::optional<glm::vec2> ProjectToScreen(const glm::vec3& position) const;
 		float GroundHeight(Vec2 position) const;
+		bool IsBuilding() const { return m_LevelBuild.valid() || (m_Client.GetLevel() && m_LevelRenderer.NeedsPrepare(*m_Client.GetLevel())); }
 		bool IsOpenAir(Vec2 position) const;
 		bool InStorm() const;
 		bool OverGap(Vec2 position) const;
@@ -786,6 +788,8 @@ namespace Game
 		bool m_StarlitKnown = false;
 		float m_SeenLeviathan = -1.0f;
 		LevelRenderer m_LevelRenderer;
+		std::future<void> m_LevelBuild;
+		bool m_WorldShown = false;
 		std::unordered_map<uint32_t, Flight> m_ProjectileHeights;
 		std::unordered_map<uint32_t, Body> m_BodyHeights;
 		std::unordered_map<uint32_t, glm::vec3> m_Lobs;

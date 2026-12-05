@@ -10,9 +10,8 @@ layout(set = 0, binding = 8) uniform sampler2D AmpTex;
 layout(std430, set = 0, binding = 9) readonly buffer Globals { vec4 Norm; };
 layout(set = 0, binding = 10) uniform sampler2D FigTex;
 
-vec2 randInDisc(inout uint s) { float r = 0.95 * sqrt(rnd(s)), a = rnd(s) * 6.2831853; return r * vec2(cos(a), sin(a)); }
 vec2 toScreen(vec2 p) { vec3 v = vec3(p.x * uPH, 0.0, p.y * uPH) - uCamPos; float z = max(dot(v, uCamFwd), 1e-3); return vec2(dot(v, uCamRight) / (z * uTan.x), dot(v, uCamUp) / (z * uTan.y)) * 0.5 + 0.5; }
-float sdBox(vec2 q, vec4 r) { vec2 c = (r.xy + r.zw) * 0.5, h = (r.zw - r.xy) * 0.5; vec2 d = abs(q - c) - h; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
+float sdBlob(vec2 q, vec4 r, float pad) { vec2 c = (r.xy + r.zw) * 0.5, h = (r.zw - r.xy) * 0.5 + pad; float rad = min(h.x, h.y); vec2 d = abs(q - c) - h + rad; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - rad + (vnoise(vec3(q * 9.0, 3.1)) - 0.5) * 0.05; }
 float uiField(vec2 p)
 {
 	vec2 s = toScreen(p); s.x *= uAspect; float f = 1e3;
@@ -20,7 +19,7 @@ float uiField(vec2 p)
 	{
 		if (i >= uRectCount) break;
 		vec4 r = F.Rects[i]; r.xz *= uAspect;
-		f = min(f, sdBox(s, r) - F.Pads[i / 4][i % 4]);
+		f = min(f, sdBlob(s, r, F.Pads[i / 4][i % 4]));
 	}
 	return f;
 }
@@ -53,7 +52,7 @@ void main()
 	vec4 ST; bool sabs = !mote && statOn(c);
 	if (!mote && statBound(c, ST))
 	{
-		vec3 Pw = statWorld(ST.xyz);
+		vec3 Pw = statWorld(ST.xyz + statNormal(c).xyz * (pow(hash12(vec2(c) + 5.7), 1.6) - 0.25) * 0.0075 / uStatS);
 		vec2 toB = uStatBase.xz - p * uPH; float hb = length(toB);
 		if (z <= 0.0 && hb > uStatS * 0.32)
 		{
@@ -94,11 +93,11 @@ void main()
 	else
 	{
 		float aa = a * uEnergy * (1.0 + uSurge) + uSurge * 0.8 + shiver;
-		float sd = 0.0025 * aa * sqrt(uBaseHop + aa * aa) * (fine ? 1.2 : 1.0) + 0.0002;
+		float sd = 0.0025 * aa * sqrt(uBaseHop + aa * aa) * (fine ? 0.35 : 1.0) + 0.0002, tau = uTau * (fine ? 3.0 : 1.0);
 		vec2 pull = -a * g * (fine ? -0.4 : 1.0);
-		float dk = exp(-uDt / uTau), u1 = max(rnd(seed), 1e-6), u2 = rnd(seed);
+		float dk = exp(-uDt / tau), u1 = max(rnd(seed), 1e-6), u2 = rnd(seed);
 		vec2 gn = sqrt(-2.0 * log(u1)) * vec2(cos(6.2831853 * u2), sin(6.2831853 * u2));
-		vel = vel * dk + pull * uPull * uPullK * (1.0 - dk) * 5.0 + gn * sd * uCalm * sqrt(30.0 / uTau) * sqrt(1.0 - dk * dk);
+		vel = vel * dk + pull * uPull * uPullK * (1.0 - dk) * 5.0 + gn * sd * uCalm * sqrt(30.0 / tau) * sqrt(1.0 - dk * dk);
 		p += vel * uDt;
 		if (!fine && size > 0.65 && rnd(seed) < 0.004 * max(aa - 1.1, 0.0) * uDt * 60.0)
 		{
@@ -112,25 +111,27 @@ void main()
 	if (!ballistic)
 	{
 		float f = uiField(p);
-		if (f < 0.0)
+		if (f < 0.0 && uAvoidK > 0.0)
 		{
 			float ee = 0.003; vec2 gr = vec2(uiField(p + vec2(ee, 0.0)) - f, uiField(p + vec2(0.0, ee)) - f); vec2 dir = normalize(gr + 1e-7);
-			p += dir * min(-f * 4.0, 1.0) * 0.10 * uDt;
+			p += dir * min(-f * 4.0, 1.0) * 0.10 * uAvoidK * uDt;
 		}
 		vec2 dm = p - uMouse.xy; float infl = uMouse.z * exp(-dot(dm, dm) / (uMouse.w * uMouse.w));
 		if (uMouse.z > 0.0) p += (normalize(dm + 1e-5) * 0.12 + uMouseVel * 0.45) * infl * uDt;
 		for (int i = 0; i < 4; i++)
 		{
 			vec4 s = F.Shock[i]; if (s.w <= 0.0) continue;
-			vec2 d = p - s.xy; float L = length(d) + 1e-5; float x = (L - s.z) / 0.03;
+			vec2 d = p - s.xy; float L = length(d) + 1e-5; float x = (L - s.z * (0.82 + 0.36 * fract(B.w * 53.17))) / 0.03;
 			float b = x < 0.0 ? exp(-x * x * 0.3) : exp(-x * x * 3.0);
 			p += d / L * uShockSpeed * min(s.w * b * (0.8 + 0.4 * rnd(seed)), 1.0) * uDt;
 		}
 	}
-	if (length(p) > 0.96)
+	float L = length(p);
+	if (L > 0.9)
 	{
-		if (z > 0.0) { vel = -vel * 0.3; p *= 0.96 / length(p); }
-		else { p = randInDisc(seed); vel = vec2(0.0); }
+		vec2 n = p / L;
+		if (L > 0.96) { p = n * 0.96; vel -= n * max(dot(vel, n), 0.0) * (z > 0.0 ? 1.3 : 1.0); }
+		if (z <= 0.0) p -= n * smoothstep(0.9, 0.96, L) * 0.03 * uDt;
 	}
 	Grain[2u * id] = vec4(p, z, vz); Grain[2u * id + 1u] = vec4(vel, size, B.w);
 }

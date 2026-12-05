@@ -353,7 +353,7 @@ namespace Game
 					score += style == BotStyle::Bruiser ? 0.4f : 0.3f;
 					break;
 				case CardId::RecklessHaste:
-					score += style == BotStyle::Bruiser ? 0.4f : 0.2f;
+					score += style == BotStyle::Bruiser ? 0.45f : 0.3f;
 					break;
 				default:
 					score += 0.2f;

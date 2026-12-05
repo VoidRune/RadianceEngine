@@ -290,7 +290,7 @@ void main()
 		vec4 albedo = texelFetch(AlbedoBuffer, pixel, 0);
 		vec4 surface = texelFetch(SurfaceBuffer, pixel, 0);
 		vec4 emissive = texelFetch(EmissionBuffer, pixel, 0);
-		vec3 emission = emissive.rgb;
+		vec3 emission = any(equal(floatBitsToUint(emissive.rgb) & 0x7F800000u, uvec3(0x7F800000u))) ? vec3(0.0) : emissive.rgb;
 		if (emissive.a > 0.5 && !IsHeroTag(emissive.a))
 			priority = 1.0;
 		vec3 n = DecodeNormal(surface.xy);

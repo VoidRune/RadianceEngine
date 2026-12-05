@@ -1,0 +1,33 @@
+#version 450
+#define TABLE_CAUSTIC
+#define TABLE_CAUSTIC_WRITE
+#include "Table.glsl"
+
+layout(local_size_x = 256) in;
+
+layout(std430, set = 0, binding = 7) readonly buffer DrawBuffer { vec4 Draw[]; };
+
+void main()
+{
+	uint id = gl_GlobalInvocationID.x;
+	if (id >= uGrainCount) return;
+	ivec2 c = ivec2(int(id) % uGrainW, int(id) / uGrainW);
+	if (!statOn(c)) return;
+	vec4 D0 = Draw[3u * id], D1 = Draw[3u * id + 1u];
+	if (D0.w <= 0.0 || D1.w < 0.5 || D1.x < 0.04 || D0.y < 0.01) return;
+	int gem = gemOf(fract(float(id) * 0.6180339887), D1.z < 0.08);
+	if (gem == 0) return;
+	vec3 P = D0.xyz;
+	vec3 Pc = P - uLightDir * (P.y / max(uLightDir.y, 0.05));
+	Pc.xz += (vec2(hash12(vec2(c) + 1.3), hash12(vec2(c) + 7.9)) - 0.5) * P.y * 0.35;
+	ivec2 t = causticCell(Pc.xz);
+	if (any(lessThan(t, ivec2(0))) || any(greaterThanEqual(t, ivec2(CausticRes)))) return;
+	float focus = 0.5 + 1.5 * pow(hash12(vec2(c) + 3.3), 3.0);
+	vec3 g = GemCol[gem - 1], tc = g * g;
+	tc = mix(g / max(g.r, max(g.g, g.b)), tc / max(tc.r, max(tc.g, tc.b)), 0.75);
+	uvec3 v = uvec3(tc * D1.x * focus * 26.0);
+	uint k = uint(t.y * CausticRes + t.x) * 3u;
+	atomicAdd(Caustic[k], v.x);
+	atomicAdd(Caustic[k + 1u], v.y);
+	atomicAdd(Caustic[k + 2u], v.z);
+}
