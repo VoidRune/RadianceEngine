@@ -21,6 +21,7 @@
 #include <RadianceEngine/Window/Input.h>
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -38,8 +39,17 @@ namespace Game
 	namespace
 	{
 		constexpr uint32_t AudioCaptureRate = 48000;
-		constexpr const char* PreferencesPath = "Settings.ini";
 		constexpr double BackgroundFrameRate = 30.0;
+		constexpr const char* DisplayModeNames[] = { "windowed", "borderless", "fullscreen" };
+		constexpr float DisplayConfirmSeconds = 15.0f;
+		constexpr float PadCursorSpeed = 1400.0f;
+		constexpr float PadScrollSpeed = 14.0f;
+
+		std::string PathText(const std::filesystem::path& path)
+		{
+			const std::u8string text = path.u8string();
+			return std::string(text.begin(), text.end());
+		}
 
 		Rdn::PresentMode PresentModeFor(bool vsync)
 		{
@@ -72,6 +82,17 @@ namespace Game
 				value = std::clamp(parsed, 0.0f, 1.0f);
 		}
 
+		void ParseResolution(std::string_view text, Rdn::VideoMode& mode)
+		{
+			const size_t cross = text.find('x');
+			const size_t at = text.find('@');
+			Rdn::VideoMode parsed;
+			if (cross == std::string_view::npos || at == std::string_view::npos || at < cross)
+				return;
+			if (ParseNumber(text.substr(0, cross), parsed.Width) && ParseNumber(text.substr(cross + 1, at - cross - 1), parsed.Height) && ParseNumber(text.substr(at + 1), parsed.RefreshRate) && parsed.Width <= 16384 && parsed.Height <= 16384)
+				mode = parsed;
+		}
+
 		std::string NameFromPersona(std::string_view persona)
 		{
 			constexpr size_t MaxName = 24;
@@ -92,10 +113,12 @@ namespace Game
 
 	void GameApp::LoadPreferences()
 	{
-		std::ifstream file(PreferencesPath);
+		std::ifstream file(m_Paths.Settings);
 		std::string line;
 		bool antiAliasing = false;
 		bool grass = false;
+		bool legacyFullscreen = false;
+		bool displayMode = false;
 		while (std::getline(file, line))
 		{
 			const size_t equals = line.find('=');
@@ -127,7 +150,23 @@ namespace Game
 			else if (key == "Gi")
 				ParseName(value, GiQualityNames, m_Settings.Gi);
 			else if (key == "Fullscreen")
-				m_Settings.Fullscreen = value == "1";
+				legacyFullscreen = value == "1";
+			else if (key == "DisplayMode")
+				displayMode = ParseName(value, DisplayModeNames, m_Settings.Display.Mode);
+			else if (uint32_t monitor = 0; key == "Monitor" && ParseNumber(value, monitor))
+				m_Settings.Display.Monitor = monitor;
+			else if (key == "Resolution")
+				ParseResolution(value, m_Settings.Display.Resolution);
+			else if (uint32_t uiScale = 0; key == "UiScale" && ParseNumber(value, uiScale))
+				m_Settings.UiScale = std::clamp(uiScale, MinUiScale, MaxUiScale);
+			else if (float brightness = 0.0f; key == "Brightness" && ParseNumber(value, brightness))
+				m_Settings.Brightness = std::clamp(brightness, MinBrightness, MaxBrightness);
+			else if (key.starts_with("Bind."))
+			{
+				for (size_t i = 0; i < size_t(Action::Count); i++)
+					if (key.substr(5) == GetActionDef(Action(i)).Key)
+						ParseBinding(value, m_Settings.KeyBindings[i]);
+			}
 			else if (key == "Vsync")
 				m_Settings.Vsync = value == "1";
 			else if (uint32_t cap = 0; key == "FrameCap" && ParseNumber(value, cap))
@@ -151,6 +190,8 @@ namespace Game
 			m_Settings.Grass = GraphicsPresets[size_t(*m_GraphicsTier)].Grass;
 		if (!antiAliasing && m_GraphicsTier)
 			m_Settings.Aa = GraphicsPresets[size_t(*m_GraphicsTier)].Aa;
+		if (!displayMode && legacyFullscreen)
+			m_Settings.Display.Mode = Rdn::DisplayMode::Borderless;
 	}
 
 	void GameApp::RememberSettings(SettingsGroup group)
@@ -166,8 +207,9 @@ namespace Game
 		case SettingsGroup::Visuals:
 			m_Stored.Shadows = m_Settings.Shadows;
 			m_Stored.Gi = m_Settings.Gi;
-			m_Stored.Fullscreen = m_Settings.Fullscreen;
 			m_Stored.Vsync = m_Settings.Vsync;
+			m_Stored.UiScale = m_Settings.UiScale;
+			m_Stored.Brightness = m_Settings.Brightness;
 			m_Stored.FrameCap = m_Settings.FrameCap;
 			m_Stored.RenderScale = m_Settings.RenderScale;
 			m_Stored.Aa = m_Settings.Aa;
@@ -181,6 +223,12 @@ namespace Game
 			m_Stored.Port = m_Settings.Port;
 			m_Stored.FriendsCanJoin = m_Settings.FriendsCanJoin;
 			break;
+		case SettingsGroup::Display:
+			m_Stored.Display = m_Settings.Display;
+			break;
+		case SettingsGroup::Controls:
+			m_Stored.KeyBindings = m_Settings.KeyBindings;
+			break;
 		}
 		m_PreferencesDelay = 0.5f;
 		m_PreferencesDirty = m_Settings.SaveProfiles;
@@ -189,25 +237,44 @@ namespace Game
 	void GameApp::SavePreferences()
 	{
 		m_PreferencesDirty = false;
-		std::ofstream file(PreferencesPath);
+		const Rdn::VideoMode& resolution = m_Stored.Display.Resolution;
+		std::filesystem::path temporary = m_Paths.Settings;
+		temporary += ".tmp";
+		std::ofstream file(temporary, std::ios::trunc);
 		file << "PlayerName=" << m_Stored.PlayerName << "\nJoinAddress=" << m_Stored.JoinAddress << "\nPort=" << m_Stored.Port << "\nFriendsCanJoin=" << (m_Stored.FriendsCanJoin ? 1 : 0)
 			<< "\nVolume=" << m_Stored.Volume << "\nMusicVolume=" << m_Stored.MusicVolume << "\nEffectsVolume=" << m_Stored.EffectsVolume << "\nMuted=" << (m_Stored.Muted ? 1 : 0)
-			<< "\nShadows=" << ShadowQualityNames[size_t(m_Stored.Shadows)] << "\nGi=" << GiQualityNames[size_t(m_Stored.Gi)] << "\nFullscreen=" << (m_Stored.Fullscreen ? 1 : 0) << "\nVsync=" << (m_Stored.Vsync ? 1 : 0)
-			<< "\nFrameCap=" << m_Stored.FrameCap << "\nRenderScale=" << m_Stored.RenderScale << "\nAntiAliasing=" << AntiAliasingNames[size_t(m_Stored.Aa)] << "\nGrass=" << GrassQualityNames[size_t(m_Stored.Grass)] << "\nShowControls=" << (m_Stored.ShowControls ? 1 : 0) << "\nScreenShake=" << m_Stored.ScreenShake << "\n";
+			<< "\nShadows=" << ShadowQualityNames[size_t(m_Stored.Shadows)] << "\nGi=" << GiQualityNames[size_t(m_Stored.Gi)] << "\nDisplayMode=" << DisplayModeNames[size_t(m_Stored.Display.Mode)]
+			<< "\nMonitor=" << m_Stored.Display.Monitor << "\nResolution=" << resolution.Width << "x" << resolution.Height << "@" << resolution.RefreshRate << "\nVsync=" << (m_Stored.Vsync ? 1 : 0)
+			<< "\nFrameCap=" << m_Stored.FrameCap << "\nRenderScale=" << m_Stored.RenderScale << "\nAntiAliasing=" << AntiAliasingNames[size_t(m_Stored.Aa)] << "\nGrass=" << GrassQualityNames[size_t(m_Stored.Grass)] << "\nShowControls=" << (m_Stored.ShowControls ? 1 : 0) << "\nScreenShake=" << m_Stored.ScreenShake
+			<< "\nUiScale=" << m_Stored.UiScale << "\nBrightness=" << m_Stored.Brightness << "\n";
+		for (size_t i = 0; i < size_t(Action::Count); i++)
+			file << "Bind." << GetActionDef(Action(i)).Key << "=" << FormatBinding(m_Stored.KeyBindings[i]) << "\n";
 		if (!m_GraphicsGpu.empty())
 			file << "Gpu=" << m_GraphicsGpu << "\n";
 		if (m_GraphicsTier)
 			file << "GraphicsTier=" << GraphicsTierNames[size_t(*m_GraphicsTier)] << "\n";
-		if (!file)
-			RDN_LOG_ERROR("Can't save the settings to {}", PreferencesPath);
+		file.close();
+		std::error_code error;
+		if (file)
+			std::filesystem::rename(temporary, m_Paths.Settings, error);
+		if (!file || error)
+			RDN_LOG_ERROR("Can't save the settings to {}", PathText(m_Paths.Settings));
 	}
 
 	GameApp::GameApp(const LaunchOptions& options)
-		: m_Launch(options)
+		: m_Launch(options), m_Paths(ResolveUserPaths(options.DataDirectory))
 	{
+		InstallCrashHandler(m_Paths.Crashes);
 		m_Settings.SaveProfiles = options.SaveProfile;
 		if (m_Settings.SaveProfiles)
+		{
+			OpenLogFile(m_Paths);
+			if (options.DataDirectory.empty())
+				MigrateLegacyData(m_Paths);
 			LoadPreferences();
+		}
+		SetProfileDirectory(m_Paths.Saves);
+		m_Controls = std::make_unique<Controls>(m_Settings.KeyBindings);
 		m_Stored = m_Settings;
 		if (!options.Name.empty())
 			m_Settings.PlayerName = options.Name;
@@ -279,7 +346,7 @@ namespace Game
 		windowDesc.Title = "Apex of Magic";
 		windowDesc.Width = 1600;
 		windowDesc.Height = 900;
-		windowDesc.Fullscreen = m_Settings.Fullscreen;
+		windowDesc.Display = &m_Settings.Display;
 		m_Window = std::make_unique<Rdn::Window>(windowDesc);
 
 		Rdn::DeviceConfig deviceConfig;
@@ -309,7 +376,7 @@ namespace Game
 		if (options.Latency)
 			m_PresentQueue->SetLatencyMode(Rdn::LatencyMode(*options.Latency));
 		if (options.ShaderCache)
-			Rdn::ShaderCompiler::SetCacheDirectory("ShaderCache");
+			Rdn::ShaderCompiler::SetCacheDirectory(m_Paths.ShaderCache);
 		m_Allocator = std::make_unique<Rdn::ResourceAllocator>(m_Device.get());
 		m_Graph = std::make_unique<Rdn::RenderGraph>(m_Device.get(), m_Allocator.get());
 		m_ProfileGpu = options.ProfileGpu;
@@ -350,10 +417,16 @@ namespace Game
 			std::exit(1);
 		}
 		m_Ui = std::make_unique<Ui>(*m_UiAssets, *m_Window);
+		m_Ui->SetUserScale(float(m_Settings.UiScale) / 100.0f);
 		m_Performance = std::make_unique<PerformanceWindow>();
 		m_MenuBackdrop = std::make_unique<MenuBackdrop>(*m_Device, *m_Allocator, m_PresentQueue->GetSurfaceFormat());
+		if (options.MenuSeed)
+			m_MenuBackdrop->SetSeed(*options.MenuSeed);
 		if (options.MenuPalette >= 0)
 			m_MenuBackdrop->SetPalette(options.MenuPalette);
+		m_MenuBackdrop->SetPolish(options.MenuPolish);
+		if (options.MenuLight)
+			m_MenuBackdrop->SetLight((*options.MenuLight)[0], (*options.MenuLight)[1]);
 		if (options.Shadows)
 			m_Settings.Shadows = ShadowQuality(*options.Shadows);
 		if (options.Grass)
@@ -411,6 +484,7 @@ namespace Game
 		m_WorldRenderer->SetAntiAliasing(m_Settings.Aa);
 		m_WorldRenderer->SetLakeFullResolution(m_RecommendedGraphics != GraphicsTier::Low);
 		PostProcess& post = m_WorldRenderer->GetPost();
+		post.Brightness = m_Settings.Brightness;
 		if (m_Launch.Tonemap)
 			post.Tonemap = Tonemapper(*m_Launch.Tonemap);
 		if (m_Launch.Exposure)
@@ -486,7 +560,7 @@ namespace Game
 		config.HostName = join.HostName;
 		config.LobbyTicket = join.Ticket;
 		config.Profile = LoadCharacter(m_Settings.PlayerName, false);
-		m_GameAudio->PlayUi(Cue::UiRift, 0.9f);
+		m_GameAudio->PlayUi(Cue::MenuStart);
 		m_State = std::make_unique<SessionState>(*this, std::move(config));
 	}
 
@@ -538,9 +612,122 @@ namespace Game
 			m_WorldRenderer->SetRenderScale(float(m_Settings.RenderScale) / 100.0f);
 			m_WorldRenderer->SetAntiAliasing(m_Settings.Aa);
 			m_WorldRenderer->SetLakeFullResolution(m_RecommendedGraphics != GraphicsTier::Low);
+			m_WorldRenderer->GetPost().Brightness = m_Settings.Brightness;
 		}
-		m_Window->SetFullscreen(m_Settings.Fullscreen);
+		m_Ui->SetUserScale(float(m_Settings.UiScale) / 100.0f);
 		m_PresentQueue->SetPresentMode(PresentModeFor(m_Settings.Vsync));
+	}
+
+	const std::vector<Rdn::MonitorInfo>& GameApp::GetMonitors()
+	{
+		if (m_Uptime - m_MonitorsChecked > 2.0)
+		{
+			m_Monitors = m_Window->GetMonitors();
+			m_MonitorsChecked = m_Uptime;
+		}
+		return m_Monitors;
+	}
+
+	void GameApp::ChangeDisplay(const Rdn::DisplaySettings& display)
+	{
+		if (display == m_Settings.Display)
+			return;
+		if (!m_DisplayRevert)
+			m_DisplayRevert = m_Settings.Display;
+		m_DisplayCountdown = DisplayConfirmSeconds;
+		m_Settings.Display = display;
+		m_Window->SetDisplay(display);
+		m_MonitorsChecked = -10.0;
+		RDN_LOG("Display: {} on monitor {} at {}x{} {} Hz", DisplayModeNames[size_t(display.Mode)], display.Monitor, display.Resolution.Width, display.Resolution.Height, display.Resolution.RefreshRate);
+	}
+
+	void GameApp::DrawDisplayPrompt(float dt)
+	{
+		if (!m_DisplayRevert)
+			return;
+		if (*m_DisplayRevert == m_Settings.Display)
+		{
+			m_DisplayRevert.reset();
+			return;
+		}
+		m_DisplayCountdown -= std::min(dt, 0.1f);
+		Ui& ui = *m_Ui;
+		const UiLayer layer = ui.GetLayer();
+		ui.SetLayer(UiLayer::Overlay);
+		UiDrawList& draw = ui.Draw();
+		const UiRect screen = ui.GetScreen();
+		draw.Veil(screen, 0.8f);
+		ui.Block(screen);
+		const UiRect panel = UiRect::Centered(screen.Center(), { 520.0f, 214.0f });
+		ui.Panel(panel, 16.0f);
+		UiRect content = panel.Shrink(32.0f, 26.0f);
+		TextStyle title = Theme::Title(26.0f);
+		title.Tracking = 2.0f;
+		draw.Text({ content.X, content.Y }, "Keep these display settings?", title);
+		content.CutTop(46.0f);
+		const int seconds = std::max(int(std::ceil(m_DisplayCountdown)), 0);
+		draw.TextWrapped(content.CutTop(44.0f), std::format("The previous settings come back in {} second{} unless you keep these.", seconds, seconds == 1 ? "" : "s"), Theme::Body(15.5f, Theme::Muted));
+		UiRect buttons = content.CutBottom(46.0f);
+		const bool keep = ui.Button(Ui::MakeId("display.keep"), buttons.CutLeft(buttons.W * 0.5f - 8.0f), "Keep", ButtonKind::Primary);
+		buttons.CutLeft(16.0f);
+		const bool revert = ui.Button(Ui::MakeId("display.revert"), buttons, "Revert") || m_DisplayCountdown <= 0.0f;
+		ui.SetLayer(layer);
+		if (keep)
+		{
+			m_DisplayRevert.reset();
+			RememberSettings(SettingsGroup::Display);
+		}
+		else if (revert)
+		{
+			m_Settings.Display = *m_DisplayRevert;
+			m_DisplayRevert.reset();
+			m_Window->SetDisplay(m_Settings.Display);
+			m_MonitorsChecked = -10.0;
+		}
+	}
+
+	void GameApp::UpdatePad(float dt)
+	{
+		using Rdn::GamepadButton;
+		const bool active = m_Controls->UsingGamepad() && !m_Controls->Captures() && m_Window->IsFocused();
+		m_PadPointer = active && (m_State->WantsPointer() || m_DisplayRevert.has_value());
+		const auto tap = [](Rdn::KeyCode key)
+		{
+			Rdn::Input::InjectKey(key, true);
+			Rdn::Input::InjectKey(key, false);
+		};
+		if (m_PadClick && (!m_PadPointer || Rdn::Input::IsButtonReleased(GamepadButton::A) || !Rdn::Input::IsButtonDown(GamepadButton::A)))
+		{
+			Rdn::Input::InjectKey(Rdn::KeyCode::MouseLeft, false);
+			m_PadClick = false;
+		}
+		if (!active)
+			return;
+		if (Rdn::Input::IsButtonPressed(GamepadButton::Start))
+			tap(Rdn::KeyCode::Escape);
+		if (!m_PadPointer)
+			return;
+		if (Rdn::Input::IsButtonPressed(GamepadButton::B))
+			tap(Rdn::KeyCode::Escape);
+		const glm::vec2 stick = m_Controls->Stick(false);
+		const float push = glm::length(stick);
+		const Rdn::Extent2D extent = m_PresentQueue->GetExtent();
+		if (push > 0.0f && extent.Width > 0 && extent.Height > 0)
+		{
+			const float speed = PadCursorSpeed * m_Ui->GetScale() * (0.25f + 0.75f * push * push);
+			const glm::vec2 mouse(Rdn::Input::GetMouseX(), Rdn::Input::GetMouseY());
+			const glm::vec2 next = glm::clamp(mouse + stick * speed * dt, glm::vec2(0.0f), glm::vec2(float(extent.Width) - 1.0f, float(extent.Height) - 1.0f));
+			m_Window->SetCursorPosition(next.x, next.y);
+		}
+		if (const float scroll = m_Controls->Stick(true).y; scroll != 0.0f)
+			Rdn::Input::InjectScroll(0.0f, -scroll * PadScrollSpeed * dt);
+		if (Rdn::Input::IsButtonPressed(GamepadButton::A))
+		{
+			Rdn::Input::InjectKey(Rdn::KeyCode::MouseLeft, true);
+			m_PadClick = true;
+		}
+		if (Rdn::Input::IsButtonPressed(GamepadButton::X))
+			tap(Rdn::KeyCode::MouseRight);
 	}
 
 	void GameApp::AdoptGraphicsTier()
@@ -728,9 +915,11 @@ namespace Game
 		const double start = m_Clock.ElapsedSeconds();
 		if (m_Loading.valid() && m_Loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
 			AdoptWorld(m_Loading.get());
-		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::F2) && !UiWantsKeyboard())
+		m_Controls->Update();
+		UpdatePad(dt);
+		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::F2) && !UiWantsKeyboard() && !m_Controls->Captures())
 			m_Settings.ShowPerformance = !m_Settings.ShowPerformance;
-		m_Graph->SetTimingEnabled(m_ProfileGpu || m_Settings.ShowPerformance);
+		m_Graph->SetTimingEnabled(m_ProfileGpu || m_Settings.ShowPerformance || m_MenuGoverning);
 		const Rdn::Extent2D extent = m_PresentQueue->GetExtent();
 		m_DebugUi->BeginFrame(dt, extent);
 		m_Ui->BeginFrame(dt, glm::vec2(float(extent.Width), float(extent.Height)), !m_DebugUi->WantsMouse());
@@ -740,6 +929,9 @@ namespace Game
 				JoinFriend(*join);
 		m_State->Update(dt);
 		m_State->DrawUi();
+		DrawDisplayPrompt(dt);
+		if (m_Controls->TakeChanged())
+			RememberSettings(SettingsGroup::Controls);
 		if (m_Curtain > 0.0f)
 		{
 			const glm::vec2 size = m_Ui->GetSize();
@@ -751,7 +943,7 @@ namespace Game
 		m_Ui->EndFrame();
 		m_DebugUi->EndFrame();
 		if (m_Ui->TakeClicks() > 0)
-			m_GameAudio->PlayUi(Cue::UiClick);
+			m_GameAudio->PlayClick();
 		if (const int hover = m_Ui->TakeHover(); hover >= 0)
 			m_GameAudio->PlayHover(hover);
 		if (m_PreferencesDirty && (m_PreferencesDelay -= dt) <= 0.0f)
@@ -793,6 +985,15 @@ namespace Game
 		m_FrameTiming.Wait = float((acquired - begin + presented - recorded) * 1000.0);
 		if (m_ProfileGpu)
 			ProfileGpu();
+		m_MenuGoverning = m_MenuBackdrop->TakeGoverning();
+		if (m_MenuGoverning && m_Graph->IsTimingEnabled())
+			if (const std::vector<Rdn::PassTiming>& timings = m_Graph->GetPassTimings(); !timings.empty())
+			{
+				float span = 0.0f;
+				for (const Rdn::PassTiming& timing : timings)
+					span = std::max(span, timing.Start + timing.Milliseconds);
+				m_MenuBackdrop->RecordGpu(span);
+			}
 		if (capture && m_Captures.size() == m_ScreenshotBurst)
 			SaveCapture();
 	}

@@ -27,9 +27,8 @@ namespace Game
 			None,
 			Host,
 			Join,
-			Character,
 			Settings,
-			Wardrobe,
+			Credits,
 		};
 
 		void StartSession(bool host);
@@ -42,8 +41,8 @@ namespace Game
 		void DrawPage(Ui& ui);
 		void DrawHostPage(Ui& ui, UiRect area);
 		void DrawJoinPage(Ui& ui, UiRect area);
-		void DrawCharacterPage(Ui& ui, UiRect area);
-		void DrawWardrobePage(Ui& ui, UiRect area);
+		void DrawCreditsPage(Ui& ui, UiRect area);
+		void DrawIdentity(Ui& ui, UiRect& area);
 
 		GameApp& m_App;
 		std::string m_Message;
@@ -53,7 +52,6 @@ namespace Game
 		bool m_Fresh = false;
 		bool m_HasSave = false;
 		std::string m_CheckedName;
-		std::string m_SaveSummary;
 		Cosmetics m_Style;
 		bool m_FriendsCanJoin = true;
 		Page m_Page = Page::None;
@@ -65,9 +63,12 @@ namespace Game
 		float m_PageShown = 0.0f;
 		int m_Hovered = -1;
 		bool m_Click = false;
+		bool m_Attracting = false;
 		bool m_Rendered = false;
 		bool m_Pulse = false;
 		int m_PendingStart = -1;
 		std::vector<BackdropAvoid> m_Avoid;
+		std::vector<std::pair<uint8_t, std::string>> m_Credits;
+		float m_CreditsWidth = 0.0f;
 	};
 }

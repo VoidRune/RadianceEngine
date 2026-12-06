@@ -22,6 +22,9 @@ namespace Game
 
 	inline constexpr const char* ProfileDirectory = "Saves";
 
+	void SetProfileDirectory(const std::filesystem::path& directory);
+	const std::filesystem::path& GetProfileDirectory();
+
 	CharacterProfile MakeNewProfile(std::string name);
 	std::filesystem::path GetProfilePath(const std::string& name);
 	std::optional<CharacterProfile> LoadProfile(const std::filesystem::path& path, std::string& error);

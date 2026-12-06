@@ -27,6 +27,7 @@ namespace Game
 		glm::vec2 Mouse{ -1e4f };
 		bool MouseFree = true;
 		bool Click = false;
+		bool Attract = false;
 		bool Pulse = false;
 		bool Entered = false;
 		bool Throttled = false;
@@ -35,9 +36,17 @@ namespace Game
 		std::span<const BackdropAvoid> Avoid;
 	};
 
+	namespace BackdropSound
+	{
+		constexpr uint32_t Shock = 1u;
+		constexpr uint32_t Rise = 2u;
+		constexpr uint32_t Fall = 4u;
+	}
+
 	enum class BackdropEvent : uint8_t
 	{
 		Shape,
+		Even,
 		Cube,
 		Tesseract,
 		Snowflake,
@@ -47,17 +56,21 @@ namespace Game
 		Knot,
 		Orbits,
 		Spirograph,
+		Topo,
+		Pyramids,
+		Mountains,
+		Vortex,
 		Mandelbulb,
 		Spire,
 		Lattice,
 		Frame,
-		Gem,
 		Armillary,
 		Helix,
 		Twist,
 		Gate,
-		Crystals,
-		Planet,
+		Hypercube,
+		Trefoil,
+		Flake,
 	};
 
 	class MenuBackdrop
@@ -73,7 +86,13 @@ namespace Game
 		Rdn::RGImage TakeLight() { return std::exchange(m_Light, Rdn::RGImage{}); }
 		void Prebake(Rdn::RenderGraph& graph);
 		void Trigger(BackdropEvent event);
+		uint32_t TakeSounds() { return std::exchange(m_Sounds, 0u); }
 		void SetPalette(int palette) { m_Palette = palette; }
+		void SetLight(float azimuthDegrees, float elevationDegrees) { m_LightAzimuth = glm::radians(azimuthDegrees); m_LightElevation = glm::radians(elevationDegrees); }
+		void SetSeed(uint32_t seed);
+		void SetPolish(bool polish) { m_Polish = polish; }
+		bool TakeGoverning() { return std::exchange(m_Governing, false); }
+		void RecordGpu(float milliseconds) { m_GpuMs = milliseconds; }
 
 	private:
 		struct Frame
@@ -115,6 +134,8 @@ namespace Game
 			glm::vec4 Fig1;
 			glm::vec4 Src[4];
 			glm::vec4 Wave;
+			glm::vec4 Attract;
+			glm::vec4 Wave2;
 		};
 
 		struct Camera
@@ -165,6 +186,8 @@ namespace Game
 		int DrawFromBag(std::vector<int>& bag, std::span<const int> order, int& last);
 		void StepShape(float dt);
 		void AddShock(glm::vec2 at, float strength, float decay);
+		void RollOpening();
+		void RollWave();
 		void Govern(float dt, bool throttled);
 		void Update(float dt, const Camera& camera, const BackdropView& view, Rdn::Extent2D extent);
 
@@ -209,6 +232,7 @@ namespace Game
 		std::unique_ptr<Rdn::Sampler> m_Linear;
 		std::unique_ptr<Rdn::Sampler> m_Nearest;
 		std::unique_ptr<Rdn::GpuRingBuffer> m_FrameBuffer;
+		std::unique_ptr<Rdn::GpuRingBuffer> m_MirrorFrame;
 		std::unique_ptr<Rdn::GpuBuffer> m_Grains;
 		std::unique_ptr<Rdn::GpuBuffer> m_Draws;
 		std::unique_ptr<Rdn::GpuBuffer> m_WaveState;
@@ -217,6 +241,9 @@ namespace Game
 		std::unique_ptr<Rdn::GpuBuffer> m_Blur;
 		std::unique_ptr<Rdn::GpuBuffer> m_Statue;
 		std::unique_ptr<Rdn::GpuBuffer> m_Caustic;
+		std::unique_ptr<Rdn::GpuBuffer> m_Orient;
+		std::unique_ptr<Rdn::GpuBuffer> m_Visible;
+		std::unique_ptr<Rdn::GpuBuffer> m_DrawArgs;
 		std::unique_ptr<Rdn::GpuImage> m_AmpImage;
 		std::unique_ptr<Rdn::GpuImage> m_FigureImage;
 		std::array<std::unique_ptr<Rdn::GpuImage>, 3> m_Height;
@@ -232,10 +259,18 @@ namespace Game
 		float m_GovernTime = 0.0f;
 		uint32_t m_GovernFrames = 0;
 		float m_GovernHold = 0.0f;
+		bool m_Governing = false;
+		bool m_Polish = true;
+		float m_LightAzimuth = glm::radians(115.0f);
+		float m_LightElevation = glm::radians(32.0f);
+		float m_GpuMs = -1.0f;
+		float m_GovernGpu = 0.0f;
+		uint32_t m_GovernGpuFrames = 0;
 
 		bool m_NeedSeed = true;
 		bool m_ResetHeight = true;
 		uint32_t m_SeedCount = 0;
+		uint32_t m_Sounds = 0;
 		int m_BakeKind = -1;
 		int m_BakedKind = -1;
 
@@ -309,6 +344,16 @@ namespace Game
 		int m_LastStatue = -1;
 		int m_LastFigure = -1;
 		bool m_NextStatue = false;
+		std::vector<int> m_WaveBag;
+		int m_LastWave = -1;
+		int m_SinceEven = 0;
+		int m_WaveStyle = 0;
+		glm::vec3 m_WaveNoise{ 0.5f, 2.6f, 0.32f };
+		float m_WaveSpin = 0.0f;
+		float m_Even = 0.0f;
+		float m_Opening = 1.0f;
+		bool m_InOpening = true;
+		int m_ForceWave = -1;
 		int m_Palette = 0;
 
 		glm::vec2 m_MouseScreen{ 0.6f, 0.5f };
@@ -319,6 +364,8 @@ namespace Game
 		glm::vec2 m_PloughVelocity{ 0.0f };
 		glm::vec2 m_PloughScreen{ 0.6f, 0.5f };
 		float m_PloughStrength = 0.0f;
+		float m_Attract = 0.0f;
+		float m_AttractHold = 0.0f;
 		float m_Dive = 0.0f;
 
 		std::array<glm::vec4, 4> m_Sources{};

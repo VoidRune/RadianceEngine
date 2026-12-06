@@ -1,7 +1,9 @@
 #pragma once
 #include "App/AppState.h"
+#include "App/Controls.h"
 #include "App/GraphicsTier.h"
 #include "App/LaunchOptions.h"
+#include "App/UserData.h"
 #include "Rendering/Lighting.h"
 #include "UI/PerformanceWindow.h"
 #include "UI/UiTypes.h"
@@ -48,7 +50,7 @@ namespace Game
 		bool Muted = false;
 		ShadowQuality Shadows = ShadowQuality::High;
 		GiQuality Gi = GiQuality::Medium;
-		bool Fullscreen = false;
+		Rdn::DisplaySettings Display;
 		bool Vsync = true;
 		uint32_t FrameCap = GraphicsPreset{}.FrameCap;
 		uint32_t RenderScale = GraphicsPreset{}.RenderScale;
@@ -56,6 +58,9 @@ namespace Game
 		GrassQuality Grass = GraphicsPreset{}.Grass;
 		float ScreenShake = 1.0f;
 		bool ShowControls = true;
+		uint32_t UiScale = 100;
+		float Brightness = 1.0f;
+		Bindings KeyBindings = DefaultBindings();
 		bool ShowPerformance = false;
 		MapKind Map = MapKind::Hub;
 		GameMode StartMode = GameMode::Hub;
@@ -83,7 +88,14 @@ namespace Game
 		Audio,
 		Visuals,
 		Identity,
+		Display,
+		Controls,
 	};
+
+	inline constexpr uint32_t MinUiScale = 80;
+	inline constexpr uint32_t MaxUiScale = 120;
+	inline constexpr float MinBrightness = 0.6f;
+	inline constexpr float MaxBrightness = 1.6f;
 
 	class GameApp
 	{
@@ -116,6 +128,13 @@ namespace Game
 		SteamPlatform& GetSteam() { return *m_Steam; }
 		Settings& GetSettings() { return m_Settings; }
 		const LaunchOptions& GetLaunchOptions() const { return m_Launch; }
+		const UserPaths& GetPaths() const { return m_Paths; }
+		Controls& GetControls() { return *m_Controls; }
+		const Controls& GetControls() const { return *m_Controls; }
+		bool IsPadPointer() const { return m_PadPointer; }
+		const std::vector<Rdn::MonitorInfo>& GetMonitors();
+		void ChangeDisplay(const Rdn::DisplaySettings& display);
+		bool IsConfirmingDisplay() const { return m_DisplayRevert.has_value(); }
 		void ApplyAudioSettings();
 		void ApplyVisualSettings();
 		void RememberSettings(SettingsGroup group);
@@ -151,10 +170,20 @@ namespace Game
 		void SavePreferences();
 		void AdoptGraphicsTier();
 		void JoinFriend(const LobbyJoin& join);
+		void UpdatePad(float dt);
+		void DrawDisplayPrompt(float dt);
 
 		LaunchOptions m_Launch;
+		UserPaths m_Paths;
 		Settings m_Settings;
 		Settings m_Stored;
+		std::unique_ptr<Controls> m_Controls;
+		bool m_PadPointer = false;
+		bool m_PadClick = false;
+		std::optional<Rdn::DisplaySettings> m_DisplayRevert;
+		float m_DisplayCountdown = 0.0f;
+		std::vector<Rdn::MonitorInfo> m_Monitors;
+		double m_MonitorsChecked = -10.0;
 		bool m_NamedInSettings = false;
 		std::unique_ptr<SteamPlatform> m_Steam;
 		bool m_PreferencesDirty = false;
@@ -202,6 +231,7 @@ namespace Game
 		double m_AudioClock = 0.0;
 		uint64_t m_AudioCaptured = 0;
 		bool m_ProfileGpu = false;
+		bool m_MenuGoverning = false;
 		double m_ProfileStart = 0.0;
 		uint32_t m_ProfileFrames = 0;
 		std::vector<std::pair<std::string, double>> m_ProfileTotals;

@@ -40,6 +40,8 @@ struct TableFrame
 	vec4 Fig1;
 	vec4 Src[4];
 	vec4 Wave;
+	vec4 Attract;
+	vec4 Wave2;
 };
 
 layout(std430, set = 0, binding = 0) readonly buffer TableFrameBuffer { TableFrame F; };
@@ -102,13 +104,17 @@ layout(std430, set = 0, binding = 0) readonly buffer TableFrameBuffer { TableFra
 #define uBaseHop F.Sim2.y
 #define uPull F.Sim2.z
 #define uRepose F.Sim2.w
+#define uEven F.Wave2.w
 #define uAval F.Sim3.x
 #define uShockSpeed F.Sim3.y
 #define uFrame uint(F.Sim3.z)
 #define uRectCount int(F.Sim3.w)
 #define uMouse F.Mouse
 #define uMouseVel F.MouseVel.xy
-#define uHeightK F.MouseVel.z
+#define uOpenK F.MouseVel.z
+#define uPolish F.MouseVel.w
+#define uAttract F.Attract
+#define uMirrorOn F.Fig1.x
 #define uStatMode F.Stat0.x
 #define uStatT F.Stat0.y
 #define uCollT F.Stat0.z
@@ -122,6 +128,7 @@ layout(std430, set = 0, binding = 0) readonly buffer TableFrameBuffer { TableFra
 #define uYmin F.Stat3.x
 #define uYmax F.Stat3.y
 #define uAvoidK F.Stat3.z
+#define uCausticK F.Stat3.w
 
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float hash13(vec3 p3) { p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }
@@ -133,6 +140,15 @@ float vnoise(vec3 x)
 	vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(mix(hash13(i), hash13(i + vec3(1, 0, 0)), f.x), mix(hash13(i + vec3(0, 1, 0)), hash13(i + vec3(1, 1, 0)), f.x), f.y),
 	           mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x), mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
+vec3 qrot(vec4 q, vec3 v) { vec3 t = 2.0 * cross(q.xyz, v); return v + q.w * t + cross(q.xyz, t); }
+vec4 qconj(vec4 q) { return vec4(-q.xyz, q.w); }
+vec4 qaxis(vec3 axis, float angle) { return vec4(axis * sin(0.5 * angle), cos(0.5 * angle)); }
+vec4 qrandom(vec3 u)
+{
+	float a = sqrt(1.0 - u.x), b = sqrt(u.x);
+	return vec4(a * sin(6.2831853 * u.y), a * cos(6.2831853 * u.y), b * sin(6.2831853 * u.z), b * cos(6.2831853 * u.z));
 }
 vec3 camRay(vec2 uv) { vec2 n = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0); return normalize(uCamFwd + n.x * uTan.x * uCamRight + n.y * uTan.y * uCamUp); }
 float plateSD(vec2 p) { return length(p) - 0.97 - 0.02 * sin(5.0 * atan(p.y, p.x + 1e-7) + 0.7); }
@@ -168,6 +184,49 @@ vec3 pileAlbedo()
 	vec3 gold = vec3(0.46, 0.29, 0.10);
 	int p = uPalette;
 	return p >= 1 && p <= 3 ? mix(gold, GemCol[p - 1] * 0.55, 0.45) : gold;
+}
+
+float sgDot(float c, float s1, float s2)
+{
+	float dm = sqrt(max(s1 * s1 + s2 * s2 + 2.0 * s1 * s2 * c, 1e-2));
+	return 6.2831853 * exp(dm - s1 - s2) / dm;
+}
+vec3 envQuery(vec3 q, float sq, float qamp, float lamp, float k)
+{
+	return (uLightCol * (0.012 * lamp) * sgDot(dot(uLightDir, q), 9.0, sq) + uFillCol * (0.16 * k) * sgDot(dot(uFillDir, q), 3.0, sq)) * qamp;
+}
+vec3 envHemi(float y, float k) { return mix(pileAlbedo() * 0.05, vec3(0.028, 0.024, 0.019), y) * k; }
+vec3 envDiffuse(vec3 n, float lamp, float room)
+{
+	float k = uLightCol.r * (1.0 / 7.5) * room;
+	return envQuery(n, 2.133, 1.17 / PI, lamp, k) + envHemi(0.5 + 0.5 * n.y, k);
+}
+vec3 envSpecular(vec3 R, float a, float lamp, float room)
+{
+	float k = uLightCol.r * (1.0 / 7.5) * room;
+	float s = min(0.5 / max(a * a, 1e-5), 1e4);
+	return envQuery(R, s, s * (1.0 / 6.2831853), lamp, k) + envHemi(smoothstep(-0.15 - a, 0.15 + a, R.y), k);
+}
+vec2 envBRDF(float rough, float NoV)
+{
+	vec4 r = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+	float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+	return vec2(-1.04, 1.04) * a004 + r.zw;
+}
+float hgPhase(float mu, float g) { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * mu, 1.5)); }
+float dustPhase(float mu) { return 0.7 * hgPhase(mu, 0.65) + 0.2 * hgPhase(mu, -0.25) + 0.1 / (4.0 * PI); }
+vec3 envEnergy(vec3 f0, vec2 ab) { return mix(vec3(1.0), 1.0 + f0 * (1.0 / max(ab.x + ab.y, 0.05) - 1.0), uPolish); }
+vec3 sandShade(vec3 P, vec3 N, vec3 V, float sh, float ao)
+{
+	vec3 L = uLightDir, H = normalize(L + V);
+	float NoL = max(dot(N, L), 0.0), NoV = max(dot(N, V), 1e-3), NoH = max(dot(N, H), 0.0), VoH = max(dot(V, H), 0.0);
+	float pl = pool(P.xz);
+	vec3 alb = pileAlbedo() * (0.8 + 0.4 * vnoise(vec3(P.xz * 300.0, 2.0)));
+	float a = 0.6 * 0.6; vec3 f0 = mix(vec3(0.04), alb, 0.4);
+	vec2 ab = envBRDF(0.6, NoV);
+	vec3 ec = envEnergy(f0, ab);
+	vec3 cs = (alb * 0.6 / PI + D_GGX(NoH, a) * V_Smith(NoV, NoL, a) * F_Schlick(f0, VoH) * ec) * uLightCol * pl * goboS(P) * NoL * sh;
+	return cs + (alb * 0.6 * envDiffuse(N, sh * pl, 1.0) + envSpecular(reflect(-V, N), a, sh * pl, 1.0) * (f0 * ab.x + ab.y) * ec) * ao;
 }
 
 #ifdef TABLE_HEIGHT
@@ -206,7 +265,7 @@ float gshadowWide(vec3 P, float bias)
 #endif
 
 #ifdef TABLE_CAUSTIC
-const int CausticRes = 512;
+const int CausticRes = 256;
 #ifdef TABLE_CAUSTIC_WRITE
 layout(std430, set = 0, binding = 8) buffer CausticBuffer { uint Caustic[]; };
 #else
@@ -217,7 +276,7 @@ vec3 causticTexel(ivec2 t)
 {
 	if (any(lessThan(t, ivec2(0))) || any(greaterThanEqual(t, ivec2(CausticRes)))) return vec3(0.0);
 	uint k = uint(t.y * CausticRes + t.x) * 3u;
-	return vec3(Caustic[k], Caustic[k + 1u], Caustic[k + 2u]) * (1.0 / 1024.0);
+	return vec3(Caustic[k], Caustic[k + 1u], Caustic[k + 2u]) * (1.0 / 4096.0);
 }
 vec3 causticAt(vec2 xz)
 {
@@ -230,23 +289,11 @@ vec3 causticAt(vec2 xz)
 	for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) s += causticTexel(b + ivec2(x - 1, y - 1)) * wx[x] * wy[y];
 	return s;
 }
-float causticWeave(vec2 xz)
-{
-	vec2 q = xz * 60.0 + (vec2(vnoise(vec3(xz * 11.0, 1.7)), vnoise(vec3(xz * 11.0, 8.3))) - 0.5) * 2.4;
-	vec2 i = floor(q), f = fract(q); float s = 0.0;
-	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)
-	{
-		vec2 o = vec2(x, y); vec3 h = hash33(vec3(i + o, 5.0));
-		vec2 r = o + h.xy - f, ax = vec2(cos(h.z * 6.2831853), sin(h.z * 6.2831853));
-		float u = dot(r, ax), v = dot(r, vec2(-ax.y, ax.x));
-		s += (0.3 + 1.4 * fract(h.z * 17.3)) * exp(-(u * u * 10.0 + v * v * 35.0));
-	}
-	return 0.45 + 3.5 * s;
-}
 vec3 causticLight(vec2 xz)
 {
+	if (uCausticK <= 0.0) return vec3(0.0);
 	vec3 s = causticAt(xz);
-	return s.r + s.g + s.b > 1e-4 ? s * causticWeave(xz) : vec3(0.0);
+	return s * (uCausticK * (0.7 + 0.6 * vnoise(vec3(xz * 14.0, uTime * 0.08))));
 }
 #endif
 

@@ -27,7 +27,6 @@ namespace Game
 		constexpr glm::vec3 MarkGlow{ 0.66f, 0.4f, 1.0f };
 		constexpr float CardBurnDelay = 0.2f;
 		constexpr float CardBurnSeconds = 0.85f;
-		constexpr const char* SpellKeys[] = { "RMB", "Q", "R" };
 
 		Cue PickCue(CardRarity rarity)
 		{
@@ -39,9 +38,6 @@ namespace Game
 			default: return Cue::CardPickLegendary;
 			}
 		}
-		static_assert(std::size(SpellKeys) == BrawlSlots);
-		constexpr Rdn::KeyCode CardKeys[] = { Rdn::KeyCode::Key1, Rdn::KeyCode::Key2, Rdn::KeyCode::Key3 };
-		static_assert(std::size(CardKeys) == CardChoices);
 		constexpr float CardNewsSeconds = 9.0f;
 		constexpr float ApexNewsSeconds = 4.5f;
 		constexpr glm::vec3 ArchmageGlow{ 1.0f, 0.78f, 0.46f };
@@ -1634,7 +1630,7 @@ namespace Game
 			draw.Icon(IconFor(spell), tile.Translate({ 0.0f, -3.0f * hover }).Shrink(size * 0.16f), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
 			if (owned)
 			{
-				const char* key = SpellKeys[equipped - spells.begin()];
+				const std::string key = SlotKey(uint32_t(equipped - spells.begin()) + 1);
 				const TextStyle keyStyle = Theme::Bold(10.5f, Theme::GoldLight);
 				const UiRect badge{ tile.Right() - draw.MeasureWidth(key, keyStyle) - 12.0f, tile.Bottom() - 15.0f, draw.MeasureWidth(key, keyStyle) + 9.0f, 14.0f };
 				draw.Rect(badge, { .Fill = Rgba(0.08f, 0.06f, 0.02f, 0.94f), .Border = WithAlpha(Theme::Gold, 0.9f), .BorderWidth = 1.0f, .Chamfer = 3.0f });
@@ -1708,9 +1704,9 @@ namespace Game
 		const bool offered = loadout.OfferPending && !m_ChosenCard;
 		if (offered && !m_App.UiWantsKeyboard())
 			for (uint32_t i = 0; i < CardChoices; i++)
-				if (Rdn::Input::IsKeyPressed(CardKeys[i]) && loadout.Offer[i] != CardId::Count)
+				if (m_App.GetControls().Pressed(Action(uint32_t(Action::PickCard1) + i)) && loadout.Offer[i] != CardId::Count)
 					TakeCard(i, loadout.Offer[i]);
-		if (!offered && !m_App.UiWantsKeyboard() && Rdn::Input::IsKeyPressed(Rdn::KeyCode::Enter))
+		if (!offered && !m_App.UiWantsKeyboard() && m_App.GetControls().Pressed(Action::Ready))
 		{
 			m_Client.SetBrawlReady(!loadout.Ready);
 			m_App.GetGameAudio().PlayUi(loadout.Ready ? Cue::UiClick : Cue::Ready);
@@ -1919,10 +1915,10 @@ namespace Game
 			const UiColor color = WithAlpha(SkillColor(spell));
 			ui.Card(rect, ui.Animate(id, interaction.Hovered || target || viewed), ui.Animate(id ^ 1u, target || viewed), target ? Theme::Astral : color);
 			draw.Icon(IconFor(spell), UiRect::Centered({ rect.X + 34.0f, rect.Center().y }, glm::vec2(42.0f)), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
-			const char* key = basic ? "LMB" : SpellKeys[slot - 1];
+			const std::string key = SlotKey(basic ? 0u : uint32_t(slot));
 			TextStyle keyStyle = Theme::Bold(11.5f, basic ? Theme::Muted : Theme::Gold);
 			keyStyle.Tracking = 1.4f;
-			draw.TextAligned({ rect.X + 66.0f, rect.Y + 12.0f, rect.W - 74.0f, 16.0f }, basic ? "LMB  \xC2\xB7  ALWAYS" : key, keyStyle, { 0.0f, 0.5f });
+			draw.TextAligned({ rect.X + 66.0f, rect.Y + 12.0f, rect.W - 74.0f, 16.0f }, basic ? key + "  \xC2\xB7  ALWAYS" : key, keyStyle, { 0.0f, 0.5f });
 			draw.TextFit({ rect.X + 66.0f, rect.Y + 30.0f, rect.W - 74.0f, 24.0f }, GetAbility(spell).Name, Theme::Bold(16.5f, viewed ? Theme::GoldLight : Theme::Text));
 		}
 		draw.TextWrapped(area.Shrink(10.0f, 8.0f), "Pick a spell from the list to read about it. Drag it onto a key, or equip it from its page.", Theme::Body(14.0f, Theme::Muted));
@@ -1976,9 +1972,9 @@ namespace Game
 			draw.Rect(frame, { .Fill = Theme::SlotTop, .FillBottom = Theme::SlotBottom, .Border = WithAlpha(color, viewed ? 0.9f : 0.45f), .BorderWidth = 1.2f, .Chamfer = 7.0f });
 			draw.Icon(IconFor(spell), frame.Shrink(6.0f), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
 
-			const char* key = basic ? "LMB" : equipped != spells.end() ? SpellKeys[equipped - spells.begin()] : nullptr;
+			const std::string key = basic ? SlotKey(0) : equipped != spells.end() ? SlotKey(uint32_t(equipped - spells.begin()) + 1) : std::string();
 			float textRight = row.Right() - 10.0f;
-			if (key)
+			if (!key.empty())
 			{
 				const TextStyle keyStyle = Theme::Bold(11.5f, basic ? Theme::Muted : Theme::GoldLight);
 				const float width = draw.MeasureWidth(key, keyStyle) + 12.0f;
@@ -2036,14 +2032,14 @@ namespace Game
 		chip(Upper(CardTagNames[size_t(school)]), TagColor(school));
 		const auto equipped = std::find(spells.begin(), spells.end(), spell);
 		if (basic)
-			chip("ALWAYS ON LMB", Theme::Muted);
+			chip("ALWAYS ON " + Upper(SlotKey(0)), Theme::Muted);
 		else if (equipped != spells.end())
-			chip(std::string("ON ") + SpellKeys[equipped - spells.begin()], Theme::Gold);
+			chip("ON " + Upper(SlotKey(uint32_t(equipped - spells.begin()) + 1)), Theme::Gold);
 
 		content.CutTop(18.0f);
 		UiRect equip = content.CutTop(basic ? 24.0f : 58.0f);
 		if (basic)
-			draw.TextWrapped(equip, "Every mage casts Ember Bolt with LMB. It can't be swapped out, but cards can still upgrade it.", Theme::Body(14.0f, Theme::Muted));
+			draw.TextWrapped(equip, "Every mage casts Ember Bolt with " + SlotKey(0) + ". It can't be swapped out, but cards can still upgrade it.", Theme::Body(14.0f, Theme::Muted));
 		else
 		{
 			TextStyle label = Theme::Bold(11.5f, Theme::Muted);
@@ -2054,7 +2050,7 @@ namespace Game
 				UiRect cell = equip.CutLeft(150.0f);
 				equip.CutLeft(10.0f);
 				const bool here = spells[slot] == spell;
-				const std::string text = here ? std::string("On ") + SpellKeys[slot] : std::string(SpellKeys[slot]);
+				const std::string text = here ? "On " + SlotKey(slot + 1) : SlotKey(slot + 1);
 				if (ui.Button(Ui::MakeId("book.equip", slot), cell.CutTop(38.0f), text, here ? ButtonKind::Normal : ButtonKind::Primary, !here, here ? std::optional<UiIcon>(UiIcon::CheckMark) : std::nullopt))
 				{
 					m_Client.PreferSpell(slot, spell);
@@ -2155,7 +2151,7 @@ namespace Game
 		content = content.Shrink(6.0f, 4.0f);
 		const UiRect footer = content.CutBottom(20.0f);
 		content.CutBottom(12.0f);
-		draw.TextAligned(footer, "Saved with your character, so every Spellbrawl starts with them.   \xC2\xB7   Press B anywhere in the Sun's Cradle to open this book.", Theme::Body(13.5f, Theme::Faint), { 0.0f, 0.5f });
+		draw.TextAligned(footer, "Saved with your character, so every Spellbrawl starts with them.   \xC2\xB7   Press " + m_App.GetControls().Label(Action::Spellbook) + " anywhere in the Sun's Cradle to open this book.", Theme::Body(13.5f, Theme::Faint), { 0.0f, 0.5f });
 		DrawSpellSlots(content.CutTop(66.0f), spells);
 		content.CutTop(18.0f);
 		UiRect list = content.CutLeft(330.0f);
@@ -3072,8 +3068,6 @@ namespace Game
 
 	namespace
 	{
-		constexpr const char* RunKeys[] = { "RMB", "Q", "R", "F" };
-		static_assert(std::size(RunKeys) == SkillSlots);
 		constexpr const char* RomanRanks[] = { "", "I", "II", "III", "IV", "V" };
 		static_assert(std::size(RomanRanks) == size_t(MaxSpellRank) + 1);
 
@@ -3266,7 +3260,7 @@ namespace Game
 			TextStyle footStyle = Theme::Bold(small ? 10.0f : 11.5f, WithAlpha(fresh ? Theme::Gold : tint, 0.9f * fade));
 			footStyle.Tracking = 1.4f;
 			const auto free = std::find(loadout.Spells.begin(), loadout.Spells.end(), AbilityId::Count);
-			const std::string slot = free != loadout.Spells.end() ? Format("  \xC2\xB7  ON %s", RunKeys[free - loadout.Spells.begin()]) : std::string();
+			const std::string slot = free != loadout.Spells.end() ? Format("  \xC2\xB7  ON %s", SlotKey(uint32_t(free - loadout.Spells.begin()) + 1).c_str()) : std::string();
 			draw.TextAligned(footer, fresh ? Upper(ActionWord(spell)) + slot : std::string(milestone ? "MILESTONE" : "RANK UP"), footStyle, { 0.5f, 0.5f });
 			if (key)
 			{
@@ -3368,7 +3362,7 @@ namespace Game
 		};
 		if (ready && !m_App.UiWantsKeyboard())
 			for (uint32_t i = 0; i < CardChoices; i++)
-				if (Rdn::Input::IsKeyPressed(CardKeys[i]) && !run.Offer[i].IsEmpty())
+				if (m_App.GetControls().Pressed(Action(uint32_t(Action::PickCard1) + i)) && !run.Offer[i].IsEmpty())
 					take(i);
 
 		uint32_t count = 0;
@@ -4297,7 +4291,7 @@ namespace Game
 			if (empty)
 			{
 				draw.Icon(UiIcon::Emerald, tile.Shrink(12.0f), { .Color = Rgba(0.62f, 0.56f, 0.9f, 0.2f) });
-				draw.TextAligned(inner, Format("Empty spell slot on %s", RunKeys[slot - 1]), Theme::Body(14.0f, WithAlpha(Theme::Faint, dim)), { 0.0f, 0.5f });
+				draw.TextAligned(inner, Format("Empty spell slot on %s", SlotKey(uint32_t(slot)).c_str()), Theme::Body(14.0f, WithAlpha(Theme::Faint, dim)), { 0.0f, 0.5f });
 				continue;
 			}
 			draw.Icon(IconFor(spell), tile.Shrink(7.0f), { .Color = WithAlpha(Lighten(color, 0.5f), dim), .ColorBottom = WithAlpha(color, dim), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });

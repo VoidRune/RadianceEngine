@@ -14,18 +14,6 @@ float sdBulb(vec3 p)
 float sdBox(vec3 p, vec3 b) { vec3 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0); }
 float sdBox2(vec2 p, vec2 b) { vec2 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
 mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
-float sdEllipsoid(vec3 p, vec3 r) { float k0 = length(p / r), k1 = length(p / (r * r)); return k0 * (k0 - 1.0) / max(k1, 1e-6); }
-float sdGem(vec3 p)
-{
-	vec3 q = p - vec3(0.0, 0.48, 0.0);
-	q.xy = rot2(0.32) * q.xy; q.yz = rot2(0.18) * q.yz;
-	const float sector = 0.78539816;
-	float a = atan(q.z, q.x), r = length(q.xz);
-	float x = r * cos(mod(a + sector * 0.5, sector) - sector * 0.5);
-	float pav = dot(vec2(x, q.y + 0.40), normalize(vec2(0.50, -0.38)));
-	float crown = dot(vec2(x - 0.38, q.y - 0.13), normalize(vec2(0.17, 0.20)));
-	return max(max(pav, x - 0.38), max(crown, q.y - 0.30));
-}
 float sdBand(vec3 q, vec3 n, float R) { float h = dot(q, n); return sdBox2(vec2(length(q - n * h) - R, h), vec2(0.016, 0.04)); }
 float sdArmillary(vec3 p)
 {
@@ -33,8 +21,6 @@ float sdArmillary(vec3 p)
 	float d = sdBand(q, normalize(vec3(0.0, 1.0, 0.42)), 0.40);
 	d = min(d, sdBand(q, vec3(1.0, 0.0, 0.0), 0.36));
 	d = min(d, sdBand(q, normalize(vec3(0.3, 0.25, 1.0)), 0.31));
-	d = min(d, max(length(q.xz) - 0.02, abs(q.y) - 0.44));
-	d = min(d, length(vec3(q.x, abs(q.y) - 0.44, q.z)) - 0.035);
 	return min(d, length(q) - 0.085);
 }
 float sdStrand(vec3 p, float phase)
@@ -54,27 +40,6 @@ float sdTwist(vec3 p)
 	vec2 cs = rot2(atan(q.y, q.x) * 1.5) * vec2(length(q.xy) - 0.34, q.z);
 	return (sdBox2(cs, vec2(0.11, 0.028)) - 0.008) * 0.7;
 }
-float sdHex(vec2 p, float r)
-{
-	const vec3 k = vec3(-0.866025404, 0.5, 0.577350269);
-	p = abs(p); p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy; p -= vec2(clamp(p.x, -k.z * r, k.z * r), r);
-	return length(p) * sign(p.y);
-}
-float sdCrystal(vec3 p, vec3 b, float tilt, float yaw, float r, float len, float tip)
-{
-	vec3 q = p - b; q.xz = rot2(yaw) * q.xz; q.xy = rot2(tilt) * q.xy;
-	float re = r * clamp((len + tip - q.y) / tip, 0.0, 1.0);
-	return max(max(sdHex(q.xz, re), -q.y), q.y - len - tip) * 0.75;
-}
-float sdCluster(vec3 p)
-{
-	float d = sdEllipsoid(p - vec3(0.0, 0.03, 0.0), vec3(0.2, 0.06, 0.18));
-	d = smin(d, sdCrystal(p, vec3(0.0, 0.02, 0.0), 0.05, 0.0, 0.095, 0.66, 0.17), 0.02);
-	d = smin(d, sdCrystal(p, vec3(0.04, 0.03, 0.02), 0.62, 0.3, 0.075, 0.42, 0.12), 0.02);
-	d = smin(d, sdCrystal(p, vec3(-0.04, 0.03, 0.02), 0.55, 2.4, 0.08, 0.48, 0.13), 0.02);
-	d = smin(d, sdCrystal(p, vec3(0.0, 0.03, -0.05), 0.75, 4.2, 0.065, 0.36, 0.1), 0.02);
-	return smin(d, sdCrystal(p, vec3(0.02, 0.03, 0.05), 0.4, 5.3, 0.06, 0.38, 0.1), 0.02);
-}
 float sdBoxFrame(vec3 p, vec3 b, float e)
 {
 	p = abs(p) - b; vec3 q = abs(p + e) - e;
@@ -89,13 +54,6 @@ float sdFrame(vec3 p)
 	c.xz = rot2(0.785) * c.xz; c.xy = rot2(0.615) * c.xy;
 	return min(sdBoxFrame(u, vec3(0.27), 0.035), sdBox(c, vec3(0.1)) - 0.012);
 }
-float sdPlanet(vec3 p)
-{
-	vec3 q = p - vec3(0.0, 0.55, 0.0), n = normalize(vec3(0.38, 1.0, 0.15));
-	float h = dot(q, n);
-	float d = min(length(q) - 0.22, sdBox2(vec2(length(q - n * h) - 0.38, h), vec2(0.07, 0.016)));
-	return min(d, length(p - vec3(0.36, 0.84, -0.12)) - 0.045);
-}
 float sdGate(vec3 p)
 {
 	vec3 q = vec3(abs(p.x) - 0.30, p.y, p.z);
@@ -107,16 +65,53 @@ float sdGate(vec3 p)
 	d = min(d, sdBox(p - vec3(0.0, 0.025, 0.0), vec3(0.44, 0.025, 0.13)));
 	return min(d, length(p - vec3(0.0, 0.48, 0.0)) - 0.075);
 }
+float sdCap(vec3 p, vec3 a, vec3 b, float r) { vec3 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - r; }
+float seg2(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
+float sdHypercube(vec3 p)
+{
+	vec3 u = p - vec3(0.0, 0.56, 0.0);
+	u.xz = rot2(0.45) * u.xz; u.yz = rot2(0.5) * u.yz; u.xy = rot2(0.3) * u.xy;
+	float d = min(sdBoxFrame(u, vec3(0.28), 0.024), sdBoxFrame(u, vec3(0.13), 0.018));
+	return min(d, sdCap(abs(u), vec3(0.112), vec3(0.256), 0.016));
+}
+float sdTrefoil(vec3 p)
+{
+	vec3 q = p - vec3(0.0, 0.55, 0.0);
+	q.yz = rot2(0.55) * q.yz; q.xy = rot2(0.25) * q.xy;
+	float a = atan(q.z, q.x), d = 1e3;
+	vec2 cs = vec2(length(q.xz) - 0.25, q.y);
+	for (int k = 0; k < 2; k++) d = min(d, length(rot2((a + 6.2831853 * float(k)) * 1.5) * cs - vec2(0.11, 0.0)) - 0.042);
+	return d * 0.6;
+}
+float sdFlake(vec3 p)
+{
+	vec3 q = p - vec3(0.0, 0.5, 0.0);
+	q.yz = rot2(1.15) * q.yz;
+	vec2 u = q.xy / 0.44;
+	float r = length(u), an = mod(atan(u.y, u.x) + 0.5235988, 1.0471976) - 0.5235988;
+	vec2 s = r * vec2(cos(an), abs(sin(an)));
+	const vec2 B1 = vec2(0.5, 0.8660254);
+	float d = seg2(s, vec2(0.0), vec2(1.0, 0.0));
+	for (int i = 1; i <= 2; i++)
+	{
+		float t = 0.32 * float(i), L = 0.55 * (1.08 - t), L2 = L * 0.45 + 0.04;
+		vec2 o0 = vec2(t, 0.0), o1 = o0 + B1 * L * 0.5;
+		d = min(d, seg2(s, o0, o0 + B1 * L));
+		d = min(d, seg2(s, o1, o1 + vec2(L2, 0.0)));
+		d = min(d, seg2(s, o1, o1 + vec2(-0.5, 0.8660254) * L2));
+	}
+	return length(vec2(d * 0.44, q.z)) - 0.03;
+}
 float statSDF(vec3 p, int k)
 {
 	if (k == 3) return sdFrame(p);
-	if (k == 4) return sdGem(p);
-	if (k == 5) return sdArmillary(p);
-	if (k == 6) return sdHelix(p);
-	if (k == 7) return sdTwist(p);
-	if (k == 8) return sdGate(p);
-	if (k == 9) return sdCluster(p);
-	if (k == 10) return sdPlanet(p);
+	if (k == 4) return sdArmillary(p);
+	if (k == 5) return sdHelix(p);
+	if (k == 6) return sdTwist(p);
+	if (k == 7) return sdGate(p);
+	if (k == 8) return sdHypercube(p);
+	if (k == 9) return sdTrefoil(p);
+	if (k == 10) return sdFlake(p);
 	if (k == 0) { vec3 q = (p - vec3(0.0, 0.6, 0.0)) / 0.42; return sdBulb(q) * 0.42; }
 	if (k == 1)
 	{
@@ -142,11 +137,10 @@ vec3 statGrad(vec3 p, int k)
 float statGlowFlag(vec3 p, int k)
 {
 	if (k == 1) return length(p - vec3(0.0, 1.12, 0.0)) < 0.08 ? 1.0 : 0.0;
-	if (k == 5) return length(p - vec3(0.0, 0.58, 0.0)) < 0.1 ? 1.0 : 0.0;
-	if (k == 8) return length(p - vec3(0.0, 0.48, 0.0)) < 0.09 ? 1.0 : 0.0;
+	if (k == 4) return length(p - vec3(0.0, 0.58, 0.0)) < 0.1 ? 1.0 : 0.0;
+	if (k == 7) return length(p - vec3(0.0, 0.48, 0.0)) < 0.09 ? 1.0 : 0.0;
 	if (k == 3) return length(frameSpace(p)) < 0.22 ? 1.0 : 0.0;
-	if (k == 10) return length(p - vec3(0.36, 0.84, -0.12)) < 0.06 ? 1.0 : 0.0;
-	if (k == 6) return length(p - vec3(0.0, 1.02, 0.0)) < 0.08 ? 1.0 : 0.0;
+	if (k == 5) return length(p - vec3(0.0, 1.02, 0.0)) < 0.08 ? 1.0 : 0.0;
 	return 0.0;
 }
 vec3 statLocal(vec3 v) { float c = cos(uStatYaw), s = sin(uStatYaw); return vec3(c * v.x - s * v.z, v.y, s * v.x + c * v.z); }

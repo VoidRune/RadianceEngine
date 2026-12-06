@@ -23,13 +23,58 @@ vec2 tessV(int i, mat3 R)
 	vec3 w = R * p; return w.xy * (1.0 + w.z * 0.2);
 }
 float wrapA(float x) { return x - 6.2831853 * floor(x / 6.2831853 + 0.5); }
+float topoT(vec2 q)
+{
+	vec2 a = q - vec2(-0.15, 0.1), b = q - vec2(0.38, -0.22), c = q - vec2(-0.32, -0.48);
+	float t = exp(-dot(a, a) / 0.14) + 0.75 * exp(-dot(b, b) / 0.07) + 0.45 * exp(-dot(c, c) / 0.045);
+	return t * (1.0 + 0.08 * sin(q.x * 7.0 + 2.0 * sin(q.y * 5.0)) * sin(q.y * 6.0 + 1.0));
+}
+float mountT(vec2 q)
+{
+	const vec4 P[6] = vec4[](vec4(-0.5, 0.28, 0.75, 0.2), vec4(-0.18, 0.12, 1.0, 0.24), vec4(0.16, 0.0, 0.85, 0.2), vec4(0.46, -0.22, 0.65, 0.17), vec4(0.04, -0.42, 0.5, 0.15), vec4(-0.38, -0.3, 0.4, 0.13));
+	float t = 0.0;
+	for (int i = 0; i < 6; i++)
+	{
+		vec2 v = q - P[i].xy; float th = atan(v.y, v.x);
+		float r = P[i].w * (1.0 + 0.25 * sin(th * 3.0 + float(i) * 1.9) + 0.12 * sin(th * 5.0 + float(i)));
+		t += P[i].z * exp(-dot(v, v) / (r * r));
+	}
+	return t * (0.94 + 0.06 * (1.0 - abs(2.0 * vnoise(vec3(q * 5.0, 2.0)) - 1.0)));
+}
+float terrainT(vec2 q) { return uKind == 9 ? topoT(q) : mountT(q); }
+float pyramid(vec2 q, vec2 c, float h, float a)
+{
+	vec2 u = mat2(cos(a), sin(a), -sin(a), cos(a)) * (q - c), o = vec2(0.22, 0.16) * h;
+	float d = 1e3;
+	for (int k = 0; k < 4; k++)
+	{
+		float t = float(k) * 0.25; vec2 v = abs(u - o * t);
+		d = min(d, abs(max(v.x, v.y) - h * (1.0 - t)));
+	}
+	for (int k = 0; k < 4; k++) { vec2 cr = h * vec2(k & 1, k >> 1) * 2.0 - h; d = min(d, seg(u, cr, o)); }
+	return d;
+}
 
 vec2 figure(vec2 uv)
 {
-	float sc = F.Fig0.w * (uKind == 1 ? 1.25 : uKind == 2 ? 1.5 : 1.0);
+	float sc = F.Fig0.w * (uKind == 1 ? 1.25 : uKind == 2 ? 1.5 : uKind == 9 ? 1.9 : uKind == 10 ? 1.5 : uKind == 11 ? 1.9 : 1.0);
 	vec2 p = uv * 2.0 - 1.0, q = (p - F.Fig0.yz) / sc;
 	float d = 1e3;
-	if (uKind == 0)
+	if (uKind == 9 || uKind == 11)
+	{
+		const float st = 0.16, coast = 0.06;
+		float T = terrainT(q), ex = 0.01;
+		vec2 gT = vec2(terrainT(q + vec2(ex, 0.0)) - terrainT(q - vec2(ex, 0.0)), terrainT(q + vec2(0.0, ex)) - terrainT(q - vec2(0.0, ex))) / (2.0 * ex);
+		float gl = max(length(gT), 0.25), f = T / st - uT * 0.015;
+		d = abs(T - coast) / gl;
+		if (T > coast) d = min(d, abs(f - round(f)) * st / gl);
+	}
+	else if (uKind == 10)
+	{
+		float r = uT * 0.025; vec2 w = mat2(cos(r), sin(r), -sin(r), cos(r)) * q;
+		d = min(min(pyramid(w, vec2(-0.3, 0.14), 0.4, 0.3), pyramid(w, vec2(0.36, -0.08), 0.3, 0.3)), pyramid(w, vec2(0.0, -0.56), 0.2, 0.3));
+	}
+	else if (uKind == 0)
 	{
 		mat3 R = rotY(uT * 0.11) * rotX(0.62) * rotZ(0.3 + uT * 0.05);
 		for (int i = 0; i < 8; i++) for (int k = 0; k < 3; k++) { int j = i ^ (1 << k); if (j > i) d = min(d, seg(q, cubeV(i, R), cubeV(j, R))); }
@@ -42,7 +87,7 @@ vec2 figure(vec2 uv)
 	}
 	else if (uKind == 2)
 	{
-		float r = length(q), an = atan(q.y, q.x) + uT * 0.02;
+		float r = length(q), an = atan(q.y, q.x) + uT * 0.035;
 		an = mod(an + 0.5235988, 1.0471976) - 0.5235988;
 		vec2 s = r * vec2(cos(an), abs(sin(an)));
 		const vec2 B1 = vec2(0.5, 0.8660254);
@@ -107,7 +152,7 @@ vec2 figure(vec2 uv)
 	}
 	else if (uKind == 8)
 	{
-		float rot = uT * 0.03, cr = cos(rot), sr = sin(rot);
+		float rot = uT * 0.05, cr = cos(rot), sr = sin(rot);
 		vec2 prev = vec2(0.0);
 		for (int i = 0; i <= 320; i++)
 		{
@@ -117,6 +162,19 @@ vec2 figure(vec2 uv)
 			if (i > 0) d = min(d, seg(q, prev, cur));
 			prev = cur;
 		}
+	}
+	else if (uKind == 12)
+	{
+		float r = length(q), th = atan(q.y, q.x);
+		d = r - 0.03;
+		for (int k = 0; k < 6; k++)
+		{
+			float rk = 0.17 + 0.15 * float(k), n = round(6.2831853 * rk / 0.15), cell = 6.2831853 / n;
+			float w = (k % 2 == 0 ? 1.0 : -1.0) * (0.05 + 0.07 * (1.0 - rk)) * uT + float(k) * 0.4;
+			float a0 = round((th - w) / cell) * cell + w;
+			d = min(d, length(q - rk * vec2(cos(a0), sin(a0))) - 0.018);
+		}
+		d = max(d, 0.0);
 	}
 	else
 	{

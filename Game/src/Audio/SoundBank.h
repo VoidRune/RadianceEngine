@@ -136,6 +136,14 @@ namespace Game
 		ShadeLoop,
 		ShadeExit,
 		SplashSting,
+		MenuHover,
+		MenuClick,
+		MenuOpen,
+		MenuClose,
+		MenuStart,
+		MenuShock,
+		MenuRise,
+		MenuFall,
 		Count,
 	};
 

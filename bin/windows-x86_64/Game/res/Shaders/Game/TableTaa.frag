@@ -23,5 +23,5 @@ void main()
 	vec3 ext = sd * 3.0 + m1 * 0.1 * 3.0;
 	vec4 h = texture(History, puv);
 	h.rgb = clamp(h.rgb, m1 - ext, m1 + ext);
-	outColor = mix(h, c, 0.12);
+	outColor = vec4(mix(h.rgb, c.rgb, 0.12), c.a);
 }

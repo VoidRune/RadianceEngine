@@ -79,7 +79,7 @@ namespace Rdn
         }
     }
 
-    void SetLogFile(const std::string& filename)
+    void SetLogFile(const std::filesystem::path& filename)
     {
         bool opened = false;
         {
@@ -90,7 +90,8 @@ namespace Rdn
         }
         if (!opened)
         {
-            RDN_LOG_ERROR("Failed to open log file {}", filename);
+            const std::u8string name = filename.u8string();
+            RDN_LOG_ERROR("Failed to open log file {}", std::string(name.begin(), name.end()));
         }
     }
 

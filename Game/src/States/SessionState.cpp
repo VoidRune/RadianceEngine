@@ -141,8 +141,8 @@ namespace Game
 		constexpr float NoticeSeconds = 3.5f;
 		constexpr size_t MaxNotices = 4;
 		constexpr float SaveDelay = 1.5f;
-		constexpr const char* SlotKeys[] = { "LMB", "RMB", "Q", "R", "F" };
-		static_assert(std::size(SlotKeys) == AbilitySlots);
+		constexpr Action SlotActions[] = { Action::Attack, Action::Spell1, Action::Spell2, Action::Spell3, Action::Spell4 };
+		static_assert(std::size(SlotActions) == AbilitySlots);
 		constexpr glm::vec3 EliteGold{ 1.0f, 0.78f, 0.25f };
 		constexpr glm::vec3 EnemyFire{ 1.0f, 0.35f, 0.15f };
 		constexpr glm::vec3 EnemyDanger{ 1.0f, 0.25f, 0.12f };
@@ -725,7 +725,10 @@ namespace Game
 			m_FpsWindow = 0.0f;
 		}
 		if (m_Client.GetState() == ClientState::InGame)
+		{
+			UpdatePadAim();
 			HandleHotkeys();
+		}
 		if (const bool hold = m_Paused && m_Client.GetSession().Mode == GameMode::Shardfall; m_Client.GetState() == ClientState::InGame && hold != m_RunPauseSent)
 		{
 			m_Client.PauseRun(hold);
@@ -888,9 +891,70 @@ namespace Game
 		}
 	}
 
+	std::string SessionState::SlotKey(uint32_t slot) const
+	{
+		return m_App.GetControls().Label(SlotActions[std::min<size_t>(slot, std::size(SlotActions) - 1)]);
+	}
+
+	bool SessionState::WantsPointer() const
+	{
+		if (m_Client.GetState() != ClientState::InGame || m_Paused || m_Station || m_Overview || m_ActMapOpen || m_GrimoireOpen || m_MerchantOpen)
+			return true;
+		const GameStatus& status = m_Client.GetStatus();
+		const bool choosing = status.Mode == GameMode::Brawl && status.Match != MatchPhase::Ended && (status.Brawl.Phase == BrawlPhase::Draft || status.Brawl.Phase == BrawlPhase::Pick);
+		if (choosing && m_LoadoutOpen && !m_Client.IsSpectating())
+			return true;
+		if (IsPvpMode(status.Mode) && status.Match == MatchPhase::Ended)
+			return true;
+		return status.Mode == GameMode::Shardfall && (IsRunOver(status.Run.Phase) || m_Client.GetLocalPlayer().Run.HasOffer());
+	}
+
+	void SessionState::UpdatePadAim()
+	{
+		const Controls& controls = m_App.GetControls();
+		const float dt = m_RealDt;
+		if (!controls.UsingGamepad() || m_App.IsPadPointer() || m_Paused || m_Extent.Width == 0 || m_Extent.Height == 0)
+			return;
+		const glm::vec2 stick = controls.Stick(true);
+		const float push = glm::length(stick);
+		const float height = float(m_Extent.Height);
+		if (m_EmoteWheel)
+		{
+			const glm::vec2 point = (m_EmoteCenter + stick * 132.0f) * m_App.GetUi().GetScale();
+			Rdn::Input::WarpMouse(point.x, point.y);
+			return;
+		}
+		const EntityState* self = m_Client.FindEntity(m_Client.GetPlayerNetId());
+		if (!self)
+			return;
+		const glm::vec3 lift(0.0f, ProjectileHeight, 0.0f);
+		const std::optional<glm::vec2> origin = ProjectToScreen(Ground(self->Position) + lift);
+		if (!origin)
+			return;
+		if (push > 0.0f)
+		{
+			m_PadAim = stick / push * (0.1f + 0.28f * push);
+			m_PadAimIdle = 0.0f;
+		}
+		else
+		{
+			m_PadAimIdle += dt;
+			if (LengthSquared(m_LastMove) > 0.01f && (m_PadAimIdle > 0.6f || m_PadAim == glm::vec2(0.0f)))
+				if (const std::optional<glm::vec2> ahead = ProjectToScreen(Ground(self->Position + Normalize(m_LastMove) * 2.0f) + lift))
+					if (const glm::vec2 offset = *ahead - *origin; glm::length(offset) > 1.0f)
+						m_PadAim = offset / glm::length(offset) * 0.18f;
+		}
+		if (m_PadAim == glm::vec2(0.0f))
+			m_PadAim = glm::vec2(0.0f, -0.18f);
+		const glm::vec2 point = glm::clamp(*origin + m_PadAim * height, glm::vec2(0.0f), glm::vec2(float(m_Extent.Width) - 1.0f, height - 1.0f));
+		Rdn::Input::WarpMouse(point.x, point.y);
+	}
+
 	void SessionState::HandleHotkeys()
 	{
-		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::Escape) && !m_App.UiWantsKeyboard())
+		const Controls& controls = m_App.GetControls();
+		const bool pad = !m_App.IsPadPointer();
+		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::Escape) && !m_App.UiWantsKeyboard() && !controls.Captures())
 		{
 			const BrawlPhase brawlPhase = m_Client.GetStatus().Brawl.Phase;
 			const bool choosing = m_Client.GetSession().Mode == GameMode::Brawl && m_Client.GetStatus().Match != MatchPhase::Ended && (brawlPhase == BrawlPhase::Draft || brawlPhase == BrawlPhase::Pick);
@@ -950,32 +1014,33 @@ namespace Game
 		const GameMode sessionMode = m_Client.GetSession().Mode;
 		if (!m_Paused && !m_App.UiWantsMouse() && sessionMode == GameMode::Brawl && !m_Client.GetPredictedState().Alive && m_Client.GetLocalPlayer().Watching != NoPlayer)
 		{
-			if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::MouseLeft))
+			if (controls.Pressed(Action::Attack, { true, true, pad }))
 				m_Client.Spectate(1);
-			if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::MouseRight))
+			if (controls.Pressed(Action::Spell1, { true, true, pad }))
 				m_Client.Spectate(-1);
 		}
 		UpdateEmoteWheel();
 		if (m_Paused || m_App.UiWantsKeyboard())
 			return;
-		const bool bookKey = Rdn::Input::IsKeyPressed(Rdn::KeyCode::B) || Rdn::Input::IsKeyPressed(Rdn::KeyCode::I);
+		const bool bookKey = controls.Pressed(Action::Spellbook);
 		if (bookKey && sessionMode == GameMode::Brawl)
 			m_LoadoutOpen = !m_LoadoutOpen;
 		if (bookKey && sessionMode == GameMode::Hub)
 			OpenStation(StationKind::Spellbook);
-		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::M) && sessionMode == GameMode::Shardfall)
+		if (controls.Pressed(Action::ActMap) && sessionMode == GameMode::Shardfall)
 			m_ActMapOpen = !m_ActMapOpen;
-		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::G) && sessionMode == GameMode::Shardfall)
+		if (controls.Pressed(Action::Grimoire) && sessionMode == GameMode::Shardfall)
 		{
 			m_GrimoireOpen = !m_GrimoireOpen;
 			m_MerchantOpen = m_MerchantOpen && !m_GrimoireOpen;
 		}
-		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::E) && sessionMode == GameMode::Shardfall && m_MerchantRoom != UINT32_MAX)
+		const bool interact = controls.Pressed(Action::Interact, { true, true, pad });
+		if (interact && sessionMode == GameMode::Shardfall && m_MerchantRoom != UINT32_MAX)
 		{
 			m_MerchantOpen = !m_MerchantOpen;
 			m_GrimoireOpen = m_GrimoireOpen && !m_MerchantOpen;
 		}
-		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::E) && !Interact())
+		if (interact && !Interact())
 		{
 			if (m_ReachablePortal >= 0)
 				UsePortal(m_ReachablePortal);
@@ -986,7 +1051,8 @@ namespace Game
 
 	void SessionState::UpdateAim()
 	{
-		const bool mouseFree = !m_Paused && !m_App.UiWantsMouse();
+		const bool padAim = m_App.GetControls().UsingGamepad() && !m_App.IsPadPointer();
+		const bool mouseFree = !m_Paused && (!m_App.UiWantsMouse() || padAim);
 		if (const EntityState* player = m_Client.FindEntity(m_Client.GetPlayerNetId()); player && mouseFree)
 			if (const std::optional<glm::vec3> point = MouseAimPoint())
 			{
@@ -1033,32 +1099,25 @@ namespace Game
 			return input;
 		}
 
-		Vec2 move;
-		if (Rdn::Input::IsKeyDown(Rdn::KeyCode::W))
-			move.y += 1.0f;
-		if (Rdn::Input::IsKeyDown(Rdn::KeyCode::S))
-			move.y -= 1.0f;
-		if (Rdn::Input::IsKeyDown(Rdn::KeyCode::D))
-			move.x += 1.0f;
-		if (Rdn::Input::IsKeyDown(Rdn::KeyCode::A))
-			move.x -= 1.0f;
-		input.Move = Normalize(move);
-		if (!Rdn::Input::IsKeyDown(Rdn::KeyCode::MouseLeft))
+		const Controls& controls = m_App.GetControls();
+		const bool pad = !m_App.IsPadPointer();
+		const glm::vec2 move = controls.Move({ false, true, pad });
+		input.Move = Vec2(move.x, move.y);
+		if (!controls.Down(Action::Attack))
 			m_SuppressPrimary = false;
-		if (mouseFree && !m_EmoteWheel)
-		{
-			if (Rdn::Input::IsKeyDown(Rdn::KeyCode::MouseLeft) && !m_SuppressPrimary)
-				input.Buttons |= uint8_t(InputButton::Primary);
-			if (Rdn::Input::IsKeyDown(Rdn::KeyCode::MouseRight))
-				input.Buttons |= uint8_t(InputButton::Skill1);
-		}
-		if (Rdn::Input::IsKeyDown(Rdn::KeyCode::Q))
+		const InputGate pointer{ mouseFree && !m_EmoteWheel, true, pad };
+		const InputGate keys{ mouseFree, true, pad };
+		if (controls.Down(Action::Attack, pointer) && !m_SuppressPrimary)
+			input.Buttons |= uint8_t(InputButton::Primary);
+		if (controls.Down(Action::Spell1, pointer))
+			input.Buttons |= uint8_t(InputButton::Skill1);
+		if (controls.Down(Action::Spell2, keys))
 			input.Buttons |= uint8_t(InputButton::Skill2);
-		if (Rdn::Input::IsKeyDown(Rdn::KeyCode::R))
+		if (controls.Down(Action::Spell3, keys))
 			input.Buttons |= uint8_t(InputButton::Skill3);
-		if (Rdn::Input::IsKeyDown(Rdn::KeyCode::F))
+		if (controls.Down(Action::Spell4, keys))
 			input.Buttons |= uint8_t(InputButton::Skill4);
-		if (Rdn::Input::IsKeyDown(Rdn::KeyCode::Space))
+		if (controls.Down(Action::Dodge, keys))
 			input.Buttons |= uint8_t(InputButton::Dodge);
 		m_LastMove = input.Move;
 		input.Buttons |= std::exchange(m_LatchedButtons, uint8_t(0));
@@ -1108,7 +1167,7 @@ namespace Game
 		{
 			if (m_Client.GetSession().Mode != GameMode::Shardfall)
 				return;
-			m_Hint = std::string("No spell on ") + SlotKeys[slot] + " yet";
+			m_Hint = "No spell on " + SlotKey(slot) + " yet";
 		}
 		else if (state.Mana + 1e-3f < skill.ManaCost)
 			m_Hint = std::string("Not enough mana for ") + GetAbility(skill.Ability).Name;
@@ -1124,9 +1183,13 @@ namespace Game
 			m_LatchedButtons = 0;
 			return;
 		}
-		if (!m_App.UiWantsMouse() && !m_EmoteWheel)
+		const Controls& controls = m_App.GetControls();
+		const bool pad = !m_App.IsPadPointer();
+		const bool padAim = controls.UsingGamepad() && pad;
+		if (!m_EmoteWheel)
 		{
-			if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::MouseLeft))
+			const InputGate pointer{ !m_App.UiWantsMouse(), !m_App.UiWantsKeyboard(), pad };
+			if (controls.Pressed(Action::Attack, pointer) && (!m_App.UiWantsMouse() || padAim))
 			{
 				if (m_HoveredPortal >= 0)
 				{
@@ -1136,7 +1199,7 @@ namespace Game
 				else
 					m_LatchedButtons |= uint8_t(InputButton::Primary);
 			}
-			if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::MouseRight))
+			if (controls.Pressed(Action::Spell1, pointer) && (!m_App.UiWantsMouse() || padAim))
 			{
 				m_LatchedButtons |= uint8_t(InputButton::Skill1);
 				ExplainBlockedSkill(1);
@@ -1144,22 +1207,15 @@ namespace Game
 		}
 		if (m_App.UiWantsKeyboard())
 			return;
-		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::Q))
-		{
-			m_LatchedButtons |= uint8_t(InputButton::Skill2);
-			ExplainBlockedSkill(2);
-		}
-		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::R))
-		{
-			m_LatchedButtons |= uint8_t(InputButton::Skill3);
-			ExplainBlockedSkill(3);
-		}
-		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::F))
-		{
-			m_LatchedButtons |= uint8_t(InputButton::Skill4);
-			ExplainBlockedSkill(4);
-		}
-		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::Space))
+		const InputGate keys{ !m_App.UiWantsMouse(), true, pad };
+		constexpr std::pair<Action, InputButton> Latched[] = { { Action::Spell2, InputButton::Skill2 }, { Action::Spell3, InputButton::Skill3 }, { Action::Spell4, InputButton::Skill4 } };
+		for (uint32_t i = 0; i < std::size(Latched); i++)
+			if (controls.Pressed(Latched[i].first, keys))
+			{
+				m_LatchedButtons |= uint8_t(Latched[i].second);
+				ExplainBlockedSkill(i + 2);
+			}
+		if (controls.Pressed(Action::Dodge, keys))
 			m_LatchedButtons |= uint8_t(InputButton::Dodge);
 	}
 
@@ -6135,7 +6191,7 @@ namespace Game
 	void SessionState::UpdateEmoteWheel()
 	{
 		const bool able = !m_Paused && !m_App.UiWantsKeyboard() && m_Client.GetState() == ClientState::InGame && m_Client.GetPredictedState().Alive;
-		const bool held = able && Rdn::Input::IsKeyDown(Rdn::KeyCode::T);
+		const bool held = able && m_App.GetControls().Down(Action::Emote);
 		if (held && !m_EmoteWheel)
 		{
 			m_EmoteWheel = true;
@@ -6194,7 +6250,8 @@ namespace Game
 	void SessionState::DrawCursor()
 	{
 		Ui& ui = m_App.GetUi();
-		const bool show = !m_Paused && !m_Overview && !m_Station && !m_App.UiWantsMouse() && m_Extent.Width > 0;
+		const bool padAim = m_App.GetControls().UsingGamepad() && !m_App.IsPadPointer();
+		const bool show = !m_Paused && !m_Overview && !m_Station && (!m_App.UiWantsMouse() || padAim) && m_Extent.Width > 0;
 		m_App.GetWindow().SetCursorMode(show ? Rdn::CursorMode::Hidden : Rdn::CursorMode::Normal);
 		if (!show)
 			return;
@@ -6664,14 +6721,32 @@ namespace Game
 		}
 		if (!lines.empty())
 			y += 4.0f;
-		const bool board = Rdn::Input::IsKeyDown(Rdn::KeyCode::Tab) && !m_Paused && !m_App.UiWantsKeyboard();
-		draw.TextAligned({ frame.X + 11.0f, y, frame.W - 22.0f, 16.0f }, board ? (mode == GameMode::Brawl ? "Hover a card to read it, release Tab to close" : "Release Tab to close") : "Hold Tab for the scoreboard", Theme::Body(12.0f, Theme::Faint), { 0.0f, 0.5f });
+		const Controls& controls = m_App.GetControls();
+		const bool board = controls.Down(Action::Scoreboard) && !m_Paused && !m_App.UiWantsKeyboard();
+		const std::string boardKey = controls.Label(Action::Scoreboard);
+		const std::string boardHint = board ? (mode == GameMode::Brawl ? "Hover a card to read it, release " + boardKey + " to close" : "Release " + boardKey + " to close") : "Hold " + boardKey + " for the scoreboard";
+		draw.TextAligned({ frame.X + 11.0f, y, frame.W - 22.0f, 16.0f }, boardHint, Theme::Body(12.0f, Theme::Faint), { 0.0f, 0.5f });
 		if (board)
 			DrawScoreboard();
 		if (!m_App.GetSettings().ShowControls)
 			return;
-		draw.Text({ 16.0f, ui.GetSize().y - 46.0f }, mode == GameMode::Shardfall ? "WASD move   LMB attack   RMB / Q / R / F spells   Space dodge" : "WASD move   LMB attack   RMB / Q / R spells   Space dodge", Theme::Floating(13.0f, Theme::Muted, UiFont::Body));
-		draw.Text({ 16.0f, ui.GetSize().y - 26.0f }, mode == GameMode::Brawl ? "Tab scoreboard   B spellbook   F4 map   F3 network   Esc menu" : (mode == GameMode::Shardfall ? "E interact   Tab scoreboard   M route   F4 map   F3 network   Esc menu" : "E interact   B spellbook   Tab scoreboard   F4 map   F3 network   Esc menu"), Theme::Floating(13.0f, Theme::Muted, UiFont::Body));
+		const bool gamepad = controls.UsingGamepad();
+		const auto key = [&](Action action) { return controls.Label(action); };
+		const std::string moveKeys = gamepad ? std::string("Left stick") : key(Action::MoveUp) + key(Action::MoveLeft) + key(Action::MoveDown) + key(Action::MoveRight);
+		const std::string spells = key(Action::Spell1) + " / " + key(Action::Spell2) + " / " + key(Action::Spell3) + (mode == GameMode::Shardfall ? " / " + key(Action::Spell4) : std::string());
+		const std::string first = moveKeys + " move   " + (gamepad ? "Right stick aim   " : "") + key(Action::Attack) + " attack   " + spells + " spells   " + key(Action::Dodge) + " dodge";
+		const std::string menuKey = gamepad ? ButtonLabel(Rdn::GamepadButton::Start) : std::string("Esc");
+		const std::string debugKeys = gamepad ? std::string() : std::string("F4 map   F3 network   ");
+		std::string second;
+		if (mode == GameMode::Brawl)
+			second = boardKey + " scoreboard   " + key(Action::Spellbook) + " spellbook   ";
+		else if (mode == GameMode::Shardfall)
+			second = key(Action::Interact) + " interact   " + boardKey + " scoreboard   " + key(Action::ActMap) + " route   ";
+		else
+			second = key(Action::Interact) + " interact   " + key(Action::Spellbook) + " spellbook   " + boardKey + " scoreboard   ";
+		second += debugKeys + menuKey + " menu";
+		draw.Text({ 16.0f, ui.GetSize().y - 46.0f }, first, Theme::Floating(13.0f, Theme::Muted, UiFont::Body));
+		draw.Text({ 16.0f, ui.GetSize().y - 26.0f }, second, Theme::Floating(13.0f, Theme::Muted, UiFont::Body));
 	}
 
 	void SessionState::DrawScoreboard()
@@ -7420,7 +7495,7 @@ namespace Game
 				draw.Rect(rect.Shrink(1.5f), { .Fill = Rgba(0.45f, 0.05f, 0.12f, 0.35f), .Chamfer = 9.0f });
 				draw.Icon(UiIcon::Padlock, UiRect::Centered(rect.Center(), { 26.0f, 26.0f }), { .Color = Hex(0xFF8A7A), .ColorBottom = Hex(0xB83A30), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.8f) });
 			}
-			const char* key = dodge ? "Space" : SlotKeys[slot];
+			const std::string key = dodge ? m_App.GetControls().Label(Action::Dodge) : SlotKey(slot);
 			const TextStyle keyStyle = Theme::Bold(11.5f, Theme::AccentLight);
 			const float keyWidth = draw.MeasureWidth(key, keyStyle) + 10.0f;
 			const UiRect badge{ rect.X + 3.0f, rect.Bottom() - 17.0f, keyWidth, 15.0f };
@@ -7523,7 +7598,7 @@ namespace Game
 			const UiRect panel = UiRect::Centered(center, { 600.0f, std::min(908.0f, screen.H - 40.0f) });
 			ui.Panel(panel, 18.0f);
 			UiRect content = panel.Shrink(36.0f, 30.0f);
-			draw.Text({ content.X, content.Y }, "Attunement", title);
+			draw.Text({ content.X, content.Y }, "Options", title);
 			draw.TextWrapped({ content.X, content.Y + 44.0f, content.W, 40.0f }, "Changes apply at once and are remembered.", Theme::Body(15.0f, Theme::Muted));
 			ui.Separator({ content.X, content.Y + 74.0f, content.W, 10.0f });
 			content.CutTop(100.0f);
@@ -7581,6 +7656,7 @@ namespace Game
 		motto.ColorBottom = Theme::Faint;
 		draw.TextAligned({ 0.0f, top + 56.0f, screen.W, 20.0f }, m_Client.IsRunPaused() ? "the run waits for you" : "the world does not wait", motto, { 0.5f, 0.5f });
 		ui.Separator({ center.x - 150.0f, top + 88.0f, 300.0f, 10.0f });
+		draw.TextAligned({ 0.0f, screen.H - 34.0f, screen.W - 24.0f, 20.0f }, VersionLabel(), Theme::Body(12.5f, Theme::Faint), { 1.0f, 0.5f });
 		UiRect entries{ center.x - 230.0f, top + 116.0f, 460.0f, count * 54.0f };
 		const auto entry = [&](const char* id, const char* label)
 		{
@@ -7601,7 +7677,7 @@ namespace Game
 			m_PauseWardrobe = true;
 		if (entry("pause.achievements", "Achievements"))
 			m_PauseAchievements = true;
-		if (entry("pause.settings", "Attunement"))
+		if (entry("pause.settings", "Options"))
 			m_PauseSettings = true;
 		if (canReturn && entry("pause.hub", returnLabel))
 		{

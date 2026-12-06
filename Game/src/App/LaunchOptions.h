@@ -15,6 +15,7 @@ namespace Game
 	struct LaunchOptions
 	{
 		std::string Name;
+		std::string DataDirectory;
 		std::optional<uint16_t> HostPort;
 		std::optional<std::string> JoinAddress;
 		std::optional<MapKind> Map;
@@ -43,6 +44,10 @@ namespace Game
 		uint8_t MenuPage = 0;
 		int MenuHover = -1;
 		int MenuPalette = -1;
+		std::optional<std::array<float, 2>> MenuLight;
+		std::optional<std::array<float, 2>> MenuAttract;
+		bool MenuPolish = true;
+		std::optional<uint32_t> MenuSeed;
 		int MenuEvent = -1;
 		std::optional<uint8_t> Tonemap;
 		std::optional<uint8_t> Shadows;

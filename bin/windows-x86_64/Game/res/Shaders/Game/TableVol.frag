@@ -32,12 +32,10 @@ void main()
 		float n = vnoise(P * 2.5 + drift) * 0.65 + vnoise(P * 6.0 - drift * 1.7) * 0.35;
 		float dens = (0.6 * exp(-P.y / 0.3) + 0.18) * (0.3 + 0.7 * n) * smoothstep(uVolH, uVolH * 0.7, P.y);
 		float T = exp(-depth * 0.35);
-		shaft += dens * lit(P) * mix(0.03, 1.0, goboRaw(P)) * pool(P.xz) * T * dt;
+		shaft += dens * lit(P) * mix(0.02, 1.15, goboRaw(P)) * pool(P.xz) * T * dt;
 		depth += dens * dt;
 	}
-	float mu = dot(rd, uLightDir), g = 0.62;
-	float hg = (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
-	float phase = (0.15 / (4.0 * PI) + 0.85 * hg) * 0.8;
+	float phase = dustPhase(dot(rd, uLightDir)) * 1.5;
 	vec3 col = uLightCol * vec3(1.0, 0.78, 0.5) * shaft * phase * uVolK;
 	col += (uFillCol * 0.004 + uLightCol * vec3(0.0016, 0.0011, 0.0007)) * (1.0 - exp(-depth * 0.5)) * uVolK;
 	outColor = vec4(col, exp(-depth * 0.06 * uVolK));

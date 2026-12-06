@@ -28,7 +28,7 @@ void main()
 	float hh = pile0(uv);
 	float zv = dot(P - ro, uCamFwd);
 	float sandK = smoothstep(0.0004, 0.0025, hh);
-	vec2 du = vec2(1.5 / 2048.0, 0.0);
+	vec2 du = vec2(1.5 / 1024.0, 0.0);
 	vec2 sl = vec2(pile1(uv + du.xy) - pile1(uv - du.xy), pile1(uv + du.yx) - pile1(uv - du.yx)) / (4.0 * du.x * uPH);
 	vec3 Ns = normalize(vec3(-sl.x, 1.0, -sl.y));
 	vec3 Np = normalize(vec3((vnoise(vec3(P.xz * 5.0, 1.0)) - 0.5) * 0.025, 1.0, (vnoise(vec3(P.xz * 5.0, 7.0)) - 0.5) * 0.025));
@@ -54,8 +54,9 @@ void main()
 		vec3 coat = vec3(1.0, 0.8, 0.52);
 		col = vec3(0.010, 0.0085, 0.007) / PI * Lc * NoL * sh;
 		col += D_GGX(NoH, a) * V_Smith(NoV, NoL, a) * F_Schlick(vec3(0.04), VoH) * coat * Lc * NoL * sh * 0.3 * mix(1.15, 0.75, sm);
-		col += studio(reflect(rd, N)) * F_Schlick(vec3(0.04), NoV) * coat * ao * pl;
-		col += vec3(0.010, 0.009, 0.008) * uFillCol * ao;
+		vec2 ab = envBRDF(rough, NoV);
+		col += envSpecular(reflect(rd, N), a, sh * pl * goboS(P), 1.0) * (0.04 * ab.x + ab.y) * coat * ao;
+		col += vec3(0.010, 0.0085, 0.007) * envDiffuse(N, sh * pl, 1.0) * ao;
 		float fade = smoothstep(3.2, 1.2, zv);
 		vec2 gc = P.xz * 700.0; vec2 gi = floor(gc); vec3 h3 = hash33(vec3(gi, 3.0));
 		if (h3.x > 0.86)
@@ -65,16 +66,8 @@ void main()
 			col += Lc * vec3(1.0, 0.8, 0.5) * pow(max(dot(fn, H), 0.0), 600.0) * cov * 5.0 * sh * fade;
 		}
 	}
-	{
-		vec3 N = Ns;
-		float NoL = max(dot(N, L), 0.0), NoV = max(dot(N, V), 1e-3), NoH = max(dot(N, H), 0.0), VoH = max(dot(V, H), 0.0);
-		vec3 alb = pileAlbedo() * (0.8 + 0.4 * vnoise(vec3(P.xz * 300.0, 2.0)));
-		float a = 0.6 * 0.6; vec3 f0 = mix(vec3(0.04), alb, 0.4);
-		vec3 cs = (alb * 0.6 / PI + D_GGX(NoH, a) * V_Smith(NoV, NoL, a) * F_Schlick(f0, VoH)) * Lc * NoL * sh;
-		cs += alb * uFillCol * max(dot(N, uFillDir), 0.0) * 0.08 * ao + alb * 0.006 * ao;
-		col = mix(col, cs, sandK);
-		col += causticLight(P.xz) * uLightCol * mix(vec3(0.05), pileAlbedo() * 0.55, sandK);
-	}
+	col = mix(col, sandShade(P, Ns, V, sh, ao), sandK);
+	col += causticLight(P.xz) * uLightCol * mix(vec3(0.05), pileAlbedo() * 0.55, sandK);
 	col += uLightCol * uHaze * pow(max(dot(rd, uLightDir), 0.0), 5.0) * 0.012;
 	gl_FragDepth = clamp((zv - uNear) / (uFar - uNear), 0.0, 1.0);
 	outColor = vec4(col, zv);

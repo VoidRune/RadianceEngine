@@ -201,7 +201,7 @@ namespace Game
 		m_Opacity = 1.0f;
 		m_Time += dt;
 		if (framebufferSize.x > 0.0f && framebufferSize.y > 0.0f)
-			m_Scale = std::clamp(std::min(framebufferSize.x / 1600.0f, framebufferSize.y / 900.0f), 0.75f, 3.0f);
+			m_Scale = std::clamp(std::min(framebufferSize.x / 1600.0f, framebufferSize.y / 900.0f), 0.75f, 3.0f) * m_UserScale;
 		m_Size = glm::max(framebufferSize, glm::vec2(1.0f)) / m_Scale;
 		for (UiDrawList& list : m_Lists)
 			list.Reset(m_Scale);
@@ -675,7 +675,7 @@ namespace Game
 		draw.Triangle(right.Center(), { 10.0f, 9.0f }, Pi * 0.5f, glm::mix(Theme::Muted, Theme::Astral, rightHover));
 		draw.TextAligned({ area.X, area.Y - 3.0f, area.W, area.H }, options[size_t(index)], Theme::Bold(15.5f, glm::mix(Theme::Text, Theme::AccentLight, hover)), { 0.5f, 0.5f });
 		const float pipY = area.Bottom() - 7.0f;
-		for (int i = 0; i < count; i++)
+		for (int i = 0; i < count && count <= 8; i++)
 		{
 			const glm::vec2 pip(area.Center().x + (float(i) - float(count - 1) * 0.5f) * 10.0f, pipY);
 			draw.Rect(UiRect::Centered(pip, glm::vec2(4.0f)), { .Fill = i == index ? Theme::Accent : WithAlpha(Theme::Edge, 0.6f), .Radius = 2.0f });

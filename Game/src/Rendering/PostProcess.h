@@ -86,6 +86,7 @@ namespace Game
 		float BloomStrength = 0.3f;
 		float Exposure = 1.0f;
 		float SceneExposure = 1.0f;
+		float Brightness = 1.0f;
 		float Vignette = 0.0f;
 		float Desaturation = 0.0f;
 		float Shade = 0.0f;

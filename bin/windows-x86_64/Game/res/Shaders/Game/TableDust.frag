@@ -10,5 +10,5 @@ void main()
 {
 	float r2 = dot(inQ, inQ); if (r2 > 1.0) discard;
 	if (texelFetch(Depth, ivec2(gl_FragCoord.xy), 0).a < inZ - 0.01) discard;
-	outColor = vec4(inColor * smoothstep(1.0, 0.55, r2), 0.0);
+	outColor = vec4(inColor * exp(-r2 * 3.5) * 1.6, 0.0);
 }

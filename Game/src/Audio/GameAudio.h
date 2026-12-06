@@ -52,6 +52,7 @@ namespace Game
 		void PlayEvent(AudioEvent event);
 		void PlayUi(Cue cue, float volume = 1.0f, float pitch = 1.0f, float delay = 0.0f);
 		void PlayHover(int index);
+		void PlayClick();
 		void PlayCrumble(Vec2 position, bool ice = false);
 		void PlaySwordShatter(Vec2 position, bool own);
 		void PlayLeviathan(Vec2 position);
@@ -189,5 +190,6 @@ namespace Game
 		bool m_Overlaid = false;
 		bool m_StationOpen = false;
 		bool m_PauseOpen = false;
+		bool m_InMenu = false;
 	};
 }

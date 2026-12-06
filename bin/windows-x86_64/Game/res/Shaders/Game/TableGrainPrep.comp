@@ -9,6 +9,9 @@ layout(local_size_x = 256) in;
 
 layout(std430, set = 0, binding = 6) readonly buffer GrainBuffer { vec4 Grain[]; };
 layout(std430, set = 0, binding = 7) buffer DrawBuffer { vec4 Draw[]; };
+layout(std430, set = 0, binding = 9) buffer OrientBuffer { vec4 Orient[]; };
+layout(std430, set = 0, binding = 10) writeonly buffer VisibleBuffer { uint Visible[]; };
+layout(std430, set = 0, binding = 11) buffer ArgsBuffer { uint Args[]; };
 
 void main()
 {
@@ -26,15 +29,21 @@ void main()
 	vec4 SN = vec4(0.0);
 	float sglow = 0.0;
 	if (sb) { vec4 n = statNormal(c); sglow = step(1.5, n.w); SN = vec4(statDir(n.xyz), 1.0 + n.w - 2.0 * sglow); }
-	float glow = gm ? smoothstep(0.004, 0.035, A.z) : sglow * 0.07;
-	float y = (air ? (sabs ? A.z : ph + A.z) : ph - r * 0.5 * fract(h * 5.3)) + glow * 0.005 * sin(uTime * 0.9 + h * 40.0);
-	r *= 1.0 + glow * 0.6;
+	float lift = gm ? smoothstep(0.004, 0.035, A.z) : 0.0;
+	float glow = gm ? -max(lift, 0.01) : sglow * 0.07;
+	float y = (air ? (sabs ? A.z : ph + A.z) : ph - r * 0.5 * fract(h * 5.3)) + lift * 0.005 * sin(uTime * 0.9 + h * 40.0);
+	r *= gm ? mix(0.8, 0.4, lift) : 1.0 + glow * 0.6;
 	vec3 P = vec3(A.x * uPH, y + r * 0.55, A.y * uPH);
 	vec3 v = P - uCamPos; float z = dot(v, uCamFwd);
 	float elong = 1.0 + 0.7 * fract(h * 11.3);
 	vec2 ndc = vec2(dot(v, uCamRight) / (z * uTan.x), dot(v, uCamUp) / (z * uTan.y));
 	float reach = 1.0 + 2.0 * r * elong / max(z * uTan.y, 1e-4);
-	if (z < uNear || any(greaterThan(abs(ndc), vec2(reach * 1.02)))) { Draw[3u * id] = vec4(0.0); Draw[3u * id + 1u] = vec4(0.0); return; }
+	vec3 vm = P * vec3(1.0, -1.0, 1.0) - uCamPos; float zm = dot(vm, uCamFwd);
+	vec2 ndcm = vec2(dot(vm, uCamRight) / (zm * uTan.x), dot(vm, uCamUp) / (zm * uTan.y));
+	float reachm = 1.0 + 2.0 * r * elong / max(zm * uTan.y, 1e-4);
+	bool seen = z >= uNear && all(lessThanEqual(abs(ndc), vec2(reach * 1.02)));
+	bool mirrored = (sb || (air && !gm && uStatMode > 1.5)) && uMirrorOn > 0.0 && zm >= uNear && all(lessThanEqual(abs(ndcm), vec2(reachm * 1.02)));
+	if (!seen && !mirrored) { Draw[3u * id] = vec4(0.0); Draw[3u * id + 1u] = vec4(0.0); return; }
 	float sh = 1.0; vec2 dir = normalize(uLightDir.xz); float slope = uLightDir.y / length(uLightDir.xz);
 	for (int i = 1; i <= 12; i++)
 	{
@@ -42,10 +51,24 @@ void main()
 		sh = min(sh, clamp(1.0 - (hh - (y + r + dist * slope)) * 90.0, 0.0, 1.0));
 	}
 	sh = min(sh, sb ? gshadowWide(P + SN.xyz * 0.007, 0.002) : gshadow(P, r * 1.6 + 0.001)) * goboS(P);
+	vec4 Q = Orient[id];
+	if (dot(Q, Q) < 0.5) Q = qrandom(vec3(h, h2, fract(h * 7.31 + h2 * 3.17)));
+	vec4 D0 = Draw[3u * id];
+	vec2 moved = P.xz - D0.xz;
+	float dl = length(moved);
+	if (!sb && D0.w > 0.0 && dl > 1e-7 && dl < r * 6.0)
+		Q = normalize(qmul(qaxis(vec3(moved.y, 0.0, -moved.x) / dl, dl / r), Q));
+	Orient[id] = Q;
 	Draw[3u * id] = vec4(P, r);
 	float lit = sh * pool(P.xz);
 	if (sb) { vec4 prev = Draw[3u * id + 1u]; if (prev.w > 0.5) lit = mix(prev.x, lit, 1.0 - exp(-uDt * 14.0)); }
 	Draw[3u * id + 1u] = vec4(lit, glow, size, sb ? 1.0 : 0.0);
-	if (!sb) SN = vec4(causticLight(P.xz), 0.0);
+	if (!sb)
+	{
+		float cav = air ? 1.0 : clamp(1.0 - max(pile4(uv) - ph, 0.0) * 30.0, 0.3, 1.0);
+		SN = vec4(causticLight(P.xz), (1.0 - cav) * 0.49);
+	}
 	Draw[3u * id + 2u] = SN;
+	if (seen) Visible[atomicAdd(Args[1], 1u)] = id;
+	if (mirrored) Visible[uGrainCount + atomicAdd(Args[5], 1u)] = id;
 }

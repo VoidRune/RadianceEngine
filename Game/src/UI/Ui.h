@@ -145,6 +145,7 @@ namespace Game
 		float GetScale() const { return m_Scale; }
 		float GetTime() const { return m_Time; }
 		float GetDeltaTime() const { return m_DeltaTime; }
+		void SetUserScale(float scale) { m_UserScale = scale; }
 		void SetMotion(float motion) { m_Motion = motion; }
 		void SetOpacity(float opacity) { m_Opacity = opacity; }
 		float GetOpacity() const { return m_Opacity; }
@@ -220,6 +221,7 @@ namespace Game
 		UiLayer m_Layer = UiLayer::Hud;
 		glm::vec2 m_Size{ 1.0f };
 		float m_Scale = 1.0f;
+		float m_UserScale = 1.0f;
 		float m_Time = 0.0f;
 		float m_DeltaTime = 0.0f;
 		float m_Motion = 0.0f;

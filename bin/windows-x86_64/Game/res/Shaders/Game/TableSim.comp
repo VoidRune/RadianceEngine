@@ -37,16 +37,19 @@ void main()
 	vec2 uv = p * 0.5 + 0.5; float e = 1.0 / 64.0;
 	float a = textureLod(AmpTex, uv, 0.0).r * norm;
 	vec2 g = vec2(textureLod(AmpTex, uv + vec2(e, 0.0), 0.0).r - textureLod(AmpTex, uv - vec2(e, 0.0), 0.0).r, textureLod(AmpTex, uv + vec2(0.0, e), 0.0).r - textureLod(AmpTex, uv - vec2(0.0, e), 0.0).r) * norm / (4.0 * e);
+	float fk = 0.0;
 	if (uFigK > 0.0)
 	{
 		float ef = 2.0 / 512.0;
 		vec2 f0 = textureLod(FigTex, uv, 0.0).rg;
 		vec2 gf = vec2(textureLod(FigTex, uv + vec2(ef, 0.0), 0.0).r - textureLod(FigTex, uv - vec2(ef, 0.0), 0.0).r, textureLod(FigTex, uv + vec2(0.0, ef), 0.0).r - textureLod(FigTex, uv - vec2(0.0, ef), 0.0).r) / (4.0 * ef);
-		float fk = uFigK * (1.0 - smoothstep(0.1, 0.3, f0.g));
+		fk = uFigK * (1.0 - smoothstep(0.1, 0.3, f0.g));
 		a = mix(a, f0.r, fk); g = mix(g, gf, fk);
 	}
 	float shiver = 0.0;
 	for (int i = 0; i < 4; i++) { vec4 s = F.Shock[i]; if (s.w <= 0.0) continue; vec2 d = p - s.xy; shiver += s.w * 2.2 * exp(-dot(d, d) / (0.02 + s.z * s.z)); }
+	vec2 toA = uAttract.xy - p; float wA = uAttract.z * exp(-dot(toA, toA) * 100.0);
+	float calmA = 1.0 - smoothstep(0.05, 0.4, wA);
 	bool mote = fine && B.w < 0.12;
 	bool ballistic = !mote && z > 0.0;
 	vec4 ST; bool sabs = !mote && statOn(c);
@@ -92,12 +95,20 @@ void main()
 	}
 	else
 	{
-		float aa = a * uEnergy * (1.0 + uSurge) + uSurge * 0.8 + shiver;
+		float ev = uEven * (1.0 - fk);
+		if (uOpenK > 0.0)
+		{
+			float near = 0.0;
+			for (int i = 0; i < 4; i++) { vec4 s = F.Src[i]; if (s.z == 0.0 && s.w == 0.0) continue; vec2 q = p - s.xy; near = max(near, exp(-dot(q, q) / 0.06)); }
+			float sq = 1.0 - 0.6 * uOpenK * (1.0 - fk) * near; a *= sq; g *= sq;
+		}
+		float aa = (a * uEnergy * (1.0 + uSurge) + uSurge * 0.8) * mix(0.25, 1.0, calmA) + shiver;
+		aa = mix(aa, (0.55 + uSurge) * uEnergy * mix(0.25, 1.0, calmA) + shiver, ev);
 		float sd = 0.0025 * aa * sqrt(uBaseHop + aa * aa) * (fine ? 0.35 : 1.0) + 0.0002, tau = uTau * (fine ? 3.0 : 1.0);
-		vec2 pull = -a * g * (fine ? -0.4 : 1.0);
+		vec2 pull = -a * g * (fine ? -0.4 : 1.0) * (1.0 - ev);
 		float dk = exp(-uDt / tau), u1 = max(rnd(seed), 1e-6), u2 = rnd(seed);
 		vec2 gn = sqrt(-2.0 * log(u1)) * vec2(cos(6.2831853 * u2), sin(6.2831853 * u2));
-		vel = vel * dk + pull * uPull * uPullK * (1.0 - dk) * 5.0 + gn * sd * uCalm * sqrt(30.0 / tau) * sqrt(1.0 - dk * dk);
+		vel = vel * dk + pull * uPull * uPullK * calmA * (1.0 - dk) * 5.0 + gn * sd * uCalm * sqrt(30.0 / tau) * sqrt(1.0 - dk * dk);
 		p += vel * uDt;
 		if (!fine && size > 0.65 && rnd(seed) < 0.004 * max(aa - 1.1, 0.0) * uDt * 60.0)
 		{
@@ -107,6 +118,13 @@ void main()
 		vec2 slope = vec2(pile1(uv + du.xy) - pile1(uv - du.xy), pile1(uv + du.yx) - pile1(uv - du.yx)) / (4.0 * du.x * uPH);
 		float sl = length(slope);
 		if (sl > uRepose) p -= slope / sl * min(sl - uRepose, 1.0) * uAval * (0.6 + 0.8 * fract(B.w * 91.7)) * uDt;
+		if (ev > 0.0)
+		{
+			vec2 de = vec2(1.0 / 128.0, 0.0);
+			vec2 gh = vec2(pile4(uv + de.xy) - pile4(uv - de.xy), pile4(uv + de.yx) - pile4(uv - de.yx)) / (4.0 * de.x * uHMax);
+			vec2 push = -gh * 0.008; float pl = length(push); if (pl > 0.06) push *= 0.06 / pl;
+			p += push * ev * calmA * (0.6 + 0.8 * fract(B.w * 71.3)) * uDt;
+		}
 	}
 	if (!ballistic)
 	{
@@ -115,6 +133,12 @@ void main()
 		{
 			float ee = 0.003; vec2 gr = vec2(uiField(p + vec2(ee, 0.0)) - f, uiField(p + vec2(0.0, ee)) - f); vec2 dir = normalize(gr + 1e-7);
 			p += dir * min(-f * 4.0, 1.0) * 0.10 * uAvoidK * uDt;
+		}
+		if (wA > 1e-3)
+		{
+			float La = length(toA) + 1e-5; vec2 da = toA / La;
+			float rest = uAttract.w * (0.5 - sin(asin(1.0 - 2.0 * fract(B.w * 91.37 + 0.13)) / 3.0));
+			p += (da * 0.35 + vec2(-da.y, da.x) * 0.05) * smoothstep(rest, rest + 0.008, La) * wA * (0.7 + 0.6 * fract(B.w * 37.13)) * uDt;
 		}
 		vec2 dm = p - uMouse.xy; float infl = uMouse.z * exp(-dot(dm, dm) / (uMouse.w * uMouse.w));
 		if (uMouse.z > 0.0) p += (normalize(dm + 1e-5) * 0.12 + uMouseVel * 0.45) * infl * uDt;

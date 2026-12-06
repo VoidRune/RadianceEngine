@@ -50,6 +50,13 @@ namespace Rdn
 			}
 			return best;
 		}
+
+		GLFWmonitor* MonitorAt(uint32_t index)
+		{
+			int count = 0;
+			GLFWmonitor** monitors = glfwGetMonitors(&count);
+			return monitors && index < uint32_t(count) ? monitors[index] : nullptr;
+		}
 	}
 
 	Window::Window(const WindowDescription& desc)
@@ -108,7 +115,9 @@ namespace Rdn
 			glfwSetInputMode(m_Window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
 		SetupCallbacks();
 
-		if (desc.Fullscreen)
+		if (desc.Display)
+			SetDisplay(*desc.Display);
+		else if (desc.Fullscreen)
 			SetFullscreen(true);
 		glfwShowWindow(m_Window);
 
@@ -157,6 +166,7 @@ namespace Rdn
 	{
 		Input::BeginFrame();
 		glfwPollEvents();
+		Input::UpdateGamepad();
 	}
 
 	void Window::WaitEvents()
@@ -178,35 +188,130 @@ namespace Rdn
 	{
 		if (m_IsFullscreen == fullscreen)
 			return;
+		SetDisplay({ fullscreen ? DisplayMode::Borderless : DisplayMode::Windowed, GetMonitorIndex(), {} });
+	}
 
-		if (fullscreen)
+	void Window::SetDisplay(const DisplaySettings& display)
+	{
+		GLFWmonitor* monitor = MonitorAt(display.Monitor);
+		if (!monitor)
+			monitor = FindMonitor(m_Window);
+		const GLFWvidmode* current = monitor ? glfwGetVideoMode(monitor) : nullptr;
+		if (!current)
+			return;
+
+		if (glfwGetWindowAttrib(m_Window, GLFW_ICONIFIED))
+			glfwRestoreWindow(m_Window);
+		if (m_DisplayMode == DisplayMode::Windowed)
 		{
-			if (glfwGetWindowAttrib(m_Window, GLFW_ICONIFIED))
-				glfwRestoreWindow(m_Window);
 			m_RestoreMaximized = glfwGetWindowAttrib(m_Window, GLFW_MAXIMIZED) == GLFW_TRUE;
 			if (m_RestoreMaximized)
 				glfwRestoreWindow(m_Window);
-
-			GLFWmonitor* monitor = FindMonitor(m_Window);
-			const GLFWvidmode* mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
-			if (!mode)
-				return;
-
 			glfwGetWindowPos(m_Window, &m_WindowedPos[0], &m_WindowedPos[1]);
 			glfwGetWindowSize(m_Window, &m_WindowedSize[0], &m_WindowedSize[1]);
-			int monitorX, monitorY;
-			glfwGetMonitorPos(monitor, &monitorX, &monitorY);
-			glfwSetWindowAttrib(m_Window, GLFW_DECORATED, GLFW_FALSE);
-			glfwSetWindowMonitor(m_Window, nullptr, monitorX, monitorY, mode->width, mode->height, GLFW_DONT_CARE);
 		}
-		else
+
+		const bool chosen = display.Resolution.Width > 0 && display.Resolution.Height > 0;
+		int monitorX, monitorY;
+		glfwGetMonitorPos(monitor, &monitorX, &monitorY);
+		switch (display.Mode)
 		{
-			glfwSetWindowAttrib(m_Window, GLFW_DECORATED, m_Titlebar ? GLFW_TRUE : GLFW_FALSE);
-			glfwSetWindowMonitor(m_Window, nullptr, m_WindowedPos[0], m_WindowedPos[1], m_WindowedSize[0], m_WindowedSize[1], GLFW_DONT_CARE);
-			if (m_RestoreMaximized)
-				glfwMaximizeWindow(m_Window);
+		case DisplayMode::Fullscreen:
+		{
+			const int width = chosen ? int(display.Resolution.Width) : current->width;
+			const int height = chosen ? int(display.Resolution.Height) : current->height;
+			const int refresh = chosen ? (display.Resolution.RefreshRate > 0 ? int(display.Resolution.RefreshRate) : GLFW_DONT_CARE) : current->refreshRate;
+			glfwSetWindowMonitor(m_Window, monitor, 0, 0, width, height, refresh);
+			break;
 		}
-		m_IsFullscreen = fullscreen;
+		case DisplayMode::Borderless:
+			if (glfwGetWindowMonitor(m_Window))
+				glfwSetWindowMonitor(m_Window, nullptr, monitorX, monitorY, current->width, current->height, GLFW_DONT_CARE);
+			glfwSetWindowAttrib(m_Window, GLFW_DECORATED, GLFW_FALSE);
+			glfwSetWindowMonitor(m_Window, nullptr, monitorX, monitorY, current->width, current->height, GLFW_DONT_CARE);
+			break;
+		case DisplayMode::Windowed:
+		{
+			int workX, workY, workWidth, workHeight;
+			glfwGetMonitorWorkarea(monitor, &workX, &workY, &workWidth, &workHeight);
+			glfwSetWindowAttrib(m_Window, GLFW_DECORATED, m_Titlebar ? GLFW_TRUE : GLFW_FALSE);
+			int left = 0, top = 0, right = 0, bottom = 0;
+			if (m_Titlebar)
+				glfwGetWindowFrameSize(m_Window, &left, &top, &right, &bottom);
+			const int availableWidth = std::max(workWidth - left - right, 1);
+			const int availableHeight = std::max(workHeight - top - bottom, 1);
+			int width = chosen ? int(display.Resolution.Width) : m_WindowedSize[0] > 0 ? m_WindowedSize[0] : 1600;
+			int height = chosen ? int(display.Resolution.Height) : m_WindowedSize[1] > 0 ? m_WindowedSize[1] : 900;
+			width = std::clamp(width, 1, availableWidth);
+			height = std::clamp(height, 1, availableHeight);
+			const bool inside = !chosen && m_WindowedSize[0] > 0 && m_WindowedPos[0] >= workX && m_WindowedPos[1] >= workY
+				&& m_WindowedPos[0] + width <= workX + workWidth && m_WindowedPos[1] + height <= workY + workHeight;
+			const int x = inside ? m_WindowedPos[0] : workX + left + std::max(0, (availableWidth - width) / 2);
+			const int y = inside ? m_WindowedPos[1] : workY + top + std::max(0, (availableHeight - height) / 2);
+			glfwSetWindowMonitor(m_Window, nullptr, x, y, width, height, GLFW_DONT_CARE);
+			if (m_RestoreMaximized && !chosen)
+				glfwMaximizeWindow(m_Window);
+			break;
+		}
+		}
+		m_DisplayMode = display.Mode;
+		m_IsFullscreen = display.Mode != DisplayMode::Windowed;
+	}
+
+	std::vector<MonitorInfo> Window::GetMonitors() const
+	{
+		std::vector<MonitorInfo> result;
+		int count = 0;
+		GLFWmonitor** monitors = glfwGetMonitors(&count);
+		for (int i = 0; monitors && i < count; i++)
+		{
+			MonitorInfo& info = result.emplace_back();
+			const char* name = glfwGetMonitorName(monitors[i]);
+			info.Name = name && *name ? name : "Monitor";
+			if (const GLFWvidmode* mode = glfwGetVideoMode(monitors[i]))
+				info.Current = { uint32_t(mode->width), uint32_t(mode->height), uint32_t(std::max(mode->refreshRate, 0)) };
+			int workX, workY, workWidth, workHeight;
+			glfwGetMonitorWorkarea(monitors[i], &workX, &workY, &workWidth, &workHeight);
+			info.WorkArea = { uint32_t(std::max(workWidth, 0)), uint32_t(std::max(workHeight, 0)), 0 };
+			int modeCount = 0;
+			const GLFWvidmode* modes = glfwGetVideoModes(monitors[i], &modeCount);
+			for (int m = 0; modes && m < modeCount; m++)
+			{
+				const VideoMode mode{ uint32_t(modes[m].width), uint32_t(modes[m].height), uint32_t(std::max(modes[m].refreshRate, 0)) };
+				if (modes[m].redBits >= 8 && std::find(info.Modes.begin(), info.Modes.end(), mode) == info.Modes.end())
+					info.Modes.push_back(mode);
+			}
+			std::sort(info.Modes.begin(), info.Modes.end(), [](const VideoMode& a, const VideoMode& b)
+				{
+					const uint64_t areaA = uint64_t(a.Width) * a.Height;
+					const uint64_t areaB = uint64_t(b.Width) * b.Height;
+					if (areaA != areaB)
+						return areaA > areaB;
+					if (a.Width != b.Width)
+						return a.Width > b.Width;
+					return a.RefreshRate > b.RefreshRate;
+				});
+		}
+		return result;
+	}
+
+	uint32_t Window::GetMonitorIndex() const
+	{
+		GLFWmonitor* monitor = glfwGetWindowMonitor(m_Window);
+		if (!monitor)
+			monitor = FindMonitor(m_Window);
+		int count = 0;
+		GLFWmonitor** monitors = glfwGetMonitors(&count);
+		for (int i = 0; monitors && i < count; i++)
+			if (monitors[i] == monitor)
+				return uint32_t(i);
+		return 0;
+	}
+
+	void Window::SetCursorPosition(float x, float y)
+	{
+		glfwSetCursorPos(m_Window, double(x), double(y));
+		Input::SetMousePosition(double(x), double(y));
 	}
 
 	bool Window::IsMinimized() const

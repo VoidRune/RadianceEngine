@@ -13,7 +13,7 @@ void main()
 	vec3 q;
 	if (!statTrace(lo, ld, 0.004 / uStatS, 110, q)) discard;
 	float t = length(q - lo);
-	vec3 nl = normalize(statGrad(q, uStatKind));
+	vec3 nl = normalize(statGrad(q, uStatKind) + vec3(0.0, 1e-6, 0.0));
 	vec3 g = q * 130.0, gi = floor(g), gf = fract(g);
 	float cell = 1.0;
 	for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)
@@ -33,7 +33,9 @@ void main()
 	float sh = gshadowWide(P + N * 0.007, 0.002);
 	vec3 Lc = uLightCol * pool(P.xz) * goboS(P);
 	vec3 col = (alb * 0.5 / PI + min(D_GGX(NoH, a) * V_Smith(NoV, NoL, a), 2.0) * F_Schlick(f0, VoH)) * Lc * NoL * sh;
-	col += alb * uFillCol * max(dot(N, uFillDir), 0.0) * 0.05 + alb * 0.003;
+	vec2 ab = envBRDF(rough, NoV);
+	float lampVis = sh * pool(P.xz) * goboS(P);
+	col += alb * 0.5 * envDiffuse(N, lampVis, 1.0) + envSpecular(reflect(rd, N), a, lampVis, 1.0) * (f0 * ab.x + ab.y);
 	float zv = dot(P - uCamPos, uCamFwd);
 	gl_FragDepth = clamp((zv - uNear) / (uFar - uNear), 0.0, 1.0);
 	outColor = vec4(col * cavity * 0.45, zv);

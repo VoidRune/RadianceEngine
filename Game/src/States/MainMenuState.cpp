@@ -10,6 +10,8 @@
 #include <RadianceEngine/Window/Input.h>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <optional>
 
@@ -71,6 +73,7 @@ namespace Game
 		m_Port = std::to_string(settings.Port);
 		m_FriendsCanJoin = settings.FriendsCanJoin;
 		app.GetGameAudio().EnterMenu();
+		app.GetMenuBackdrop().TakeSounds();
 	}
 
 	void MainMenuState::RefreshCharacter()
@@ -79,14 +82,12 @@ namespace Game
 			return;
 		m_CheckedName = m_Name;
 		m_HasSave = false;
-		m_SaveSummary.clear();
 		if (!m_App.GetSettings().SaveProfiles)
 			return;
 		std::string error;
 		if (const std::optional<CharacterProfile> profile = LoadProfile(GetProfilePath(m_CheckedName), error))
 		{
 			m_HasSave = true;
-			m_SaveSummary = DescribeProfile(*profile);
 			m_Style = profile->Style;
 		}
 	}
@@ -95,13 +96,11 @@ namespace Game
 	{
 		if (page == m_Page)
 			return;
-		static constexpr float PageTones[] = { 1.0f, 1.0f, 1.1225f, 0.8409f, 0.7492f, 0.9439f };
-		GameAudio& audio = m_App.GetGameAudio();
-		audio.PlayUi(Cue::UiShatter, page == Page::None ? 0.5f : 0.8f);
+		static constexpr float PageTones[] = { 1.0f, 1.0f, 0.8909f, 0.7492f, 0.6674f };
 		if (page == Page::None)
-			audio.PlayUi(Cue::UiClose, 0.8f);
+			m_App.GetGameAudio().PlayUi(Cue::MenuClose);
 		else
-			audio.PlayUi(Cue::UiOpen, 0.8f, PageTones[size_t(page)], 0.04f);
+			m_App.GetGameAudio().PlayUi(Cue::MenuOpen, 1.0f, PageTones[size_t(page)]);
 		m_Page = page;
 		m_Reveal = 0.0f;
 	}
@@ -117,9 +116,21 @@ namespace Game
 			m_Message = std::move(error);
 		const Ui& ui = m_App.GetUi();
 		m_Reveal = std::min(m_Reveal + dt / 0.6f, 1.0f);
+		const uint32_t sounds = m_App.GetMenuBackdrop().TakeSounds();
+		GameAudio& audio = m_App.GetGameAudio();
+		if (sounds & BackdropSound::Shock)
+			audio.PlayUi(Cue::MenuShock);
+		if (sounds & BackdropSound::Rise)
+			audio.PlayUi(Cue::MenuRise);
+		if (sounds & BackdropSound::Fall)
+			audio.PlayUi(Cue::MenuFall);
 		const bool open = m_Page != Page::None;
 		m_PageShown += (float(open) - m_PageShown) * (1.0f - std::exp(-dt * (open ? 3.2f : 5.0f)));
 		m_Click = Rdn::Input::IsKeyPressed(Rdn::KeyCode::MouseLeft) && !ui.WantsMouse();
+		if (Rdn::Input::IsKeyPressed(Rdn::KeyCode::MouseRight) && !ui.WantsMouse())
+			m_Attracting = true;
+		if (!Rdn::Input::IsKeyDown(Rdn::KeyCode::MouseRight))
+			m_Attracting = false;
 		const int event = m_App.GetLaunchOptions().MenuEvent;
 		if (event >= 0 && m_Time >= 1.0f && m_Time - dt < 1.0f)
 			m_App.GetMenuBackdrop().Trigger(BackdropEvent(event));
@@ -127,16 +138,24 @@ namespace Game
 
 	bool MainMenuState::Render(Rdn::RenderGraph& graph, Rdn::RGImage target, Rdn::Extent2D extent, uint32_t frameIndex)
 	{
-		static constexpr int PageStations[] = { -1, 0, 1, 2, 4, 3 };
+		static constexpr int PageStations[] = { -1, 0, 1, 4, 2 };
+		static constexpr int EntryStations[] = { 0, 1, 4, 2, 5 };
 		const Ui& ui = m_App.GetUi();
 		BackdropView view;
 		view.Time = ui.GetTime() + 30.0f;
-		view.Station = m_Hovered >= 0 ? m_Hovered : PageStations[size_t(m_Page)];
+		view.Station = m_Hovered >= 0 ? EntryStations[size_t(m_Hovered)] : PageStations[size_t(m_Page)];
 		if (m_App.GetLaunchOptions().MenuHover >= 0)
 			view.Station = m_App.GetLaunchOptions().MenuHover;
 		view.Mouse = ui.GetMouse();
 		view.MouseFree = !ui.WantsMouse();
 		view.Click = std::exchange(m_Click, false);
+		view.Attract = m_Attracting;
+		if (const auto& at = m_App.GetLaunchOptions().MenuAttract)
+		{
+			view.Mouse = glm::vec2((*at)[0] * float(extent.Width), (*at)[1] * float(extent.Height)) / ui.GetScale();
+			view.MouseFree = true;
+			view.Attract = m_Time > 2.0f && m_Time < 9.0f;
+		}
 		view.Pulse = std::exchange(m_Pulse, false);
 		view.Entered = !std::exchange(m_Rendered, true);
 		view.Throttled = !m_App.GetWindow().IsFocused();
@@ -150,7 +169,7 @@ namespace Game
 		RefreshCharacter();
 		Ui& ui = m_App.GetUi();
 		ui.SetMotion(1.0f);
-		if (m_Page != Page::None && !ui.WantsKeyboard() && Rdn::Input::IsKeyPressed(Rdn::KeyCode::Escape))
+		if (m_Page != Page::None && !ui.WantsKeyboard() && !m_App.GetControls().Captures() && Rdn::Input::IsKeyPressed(Rdn::KeyCode::Escape))
 			OpenPage(Page::None);
 		m_Avoid.clear();
 		ui.SetLayer(UiLayer::Hud);
@@ -212,7 +231,6 @@ namespace Game
 	{
 		UiDrawList& draw = ui.Draw();
 		const glm::vec2 size = ui.GetSize();
-		const std::string wanderer = (m_Name.empty() ? std::string("Nameless") : m_Name) + "  \xC2\xB7  " + (m_HasSave && !m_Fresh ? std::string("saved character") : std::string("new wanderer"));
 		struct Entry
 		{
 			Page Target;
@@ -222,9 +240,8 @@ namespace Game
 		const Entry entries[] = {
 			{ Page::Host, "Open a Rift", "Host a game for your party" },
 			{ Page::Join, "Follow a Rift", "Join a game someone is hosting" },
-			{ Page::Character, "The Wanderer", wanderer },
-			{ Page::Wardrobe, "Wardrobe", std::string(GetOutfit(m_Style.Body).Name) + "  \xC2\xB7  " + GetFocus(m_Style.Cast).Name },
-			{ Page::Settings, "Attunement", "Sound, visuals and diagnostics" },
+			{ Page::Settings, "Options", "Display, sound and controls" },
+			{ Page::Credits, "Credits", "The people behind the sound and art" },
 			{ Page::None, "Depart", "Quit to desktop" },
 		};
 		const auto entryRect = [&](size_t index)
@@ -274,12 +291,13 @@ namespace Game
 		}
 		if (!m_App.GetSettings().SaveProfiles)
 			draw.Text({ size.x * MenuX, size.y - 36.0f }, "Saving is off for this run", Theme::Body(13.5f, Theme::Faint));
+		draw.TextAligned({ 0.0f, size.y - 34.0f, size.x - 24.0f, 20.0f }, VersionLabel(), Theme::Body(12.5f, Theme::Faint), { 1.0f, 0.5f });
 	}
 
 	void MainMenuState::DrawPage(Ui& ui)
 	{
 		const float ease = 1.0f - std::pow(1.0f - m_Reveal, 3.0f);
-		const bool settings = m_Page == Page::Settings;
+		const bool settings = m_Page == Page::Settings || m_Page == Page::Credits;
 		const float top = settings ? std::clamp(ui.GetSize().y - 24.0f - SettingsPageHeight, 24.0f, PageTop) : PageTop;
 		const UiRect panel{ PageX, top, PageWidth, std::min(settings ? SettingsPageHeight : PageHeight, ui.GetSize().y - top - 24.0f) };
 		const float height = panel.H * ease;
@@ -297,14 +315,11 @@ namespace Game
 		case Page::Join:
 			DrawJoinPage(ui, content);
 			break;
-		case Page::Character:
-			DrawCharacterPage(ui, content);
-			break;
-		case Page::Wardrobe:
-			DrawWardrobePage(ui, content);
-			break;
 		case Page::Settings:
-			DrawSettings(ui, m_App, PageHeader(ui, content, "Attunement", "Changes apply at once and are remembered."));
+			DrawSettings(ui, m_App, PageHeader(ui, content, "Options", "Changes apply at once and are remembered."));
+			break;
+		case Page::Credits:
+			DrawCreditsPage(ui, PageHeader(ui, content, "Credits", "Apex of Magic stands on the work of many generous people."));
 			break;
 		default:
 			break;
@@ -326,6 +341,7 @@ namespace Game
 		draw.Text({ hub.X + 102.0f, hub.Y + 14.0f }, GetMapDef(MapKind::Hub).Name, Theme::Caps(19.0f, Theme::GoldLight, 1.5f));
 		draw.TextWrapped({ hub.X + 102.0f, hub.Y + 44.0f, hub.W - 116.0f, hub.H - 48.0f }, "Your party gathers on the floating island. Pick your spells at the spellbook, then start a Spellbrawl at the Caldera Gate or a Shardfall run at the Shard Rift.", Theme::Body(14.5f, Theme::Muted));
 		area.CutTop(24.0f);
+		DrawIdentity(ui, area);
 		FieldLabel(ui, area, "PORT");
 		UiRect portRow = area.CutTop(44.0f);
 		ui.TextField(Ui::MakeId("port"), portRow.CutLeft(140.0f), m_Port, 5, "27020", DigitCharacter);
@@ -340,6 +356,8 @@ namespace Game
 		const UiRect go = area.CutBottom(54.0f);
 		const std::string who = "You enter as " + (m_Name.empty() ? std::string("Player") : m_Name) + ", " + (m_HasSave && !m_Fresh ? std::string("with your saved spells and look") : std::string("a new wanderer"));
 		draw.TextAligned(area.CutBottom(34.0f), who, Theme::Body(14.5f, Theme::Muted), { 0.5f, 0.5f });
+		if (m_HasSave)
+			ui.Checkbox(Ui::MakeId("fresh"), area.CutBottom(30.0f), "Start over as a new wanderer (replaces the save)", m_Fresh);
 		if (ui.Button(Ui::MakeId("host"), go, "Open the Rift", ButtonKind::Primary, true, UiIcon::MagicPortal))
 			StartSession(true);
 	}
@@ -348,6 +366,7 @@ namespace Game
 	{
 		area = PageHeader(ui, area, "Follow a Rift", "Join a game that someone else is hosting.");
 		UiDrawList& draw = ui.Draw();
+		DrawIdentity(ui, area);
 		FieldLabel(ui, area, "HOST ADDRESS");
 		ui.TextField(Ui::MakeId("address"), area.CutTop(44.0f), m_Address, 63, "Address, like 192.168.1.20", AddressCharacter);
 		area.CutTop(12.0f);
@@ -355,6 +374,8 @@ namespace Game
 		const UiRect go = area.CutBottom(54.0f);
 		const std::string who = "You enter as " + (m_Name.empty() ? std::string("Player") : m_Name) + ", " + (m_HasSave && !m_Fresh ? std::string("with your saved spells and look") : std::string("a new wanderer"));
 		draw.TextAligned(area.CutBottom(34.0f), who, Theme::Body(14.5f, Theme::Muted), { 0.5f, 0.5f });
+		if (m_HasSave)
+			ui.Checkbox(Ui::MakeId("fresh"), area.CutBottom(30.0f), "Start over as a new wanderer (replaces the save)", m_Fresh);
 		if (ui.Button(Ui::MakeId("join"), go, "Step Through", ButtonKind::Primary, !m_Address.empty(), UiIcon::MagicPortal))
 			StartSession(false);
 		if (m_App.GetSteam().IsReady())
@@ -399,41 +420,86 @@ namespace Game
 			draw.TextWrapped(area.CutTop(44.0f), "No Steam friends are playing right now. When one is, join them here or from your Steam friends list.", Theme::Body(14.0f, Theme::Muted));
 	}
 
-	void MainMenuState::DrawWardrobePage(Ui& ui, UiRect area)
+	void MainMenuState::DrawCreditsPage(Ui& ui, UiRect area)
 	{
-		area = PageHeader(ui, area, "Wardrobe", "How others see you. The pause menu changes it mid-game too.");
-		FieldLabel(ui, area, "OUTFIT");
-		DrawOutfitPicker(ui, area.CutTop(58.0f), m_Style.Body);
-		area.CutTop(18.0f);
-		FieldLabel(ui, area, "CASTING FOCUS");
-		DrawFocusPicker(ui, area.CutTop(58.0f), m_Style.Cast);
-		area.CutTop(18.0f);
-		FieldLabel(ui, area, "AURA");
-		DrawAuraPicker(ui, area.CutTop(58.0f), m_Style.Glow);
-		area.CutTop(18.0f);
-		FieldLabel(ui, area, "HEADWEAR");
-		DrawHeadpiecePicker(ui, area.CutTop(58.0f), m_Style.Crown);
+		UiDrawList& draw = ui.Draw();
+		const TextStyle styles[] = {
+			Theme::Caps(15.0f, Theme::Accent, 2.0f),
+			Theme::Bold(16.0f, Theme::Text),
+			Theme::Body(14.5f, Theme::Muted),
+			Theme::Body(13.0f, Theme::Muted),
+		};
+		const float advance[] = { 30.0f, 22.0f, 20.0f, 17.5f, 12.0f };
+		const float width = area.W - 22.0f;
+		if (m_CreditsWidth != width)
+		{
+			m_CreditsWidth = width;
+			m_Credits.clear();
+			const auto add = [&](uint8_t kind, std::string_view text)
+			{
+				if (kind >= std::size(styles) || text.empty())
+				{
+					m_Credits.emplace_back(uint8_t(4), std::string());
+					return;
+				}
+				const size_t start = text.find_first_not_of(' ');
+				const std::string_view body = start == std::string_view::npos ? std::string_view() : text.substr(start);
+				const std::string indent(start == std::string_view::npos ? 0 : std::min<size_t>(start, 8), ' ');
+				for (const TextLine& line : draw.WrapText(body, styles[kind], width - draw.MeasureWidth(indent, styles[kind])))
+					m_Credits.emplace_back(kind, indent + std::string(line.Text));
+			};
+			const auto lines = [](const std::filesystem::path& path)
+			{
+				std::vector<std::string> result;
+				std::ifstream file(path);
+				for (std::string line; std::getline(file, line);)
+				{
+					if (!line.empty() && line.back() == '\r')
+						line.pop_back();
+					result.push_back(std::move(line));
+				}
+				return result;
+			};
+			for (const std::string& line : lines("res/Credits.txt"))
+			{
+				const std::string_view text = line;
+				if (text.starts_with("## "))
+					add(1, text.substr(3));
+				else if (text.starts_with("# "))
+				{
+					if (!m_Credits.empty())
+						add(4, {});
+					add(0, text.substr(2));
+				}
+				else if (text.starts_with("@"))
+					for (const std::string& raw : lines(std::filesystem::path("res") / std::filesystem::path(std::u8string(text.begin() + 1, text.end()))))
+						add(raw.empty() ? 4 : 3, raw);
+				else
+					add(text.empty() ? 4 : 2, text);
+			}
+		}
+
+		float height = 0.0f;
+		for (const auto& [kind, text] : m_Credits)
+			height += advance[kind];
+		const float offset = ui.Scroll(Ui::MakeId("credits.scroll"), area, height);
+		draw.PushClip(area);
+		float y = area.Y - offset;
+		for (const auto& [kind, text] : m_Credits)
+		{
+			const float step = advance[kind];
+			if (kind < std::size(styles) && y + step > area.Y && y < area.Bottom())
+				draw.Text({ area.X, y + (kind == 0 ? 8.0f : 0.0f) }, text, styles[kind]);
+			y += step;
+		}
+		draw.PopClip();
 	}
 
-	void MainMenuState::DrawCharacterPage(Ui& ui, UiRect area)
+	void MainMenuState::DrawIdentity(Ui& ui, UiRect& area)
 	{
-		const bool saving = m_App.GetSettings().SaveProfiles;
-		area = PageHeader(ui, area, "The Wanderer", saving ? "Your spells, look and honors are bound to this name." : "Saving is off for this run, nothing is kept.");
-		UiDrawList& draw = ui.Draw();
 		FieldLabel(ui, area, "NAME");
 		ui.TextField(Ui::MakeId("name"), area.CutTop(44.0f), m_Name, 24, "Your name", NameCharacter);
 		area.CutTop(18.0f);
-		if (m_HasSave)
-		{
-			const UiRect status = area.CutTop(26.0f);
-			draw.Icon(UiIcon::CheckedShield, { status.X, status.Y + 2.0f, 22.0f, 22.0f }, { .Color = Theme::Success, .ColorBottom = Darken(Theme::Success, 0.3f) });
-			draw.TextAligned({ status.X + 32.0f, status.Y, status.W - 32.0f, status.H }, "A saved character answers to this name", Theme::Bold(16.5f, Theme::Success), { 0.0f, 0.5f });
-			area.CutTop(draw.TextWrapped({ area.X, area.Y + 4.0f, area.W, 60.0f }, m_SaveSummary, Theme::Body(14.5f, Theme::Muted)) + 12.0f);
-			ui.Checkbox(Ui::MakeId("fresh"), area.CutTop(30.0f), "Start over as a new wanderer (replaces the save)", m_Fresh);
-			area.CutTop(16.0f);
-			if (!m_Fresh)
-				draw.TextWrapped(area, "Your saved spells, look and honors come with you.", Theme::Body(14.5f, Theme::Muted));
-		}
 	}
 
 	CharacterProfile MainMenuState::PrepareProfile()
@@ -470,7 +536,7 @@ namespace Game
 		config.Address = settings.JoinAddress;
 		config.Map = settings.Map;
 		config.StartMode = GameMode::Hub;
-		m_App.GetGameAudio().PlayUi(Cue::UiRift, 0.9f);
+		m_App.GetGameAudio().PlayUi(Cue::MenuStart);
 		m_App.ChangeState(std::make_unique<SessionState>(m_App, config));
 	}
 }

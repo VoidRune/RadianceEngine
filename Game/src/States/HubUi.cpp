@@ -114,7 +114,7 @@ namespace Game
 				continue;
 			const bool near = int32_t(i) == m_NearStation;
 			const StationDef& def = GetStation(station.Kind);
-			const std::string action = std::string("Press E to ") + def.Action;
+			const std::string action = "Press " + m_App.GetControls().Label(Action::Interact) + " to " + def.Action;
 			if (label(Ui::MakeId("stationlabel", i), station.Position, 2.6f, IconFor(station.Kind), def.Name, near ? action.c_str() : nullptr, near) && near)
 				OpenStation(station.Kind);
 		}

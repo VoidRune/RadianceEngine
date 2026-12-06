@@ -1,0 +1,43 @@
+# APEX OF MAGIC
+A game by Supervoid Studios
+Made without Unity, on the Radiance Engine
+
+# MUSIC
+## Scott Buckley
+Katabasis I, The Old Ones, Balefire, A Dragon's Lullaby, Nightfall,
+Monomyth - The Encounter, Emergent, Uprising, Song Of The Forge, Hiraeth
+scottbuckley.com.au, CC BY 4.0
+## NorthFantasyMusic
+Solemn Place, CC BY-SA 4.0
+## Hitctrl
+Reflections Upon the Black Mirror, CC BY 3.0
+## Synth-thetic
+Cosmic Navigation, CC0
+## congusbongus
+Cathedral in the Forest, CC0
+
+# ART
+## KayKit by Kay Lousberg
+Environment and character packs, CC0
+## Poly Haven
+Textures, CC0
+## game-icons.net
+Interface icons, CC BY 3.0
+
+# FONTS
+Alegreya Sans by Huerta Tipográfica, SIL Open Font License
+Cormorant SC by Christian Thalmann, SIL Open Font License
+
+# SOFTWARE
+GLFW, volk, Vulkan Memory Allocator, shaderc, SPIRV-Cross
+GameNetworkingSockets, Steamworks SDK, Protocol Buffers, OpenSSL
+miniaudio, minivorbis, zstd, stb, glm, tinygltf, nlohmann/json
+Dear ImGui, SMAA, msdfgen, nanosvg, bc7enc, mikktspace
+
+# SOUND
+@Audio/Credits.txt
+
+# ICONS
+@Icons/CREDITS.txt
+
+# THANK YOU FOR PLAYING

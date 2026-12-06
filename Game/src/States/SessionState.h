@@ -1,5 +1,6 @@
 #pragma once
 #include "App/AppState.h"
+#include "App/Controls.h"
 #include "Online/SteamPlatform.h"
 #include "Rendering/LevelRenderer.h"
 #include "Rendering/CharacterAnimator.h"
@@ -55,6 +56,7 @@ namespace Game
 		void DrawUi() override;
 		bool Render(Rdn::RenderGraph& graph, Rdn::RGImage target, Rdn::Extent2D extent, uint32_t frameIndex) override;
 		bool NeedsFullRate() const override { return m_Server && m_Server->GetPlayerCount() > 1; }
+		bool WantsPointer() const override;
 
 	private:
 		enum class Critter : uint8_t
@@ -417,6 +419,8 @@ namespace Game
 
 		PlayerInput SampleInput();
 		void UpdateAim();
+		void UpdatePadAim();
+		std::string SlotKey(uint32_t slot) const;
 		void OnTravel();
 		void UpdateInteractions();
 		bool Interact();
@@ -897,6 +901,8 @@ namespace Game
 		bool m_LoadoutOpen = true;
 		bool m_EmoteWheel = false;
 		glm::vec2 m_EmoteCenter{ 0.0f };
+		glm::vec2 m_PadAim{ 0.0f };
+		float m_PadAimIdle = 10.0f;
 		Emote m_EmoteChoice = Emote::None;
 		float m_EmoteStageClock = 0.0f;
 		float m_SwordStageClock = 0.0f;

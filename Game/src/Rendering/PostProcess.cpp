@@ -387,7 +387,8 @@ namespace Game
 		const bool shaded = !Raw && ShadeLook != glm::vec4(0.0f);
 		if (frozen || shaded)
 			m_Chrono->Write(frameIndex, ChronoGpu{ chrono.InverseViewProjection, chrono.Caster, chrono.Feet, chrono.Grade, chrono.Rift, chrono.Tint, chrono.Pull, chrono.Release, ShadeLook });
-		const CompositeConstants constants{ BloomStrength, Exposure * SceneExposure * TonemapperExposure[size_t(Tonemap)], uint32_t(Tonemap), (Grading ? FlagGrading : 0u) | (Raw ? FlagRaw : 0u) | (distort ? FlagDistort : 0u) | (frozen ? FlagChrono : 0u) | (shaded ? FlagShade : 0u),
+		const uint32_t brightness = uint32_t(std::lround(std::clamp(Brightness, 0.25f, 4.0f) * 1000.0f));
+		const CompositeConstants constants{ BloomStrength, Exposure * SceneExposure * TonemapperExposure[size_t(Tonemap)], uint32_t(Tonemap) | (brightness << 16), (Grading ? FlagGrading : 0u) | (Raw ? FlagRaw : 0u) | (distort ? FlagDistort : 0u) | (frozen ? FlagChrono : 0u) | (shaded ? FlagShade : 0u),
 			glm::vec4(visible / rendered, glm::floor((rendered - visible) * 0.5f) / rendered), glm::vec4(Vignette, Desaturation, Shade, ShadeTime),
 			glm::vec4(distortion.Near, distortion.Far, ChromaticSplit, float(distort ? distortion.LensCount : 0u)), distortion.Lenses };
 		const Rdn::RGImage bloom = lower;

@@ -208,6 +208,7 @@ namespace Game
 		Reset();
 		m_Level = nullptr;
 		m_Music->SetMood(MusicMood::Menu);
+		m_InMenu = true;
 		m_Soundscape->SetScene(AmbienceScene::Menu, nullptr);
 		ApplyReverb(AmbienceScene::Menu);
 		m_Overlay.Stop(0.3f);
@@ -294,7 +295,17 @@ namespace Game
 	void GameAudio::PlayHover(int index)
 	{
 		static constexpr float Pentatonic[] = { 3.0f, 0.0f, -2.0f, -4.0f, -7.0f, -9.0f, -12.0f };
-		PlayUi(Cue::UiHover, 1.0f, std::exp2(Pentatonic[size_t(std::max(index, 0)) % std::size(Pentatonic)] / 12.0f));
+		static constexpr float Ladder[] = { 7.0f, 5.0f, 2.0f, 0.0f, -2.0f, -5.0f, -7.0f };
+		const size_t step = size_t(std::max(index, 0));
+		if (m_InMenu)
+			PlayUi(Cue::MenuHover, 1.0f, std::exp2(Ladder[step % std::size(Ladder)] / 12.0f));
+		else
+			PlayUi(Cue::UiHover, 1.0f, std::exp2(Pentatonic[step % std::size(Pentatonic)] / 12.0f));
+	}
+
+	void GameAudio::PlayClick()
+	{
+		PlayUi(m_InMenu ? Cue::MenuClick : Cue::UiClick);
 	}
 
 	void GameAudio::PlayStinger(MusicStinger stinger)
@@ -340,6 +351,7 @@ namespace Game
 
 	void GameAudio::Observe(const GameClient& client, float dt, const glm::vec3& focus, const glm::vec3& eye)
 	{
+		m_InMenu = false;
 		m_Client = &client;
 		m_Level = client.GetLevel();
 		m_Self = client.GetPlayerNetId();

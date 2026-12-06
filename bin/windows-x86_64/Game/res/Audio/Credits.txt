@@ -47,13 +47,13 @@ Music/Defeat
 
 AMBIENCE
 
-Ambience/Hub, Town, Crucible, Ashlands, Storm, Campfire, Menu (wind layer)
+Ambience/Hub, Town, Crucible, Ashlands, Storm, Campfire
     "Summer Evening", "Autumn Forest", "Desert Wind", "Winter Wind", "Fog", "Large Bonfire" and
     "Mountain Peak" (slowed down) from "JC Sounds - Nature Ambient Pack Vol 1" by JC Sounds
     License: CC BY 4.0 - Credit: JC Sounds
     https://opengameart.org/content/jc-sounds-nature-ambient-pack-vol-1
 
-Ambience/Menu (sub layer)
+Ambience/Menu
     "K Opal" by James Gargette (cinameng), slowed down and low-passed
     License: CC0
     https://opengameart.org/content/k-opal-7451
@@ -109,6 +109,14 @@ Sfx/World/CountdownSwell
     Community Edition" (VSCO 2 CE), layered, pitched and processed
     License: CC0 (https://creativecommons.org/publicdomain/zero/1.0/)
     https://github.com/sgossner/VSCO-2-CE
+
+Sfx/Menu (Hover, Click, Open, Close, Start, Shock, Rise, Fall), layered, pitched and processed from Freesound:
+    "Handpan 1 e akebono 16bit 44100 DRY version" (#520472), "steel-tongue-drum, mallet, single-notes" by Oldome (#855774),
+    "gong_brown_80cm_felt_mallet" by glenm8 (#853153), "Bowed Cymbal 1 - Low" by bendavisdrumguy (#215571)
+    License: CC0 (https://creativecommons.org/publicdomain/zero/1.0/)
+    "Ocean Drum, Rolling, Felt, A" by InspectorJ (www.jshaw.co.uk) (#439688), "udu3" by reinsamba (#46538)
+    License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+    https://freesound.org/s/<number>/
 
 Sfx/UI (Click, Open, Close, Shatter, Rift)
     "Atmospheric Interaction Sound Pack" (sounds from the game Krank) by legoluft

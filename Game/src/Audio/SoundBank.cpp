@@ -159,6 +159,14 @@ namespace Game
 			{ Cue::ShadeLoop, "Sfx/Spell/ShadeLoop", 0, World, Medium, 0.6f, 0.0f, 0.0f, 4, 0.1f, 160, true },
 			{ Cue::ShadeExit, "Sfx/Spell/ShadeExit", 2, World, Medium, 0.7f, 0.4f, 0.05f, 4, 0.2f, 175 },
 			{ Cue::SplashSting, "Sfx/UI/SplashSting", 0, Interface, Flat, 1.0f, 0.0f, 0.0f, 1, 0.35f, 230 },
+			{ Cue::MenuHover, "Sfx/Menu/Hover", 2, Interface, Flat, 0.1f, 0.0f, 0.08f, 4, 0.3f, 180 },
+			{ Cue::MenuClick, "Sfx/Menu/Click", 2, Interface, Flat, 0.68f, 0.0f, 0.05f, 4, 0.1f, 200 },
+			{ Cue::MenuOpen, "Sfx/Menu/Open", 0, Interface, Flat, 0.45f, 0.0f, 0.0f, 2, 0.35f, 205 },
+			{ Cue::MenuClose, "Sfx/Menu/Close", 0, Interface, Flat, 0.27f, 0.0f, 0.0f, 2, 0.3f, 200 },
+			{ Cue::MenuStart, "Sfx/Menu/Start", 0, Interface, Flat, 0.34f, 0.0f, 0.0f, 1, 0.4f, 215 },
+			{ Cue::MenuShock, "Sfx/Menu/Shock", 2, Interface, Flat, 0.15f, 0.0f, 0.1f, 3, 0.35f, 175 },
+			{ Cue::MenuRise, "Sfx/Menu/Rise", 0, Interface, Flat, 0.18f, 0.0f, 0.0f, 1, 0.4f, 170 },
+			{ Cue::MenuFall, "Sfx/Menu/Fall", 0, Interface, Flat, 0.17f, 0.0f, 0.0f, 1, 0.35f, 170 },
 		};
 
 		constexpr bool CueDefsMatchIds()

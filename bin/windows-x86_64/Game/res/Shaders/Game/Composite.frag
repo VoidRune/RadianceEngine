@@ -385,13 +385,14 @@ void main()
 	}
 	color *= pc.Exposure;
 	vec3 display;
-	if (pc.Tonemapper == TonemapAgX)
+	uint tonemapper = pc.Tonemapper & 0xFFFFu;
+	if (tonemapper == TonemapAgX)
 		display = AgX(color);
-	else if (pc.Tonemapper == TonemapAces)
+	else if (tonemapper == TonemapAces)
 		display = LinearToSrgb(Aces(color));
-	else if (pc.Tonemapper == TonemapNeutral)
+	else if (tonemapper == TonemapNeutral)
 		display = LinearToSrgb(Neutral(color));
-	else if (pc.Tonemapper == TonemapSoftClip)
+	else if (tonemapper == TonemapSoftClip)
 		display = pow(SoftClip(color), vec3(1.0 / 2.2));
 	else
 		display = LinearToSrgb(clamp(color, 0.0, 1.0));
@@ -412,5 +413,8 @@ void main()
 		display = ApplyShade(display, inUv, pc.Danger.z, pc.Danger.w);
 	if (shade && chrono.Shade.z > 0.0)
 		display = ShadeRelease(display, chrono.Shade.z);
+	float brightness = float(pc.Tonemapper >> 16u) / 1000.0;
+	if (brightness > 0.0 && brightness != 1.0)
+		display = pow(clamp(display, 0.0, 1.0), vec3(1.0 / brightness));
 	outColor = vec4(display, 1.0);
 }

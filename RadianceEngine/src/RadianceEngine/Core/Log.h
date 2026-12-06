@@ -1,4 +1,5 @@
 #pragma once
+#include <filesystem>
 #include <format>
 #include <source_location>
 #include <string>
@@ -14,7 +15,7 @@ namespace Rdn
         Fatal,
     };
 
-    void SetLogFile(const std::string& filename);
+    void SetLogFile(const std::filesystem::path& filename);
     void WriteLog(LogLevel level, const std::source_location& location, std::string_view message);
 
     template<typename... Args>

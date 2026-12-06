@@ -41,6 +41,27 @@ namespace Game
 				safe += std::isalnum(uint8_t(c)) || c == '-' || c == '_' ? c : '_';
 			return safe.empty() ? "Player" : safe.substr(0, 40);
 		}
+
+		std::string PathText(const std::filesystem::path& path)
+		{
+			const std::u8string text = path.u8string();
+			return std::string(text.begin(), text.end());
+		}
+	}
+
+	namespace
+	{
+		std::filesystem::path s_ProfileDirectory = ProfileDirectory;
+	}
+
+	void SetProfileDirectory(const std::filesystem::path& directory)
+	{
+		s_ProfileDirectory = directory;
+	}
+
+	const std::filesystem::path& GetProfileDirectory()
+	{
+		return s_ProfileDirectory;
 	}
 
 	CharacterProfile MakeNewProfile(std::string name)
@@ -52,7 +73,7 @@ namespace Game
 
 	std::filesystem::path GetProfilePath(const std::string& name)
 	{
-		return std::filesystem::path(ProfileDirectory) / (SafeFileName(name) + ".json");
+		return GetProfileDirectory() / (SafeFileName(name) + ".json");
 	}
 
 	std::optional<CharacterProfile> LoadProfile(const std::filesystem::path& path, std::string& error)
@@ -60,7 +81,7 @@ namespace Game
 		std::ifstream file(path);
 		if (!file)
 		{
-			error = "no saved character at " + path.string();
+			error = "no saved character at " + PathText(path);
 			return std::nullopt;
 		}
 		try
@@ -126,7 +147,7 @@ namespace Game
 		}
 		catch (const std::exception& exception)
 		{
-			error = path.string() + ": " + exception.what();
+			error = PathText(path) + ": " + exception.what();
 			return std::nullopt;
 		}
 	}
@@ -176,25 +197,26 @@ namespace Game
 		std::error_code code;
 		if (path.has_parent_path())
 			std::filesystem::create_directories(path.parent_path(), code);
-		const std::filesystem::path temporary = path.string() + ".tmp";
+		std::filesystem::path temporary = path;
+		temporary += ".tmp";
 		{
 			std::ofstream file(temporary, std::ios::trunc);
 			if (!file)
 			{
-				error = "can't write " + temporary.string();
+				error = "can't write " + PathText(temporary);
 				return false;
 			}
 			file << root.dump(1, '\t') << '\n';
 			if (!file)
 			{
-				error = "can't write " + temporary.string();
+				error = "can't write " + PathText(temporary);
 				return false;
 			}
 		}
 		std::filesystem::rename(temporary, path, code);
 		if (code)
 		{
-			error = "can't replace " + path.string() + ": " + code.message();
+			error = "can't replace " + PathText(path) + ": " + code.message();
 			return false;
 		}
 		return true;

@@ -31,7 +31,7 @@ namespace Game
 
 	LaunchOptions ParseLaunchOptions(int argc, char** argv)
 	{
-		constexpr std::string_view usage = "usage: Game [--host [port]] [--join address[:port]] [--name name] [--new-character] [--no-save] [--export-props] [--shardfall] [--run-minute 0..12] [--run-level 1..30] [--spawns 0..300] [--shards 25..500] [--only quartz|jade|sapphire|ruby|amethyst|prismatic|duelist|archer|mage|brute|moth|wisp|obelisk] [--arena hollow|quarry|terrace] [--endless] [--run-seed n] [--affix hasted|warded|splitting|volatile|vampiric|reflective|random] [--immortal] [--runes] [--brawl [rounds]] [--brawl-map caldera|lake|ruins|peak|random] [--bots 0..11] [--bot-skill easy|normal|hard] [--teams 2..4] [--health 25..500] [--mana 25..500] [--damage 25..300] [--cast-speed 50..300] [--cooldown-speed 50..300] [--move-speed 50..200] [--mana-regen 0..300] [--knockback 25..300] [--random-spells] [--no-apex] [--apex-draft] [--no-crumble] [--no-winner-card] [--spectate] [--volume 0..1] [--music-volume 0..1] [--effects-volume 0..1] [--mute] [--lag ms] [--loss percent] [--no-validation] [--no-shader-cache] [--splash] [--no-splash] [--capture-audio file.wav] [--log-audio] [--debug-view lit|albedo|normal|roughness|metallic|occlusion|emission|sun|ambient|shadow|irradiance|gisource|translucency] [--tonemap softclip|neutral|agx|aces|linear] [--shadows off|low|high] [--grass off|low|high] [--gi off|low|medium|high] [--vsync on|off] [--latency off|auto|1|2] [--frame-cap 30..240] [--render-scale 50..100] [--aa off|smaa|ssaa1.5|ssaa2] [--screen-shake 0..100] [--performance] [--exposure x] [--no-grading] [--lighting-test] [--profile-gpu] [--menu-page 0..5] [--menu-hover 0..5] [--menu-palette gold|ruby|emerald|sapphire] [--menu-event shape|cube|tesseract|snowflake|galaxy|phyllotaxis|icosahedron|knot|orbits|spirograph|mandelbulb|spire|lattice|frame|gem|armillary|helix|twist|gate|crystals|planet] [--leviathan] [--no-distortion] [--no-trails] [--no-sun] [--no-translucency] [--no-point-lights] [--no-refraction] [--distortion-stage all|shockwaves] [--grass-stage] [--fire-stage [blast|comet|spike]] [--emote wave|salute|laugh|shrug|victory|sit] [--sword-stage] [--shade-stage [unseen]] [--ashling-stage [far|pose]] [--chrono-stage [card]] [--stage-time seconds] [--no-steam]";
+		constexpr std::string_view usage = "usage: Game [--host [port]] [--join address[:port]] [--name name] [--new-character] [--no-save] [--data-dir folder] [--export-props] [--shardfall] [--run-minute 0..12] [--run-level 1..30] [--spawns 0..300] [--shards 25..500] [--only quartz|jade|sapphire|ruby|amethyst|prismatic|duelist|archer|mage|brute|moth|wisp|obelisk] [--arena hollow|quarry|terrace] [--endless] [--run-seed n] [--affix hasted|warded|splitting|volatile|vampiric|reflective|random] [--immortal] [--runes] [--brawl [rounds]] [--brawl-map caldera|lake|ruins|peak|random] [--bots 0..11] [--bot-skill easy|normal|hard] [--teams 2..4] [--health 25..500] [--mana 25..500] [--damage 25..300] [--cast-speed 50..300] [--cooldown-speed 50..300] [--move-speed 50..200] [--mana-regen 0..300] [--knockback 25..300] [--random-spells] [--no-apex] [--apex-draft] [--no-crumble] [--no-winner-card] [--spectate] [--volume 0..1] [--music-volume 0..1] [--effects-volume 0..1] [--mute] [--lag ms] [--loss percent] [--no-validation] [--no-shader-cache] [--splash] [--no-splash] [--capture-audio file.wav] [--log-audio] [--debug-view lit|albedo|normal|roughness|metallic|occlusion|emission|sun|ambient|shadow|irradiance|gisource|translucency] [--tonemap softclip|neutral|agx|aces|linear] [--shadows off|low|high] [--grass off|low|high] [--gi off|low|medium|high] [--vsync on|off] [--latency off|auto|1|2] [--frame-cap 30..240] [--render-scale 50..100] [--aa off|smaa|ssaa1.5|ssaa2] [--screen-shake 0..100] [--performance] [--exposure x] [--no-grading] [--lighting-test] [--profile-gpu] [--menu-page 0..3] [--menu-hover 0..3] [--menu-palette gold|ruby|emerald|sapphire] [--menu-event shape|even|cube|tesseract|snowflake|galaxy|phyllotaxis|icosahedron|knot|orbits|spirograph|topo|pyramids|mountains|vortex|mandelbulb|spire|lattice|frame|armillary|helix|twist|gate|hypercube|trefoil|flake] [--leviathan] [--no-distortion] [--no-trails] [--no-sun] [--no-translucency] [--no-point-lights] [--no-refraction] [--distortion-stage all|shockwaves] [--grass-stage] [--fire-stage [blast|comet|spike]] [--emote wave|salute|laugh|shrug|victory|sit] [--sword-stage] [--shade-stage [unseen]] [--ashling-stage [far|pose]] [--chrono-stage [card]] [--stage-time seconds] [--no-steam]";
 		LaunchOptions options;
 		for (int i = 1; i < argc; i++)
 		{
@@ -233,6 +233,11 @@ namespace Game
 				options.Run.AllRunes = true;
 			else if (argument == "--mute")
 				options.Muted = true;
+			else if (argument == "--data-dir" && hasValue)
+			{
+				options.DataDirectory = std::string(value);
+				i++;
+			}
 			else if (argument == "--no-save")
 				options.SaveProfile = false;
 			else if (argument == "--new-character")
@@ -283,12 +288,12 @@ namespace Game
 			}
 			else if (argument == "--menu-page" && hasValue)
 			{
-				valid = ParseNumber(value, options.MenuPage) && options.MenuPage <= 5;
+				valid = ParseNumber(value, options.MenuPage) && options.MenuPage <= 3;
 				i++;
 			}
 			else if (argument == "--menu-hover" && hasValue)
 			{
-				valid = ParseNumber(value, options.MenuHover) && options.MenuHover >= 0 && options.MenuHover <= 5;
+				valid = ParseNumber(value, options.MenuHover) && options.MenuHover >= 0 && options.MenuHover <= 3;
 				i++;
 			}
 			else if (argument == "--menu-palette" && hasValue)
@@ -299,9 +304,41 @@ namespace Game
 				options.MenuPalette = valid ? int(it - std::begin(PaletteNames)) : -1;
 				i++;
 			}
+			else if (argument == "--menu-attract" && hasValue)
+			{
+				const size_t comma = value.find(',');
+				std::array<float, 2> at{};
+				valid = comma != std::string_view::npos && ParseNumber(value.substr(0, comma), at[0]) && ParseNumber(value.substr(comma + 1), at[1]);
+				if (valid)
+					options.MenuAttract = at;
+				i++;
+			}
+			else if (argument == "--menu-light" && hasValue)
+			{
+				const size_t comma = value.find(',');
+				std::array<float, 2> light{};
+				valid = comma != std::string_view::npos && ParseNumber(value.substr(0, comma), light[0]) && ParseNumber(value.substr(comma + 1), light[1]) && light[1] > 0.0f && light[1] < 90.0f;
+				if (valid)
+					options.MenuLight = light;
+				i++;
+			}
+			else if (argument == "--menu-polish" && hasValue)
+			{
+				valid = value == "on" || value == "off";
+				options.MenuPolish = value != "off";
+				i++;
+			}
+			else if (argument == "--menu-seed" && hasValue)
+			{
+				uint32_t seed = 0;
+				valid = ParseNumber(value, seed);
+				if (valid)
+					options.MenuSeed = seed;
+				i++;
+			}
 			else if (argument == "--menu-event" && hasValue)
 			{
-				static constexpr const char* MenuEventNames[] = { "shape", "cube", "tesseract", "snowflake", "galaxy", "phyllotaxis", "icosahedron", "knot", "orbits", "spirograph", "mandelbulb", "spire", "lattice", "frame", "gem", "armillary", "helix", "twist", "gate", "crystals", "planet" };
+				static constexpr const char* MenuEventNames[] = { "shape", "even", "cube", "tesseract", "snowflake", "galaxy", "phyllotaxis", "icosahedron", "knot", "orbits", "spirograph", "topo", "pyramids", "mountains", "vortex", "mandelbulb", "spire", "lattice", "frame", "armillary", "helix", "twist", "gate", "hypercube", "trefoil", "flake" };
 				const auto it = std::find_if(std::begin(MenuEventNames), std::end(MenuEventNames), [&](const char* name) { return SameText(name, value); });
 				valid = it != std::end(MenuEventNames);
 				options.MenuEvent = int(it - std::begin(MenuEventNames));

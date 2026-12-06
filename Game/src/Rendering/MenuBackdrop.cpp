@@ -23,12 +23,12 @@ namespace Game
 		constexpr uint32_t Hres = 2048;
 		constexpr uint32_t WaveCells = 256 * 256;
 		constexpr uint32_t StatueSlots = 1024 * 256;
-		constexpr uint32_t DustCount = 30000;
+		constexpr uint32_t DustCount = 9000;
 		constexpr Rdn::Extent2D ShadowSize{ 2048, 1024 };
 		constexpr float StatueScale = 0.5f;
 		constexpr float StatueBuild = 4.5f;
 		constexpr float FigureScale = 0.34f;
-		constexpr uint32_t CausticRes = 512;
+		constexpr uint32_t CausticRes = 256;
 
 		constexpr std::array<float, 5> IdleStation{ 0.0f, 0.88f, 1.5f, 0.32f, 0.0f };
 		constexpr std::array<float, 5> Stations[] = {
@@ -42,9 +42,13 @@ namespace Game
 		constexpr glm::vec2 IdleMotion{ 0.006f, 1.0f };
 		constexpr glm::vec2 Motions[] = { { 0.016f, 1.0f }, { -0.016f, 1.0f }, { 0.024f, 1.0f }, { -0.024f, 1.0f }, { 0.01f, 1.0f }, { 0.0f, 0.15f } };
 		constexpr float ShapeList[] = { 0.818f, 1.046f, 0.913f, 1.198f, 0.970f, 1.312f };
-		constexpr glm::vec2 StatueHeights[] = { { 0.12f, 1.08f }, { 0.0f, 1.19f }, { 0.06f, 0.94f }, { 0.09f, 1.03f }, { 0.09f, 0.84f }, { 0.1f, 1.06f }, { 0.0f, 1.08f }, { 0.13f, 1.03f }, { 0.0f, 0.98f }, { 0.0f, 0.86f }, { 0.3f, 0.9f } };
-		constexpr int StatueOrder[] = { 3, 2, 4, 0, 10, 5, 9, 7, 1, 6, 8 };
-		constexpr int FigureOrder[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+		constexpr glm::vec2 StatueHeights[] = { { 0.12f, 1.08f }, { 0.0f, 1.19f }, { 0.06f, 0.94f }, { 0.09f, 1.03f }, { 0.1f, 1.06f }, { 0.0f, 1.08f }, { 0.13f, 1.03f }, { 0.0f, 0.98f }, { 0.06f, 1.06f }, { 0.12f, 0.98f }, { 0.28f, 0.72f } };
+		constexpr int StatueOrder[] = { 8, 2, 6, 9, 10, 4, 0, 3, 5, 1, 7 };
+		constexpr int FigureOrder[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+		constexpr int WaveOrder[] = { 0, 1, 2, 3, 4, 5, 6 };
+		constexpr int EvenWave = 7;
+		constexpr int EvenMinGap = 4;
+		constexpr float EvenChance = 1.0f / 7.0f;
 
 		struct WaveStep
 		{
@@ -88,13 +92,7 @@ namespace Game
 		}
 		m_Station = IdleStation;
 		m_LockRate = SimDt / 1.5f;
-		const float roll = std::uniform_real_distribution<float>(0.0f, 1.0f)(m_Rng);
-		m_Palette = roll < 0.75f ? 0 : std::min(1 + int((roll - 0.75f) * 12.0f), 3);
-		RDN_LOG("Menu sand palette {} (roll {:.3f})", m_Palette, roll);
-		m_Shape.Index = int(m_Rng() % uint32_t(std::size(ShapeList)));
-		m_Shape.Target = m_Om = ShapeList[m_Shape.Index];
-		m_SwirlAngle = std::uniform_real_distribution<float>(0.0f, 6.2831853f)(m_Rng);
-		m_SeedSalt = uint32_t(m_Rng());
+		RollOpening();
 
 		const Rdn::Timer timer;
 		m_Seed = CreateCompute("res/Shaders/Game/TableSeed.comp");
@@ -150,6 +148,14 @@ namespace Game
 			.MemoryProperty = Rdn::MemoryProperty::HostVisible | Rdn::MemoryProperty::HostCoherent,
 			.Mapped = true,
 		});
+		m_MirrorFrame = std::make_unique<Rdn::GpuRingBuffer>();
+		m_Allocator.CreateGpuRingBuffer(m_MirrorFrame.get(), Rdn::GpuRingBufferDesc{
+			.ElementSize = uint32_t(sizeof(Frame)),
+			.ElementCount = m_Device.GetFramesInFlightCount(),
+			.UsageFlags = Rdn::BufferUsage::StorageBuffer,
+			.MemoryProperty = Rdn::MemoryProperty::HostVisible | Rdn::MemoryProperty::HostCoherent,
+			.Mapped = true,
+		});
 		const uint64_t grains = uint64_t(m_GrainWidth) * m_GrainWidth;
 		const auto buffer = [&](std::unique_ptr<Rdn::GpuBuffer>& target, uint64_t size)
 		{
@@ -158,6 +164,10 @@ namespace Game
 		};
 		buffer(m_Grains, grains * 2 * sizeof(glm::vec4));
 		buffer(m_Draws, grains * 3 * sizeof(glm::vec4));
+		buffer(m_Orient, grains * sizeof(glm::vec4));
+		buffer(m_Visible, grains * 2 * sizeof(uint32_t));
+		m_DrawArgs = std::make_unique<Rdn::GpuBuffer>();
+		m_Allocator.CreateGpuBuffer(m_DrawArgs.get(), Rdn::GpuBufferDesc{ .Size = 2 * sizeof(Rdn::DrawIndirectCommand), .UsageFlags = Rdn::BufferUsage::StorageBuffer | Rdn::BufferUsage::IndirectBuffer | Rdn::BufferUsage::TransferDst, .MemoryProperty = Rdn::MemoryProperty::DeviceLocal });
 		buffer(m_WaveState, uint64_t(WaveCells) * 3 * sizeof(glm::vec4));
 		buffer(m_Globals, sizeof(glm::vec4));
 		buffer(m_Splats, uint64_t(Hres) * Hres * sizeof(uint32_t));
@@ -191,7 +201,9 @@ namespace Game
 				m_Allocator.ReleaseResource(sampler);
 		if (m_FrameBuffer)
 			m_Allocator.ReleaseResource(m_FrameBuffer.get());
-		for (Rdn::GpuBuffer* buffer : { m_Grains.get(), m_Draws.get(), m_WaveState.get(), m_Globals.get(), m_Splats.get(), m_Blur.get(), m_Statue.get(), m_Caustic.get() })
+		if (m_MirrorFrame)
+			m_Allocator.ReleaseResource(m_MirrorFrame.get());
+		for (Rdn::GpuBuffer* buffer : { m_Grains.get(), m_Draws.get(), m_WaveState.get(), m_Globals.get(), m_Splats.get(), m_Blur.get(), m_Statue.get(), m_Caustic.get(), m_Orient.get(), m_Visible.get(), m_DrawArgs.get() })
 			if (buffer)
 				m_Allocator.ReleaseResource(buffer);
 		for (Rdn::GpuImage* image : { m_AmpImage.get(), m_FigureImage.get(), m_Height[0].get(), m_Height[1].get(), m_Height[2].get(), m_History[0].get(), m_History[1].get() })
@@ -287,7 +299,9 @@ namespace Game
 	void MenuBackdrop::Trigger(BackdropEvent event)
 	{
 		Event pending;
-		if (event >= BackdropEvent::Cube && event <= BackdropEvent::Spirograph)
+		if (event == BackdropEvent::Even)
+			m_ForceWave = EvenWave;
+		if (event >= BackdropEvent::Cube && event <= BackdropEvent::Vortex)
 			pending.Figure = int(event) - int(BackdropEvent::Cube);
 		else if (event >= BackdropEvent::Mandelbulb)
 			pending.Statue = int(event) - int(BackdropEvent::Mandelbulb);
@@ -319,9 +333,11 @@ namespace Game
 		const float ly = base + yo * 0.5f + 0.35f * std::sin(t * 0.1f);
 		const glm::vec3 lightBack(-std::sin(ly), 0.0f, -std::cos(ly));
 		const glm::vec3 lightRight = glm::normalize(glm::cross(lightBack, up));
-		camera.Light = glm::normalize(lightBack * 0.72f + lightRight * 0.5f + glm::vec3(0.0f, 0.27f, 0.0f));
-		camera.Fill = glm::normalize(lightBack * -0.6f + lightRight * -0.5f + glm::vec3(0.0f, 0.6f, 0.0f));
-		camera.Pool = glm::vec2(target.x + lightBack.x * 0.25f + lightRight.x * 0.2f, target.z + lightBack.z * 0.25f + lightRight.z * 0.2f);
+		const float fromBack = 3.14159265f - m_LightAzimuth;
+		const glm::vec3 keyFlat = lightBack * std::cos(fromBack) + lightRight * std::sin(fromBack);
+		camera.Light = keyFlat * std::cos(m_LightElevation) + glm::vec3(0.0f, std::sin(m_LightElevation), 0.0f);
+		camera.Fill = glm::normalize(keyFlat * -0.78f + glm::vec3(0.0f, 0.6f, 0.0f));
+		camera.Pool = glm::vec2(target.x + keyFlat.x * 0.32f, target.z + keyFlat.z * 0.32f);
 		camera.Distance = distance;
 		return camera;
 	}
@@ -341,6 +357,7 @@ namespace Game
 		m_NeedSeed = true;
 		m_SeedCount++;
 		m_IntroTime = m_Clock;
+		m_InOpening = true;
 		m_Energy = 0.0f;
 		m_Shape.Timer = 0.0f;
 		m_Stat.Mode = 0;
@@ -372,8 +389,9 @@ namespace Game
 	{
 		if (m_Shape.Phase != 0 || m_RiftTime >= 0.0f)
 			return;
+		m_InOpening = false;
 		const bool busy = m_Fig.Target > 0.0f || m_Stat.Mode == 1;
-		m_Shape.Structure = force ? true : busy ? false : ++m_Shape.Count % 3 == 0;
+		m_Shape.Structure = force ? true : busy || m_ForceWave >= 0 ? false : ++m_Shape.Count % 3 == 0;
 		if (m_Shape.Structure)
 		{
 			if (force)
@@ -428,16 +446,19 @@ namespace Game
 				{
 					m_BakeKind = m_Shape.Pending.Statue;
 					m_Stat.Mode = 1;
+					m_Sounds |= BackdropSound::Rise;
 					m_Stat.Start = m_Clock;
 					m_Stat.Kind = m_Shape.Pending.Statue;
 				}
 				else
 				{
 					m_Om = m_Shape.Target;
+					RollWave();
 					m_Fig.Target = 0.0f;
 					if (m_Stat.Mode == 1)
 					{
 						m_Stat.Mode = 2;
+						m_Sounds |= BackdropSound::Fall;
 						m_Stat.Collapse = m_Clock;
 					}
 				}
@@ -456,30 +477,82 @@ namespace Game
 		}
 	}
 
+	void MenuBackdrop::RollOpening()
+	{
+		const float roll = std::uniform_real_distribution<float>(0.0f, 1.0f)(m_Rng);
+		m_Palette = roll < 0.75f ? 0 : std::min(1 + int((roll - 0.75f) * 12.0f), 3);
+		RDN_LOG("Menu sand palette {} (roll {:.3f})", m_Palette, roll);
+		m_Shape.Index = int(m_Rng() % uint32_t(std::size(ShapeList)));
+		m_Shape.Target = m_Om = ShapeList[m_Shape.Index];
+		const int forced = std::exchange(m_ForceWave, -1);
+		RollWave();
+		m_ForceWave = forced;
+		m_SinceEven = 0;
+		m_SwirlAngle = std::uniform_real_distribution<float>(0.0f, 6.2831853f)(m_Rng);
+		m_SeedSalt = uint32_t(m_Rng());
+	}
+
+	void MenuBackdrop::RollWave()
+	{
+		std::uniform_real_distribution<float> u(0.0f, 1.0f);
+		if (m_ForceWave >= 0)
+			m_WaveStyle = std::exchange(m_ForceWave, -1);
+		else if (m_SinceEven >= EvenMinGap && u(m_Rng) < EvenChance)
+			m_WaveStyle = EvenWave;
+		else
+			m_WaveStyle = DrawFromBag(m_WaveBag, WaveOrder, m_LastWave);
+		m_SinceEven = m_WaveStyle == EvenWave ? 0 : m_SinceEven + 1;
+		const bool symmetric = m_WaveStyle == 2 || m_WaveStyle == 4;
+		m_WaveNoise = glm::vec3(u(m_Rng) * 40.0f, 1.8f + 1.8f * u(m_Rng), symmetric ? 0.08f + 0.1f * u(m_Rng) : 0.2f + 0.2f * u(m_Rng));
+		m_WaveSpin = 0.0f;
+		RDN_LOG("Menu wave style {} (noise {:.1f} {:.2f} {:.2f})", m_WaveStyle, m_WaveNoise.x, m_WaveNoise.y, m_WaveNoise.z);
+	}
+
+	void MenuBackdrop::SetSeed(uint32_t seed)
+	{
+		m_Rng.seed(seed);
+		RollOpening();
+	}
+
 	void MenuBackdrop::Govern(float dt, bool throttled)
 	{
-		if (m_TierLocked)
+		if (m_TierLocked || m_Tier == 0)
 			return;
+		m_Governing = true;
+		const float gpu = std::exchange(m_GpuMs, -1.0f);
 		if (throttled)
 			m_GovernHold = m_Clock + 3.0f;
 		if (m_Clock < m_GovernHold)
 		{
 			m_GovernTime = 0.0f;
 			m_GovernFrames = 0;
+			m_GovernGpu = 0.0f;
+			m_GovernGpuFrames = 0;
 			return;
 		}
 		m_GovernTime += dt;
 		m_GovernFrames++;
+		if (gpu >= 0.0f)
+		{
+			m_GovernGpu += gpu;
+			m_GovernGpuFrames++;
+		}
 		if (m_GovernTime < 2.5f)
 			return;
 		const float fps = float(m_GovernFrames) / m_GovernTime;
+		const float gpuMs = m_GovernGpuFrames > 0 ? m_GovernGpu / float(m_GovernGpuFrames) : -1.0f;
 		m_GovernTime = 0.0f;
 		m_GovernFrames = 0;
-		if (fps < 48.0f && m_Tier > 0 && m_Clock - m_IntroTime > 5.0f)
+		m_GovernGpu = 0.0f;
+		m_GovernGpuFrames = 0;
+		const bool gpuBound = gpuMs < 0.0f || gpuMs > 0.8f * 1000.0f / fps;
+		if (fps < 48.0f && gpuBound && m_Clock - m_IntroTime > 5.0f)
 		{
 			m_Tier--;
-			RDN_LOG("Menu backdrop runs at {:.0f} fps, atmosphere lowered to tier {}", fps, m_Tier);
+			RDN_LOG("Menu backdrop runs at {:.0f} fps with {:.1f} ms of GPU work, atmosphere lowered to tier {}", fps, gpuMs, m_Tier);
 		}
+		else if (fps < 48.0f)
+			RDN_LOG("Menu backdrop runs at {:.0f} fps but the GPU only needs {:.1f} ms, keeping tier {}", fps, gpuMs, m_Tier);
 	}
 
 	void MenuBackdrop::Update(float dt, const Camera& camera, const BackdropView& view, Rdn::Extent2D extent)
@@ -505,16 +578,44 @@ namespace Game
 		const float t = m_Clock;
 		const float introEnergy = Smooth(1.0f, 4.5f, t - m_IntroTime);
 		m_Beat = 0.85f + 0.15f * std::exp(-std::fmod(t, 2.4f) * 2.2f);
+		m_Opening = std::lerp(m_Opening, m_InOpening ? 1.0f : 0.0f, Damp(dt, 0.4f));
 		m_Energy = std::lerp(m_Energy, motion.y * introEnergy, Damp(dt, 1.5f));
-		for (int i = 0; i < 4; i++)
+		const auto ring = [](float r, float angle, float amp) { return glm::vec4(r * std::cos(angle), r * std::sin(angle), amp, 0.0f); };
+		const float sw = m_SwirlAngle, pi = 3.14159265f;
+		m_WaveSpin += dt * 0.06f;
+		m_Even = std::lerp(m_Even, m_WaveStyle == EvenWave ? 1.0f : 0.0f, Damp(dt, 0.6f));
+		m_Sources.fill(glm::vec4(0.0f));
+		const glm::vec4 centre(0.06f * std::sin(t * 0.007f), 0.06f * std::cos(t * 0.006f), 1.0f, 0.0f);
+		switch (m_WaveStyle)
 		{
-			if (i == 0)
-				m_Sources[i] = glm::vec4(0.06f * std::sin(t * 0.007f), 0.06f * std::cos(t * 0.006f), 1.0f, 0.0f);
-			else
-			{
-				const float angle = m_SwirlAngle + float(i) * 2.1f + 0.3f * std::sin(t * 0.005f * float(i) + float(i));
-				m_Sources[i] = glm::vec4(0.55f * std::cos(angle), 0.55f * std::sin(angle), 0.24f, 0.0f);
-			}
+		case 1:
+			m_Sources[0] = centre;
+			break;
+		case 2:
+			for (int i = 0; i < 3; i++)
+				m_Sources[i] = ring(0.42f, sw + float(i) * 2.0943951f, 0.7f);
+			break;
+		case 3:
+			m_Sources[0] = ring(0.45f, sw, 0.8f);
+			m_Sources[1] = ring(0.45f, sw + pi, -0.8f);
+			break;
+		case 4:
+			for (int i = 0; i < 4; i++)
+				m_Sources[i] = ring(0.5f, sw + float(i) * pi * 0.5f, i % 2 ? -0.6f : 0.6f);
+			break;
+		case 5:
+			m_Sources[0] = ring(0.32f, sw + m_WaveSpin, 0.8f);
+			m_Sources[1] = ring(0.32f, sw + m_WaveSpin + pi, 0.8f);
+			break;
+		case 6:
+			m_Sources[0] = ring(0.62f, sw, 1.0f);
+			m_Sources[1] = ring(0.3f, sw + pi, 0.3f);
+			break;
+		default:
+			m_Sources[0] = centre;
+			for (int i = 1; i < 4; i++)
+				m_Sources[i] = ring(0.55f, sw + float(i) * 2.1f + 0.3f * std::sin(t * 0.005f * float(i) + float(i)), 0.24f);
+			break;
 		}
 		m_WaveSteps.clear();
 		m_WaveDebt += dt * 60.0f * 20.0f;
@@ -541,9 +642,15 @@ namespace Game
 				velocity *= 1.5f / speed;
 			m_PloughVelocity = glm::mix(m_PloughVelocity, velocity, Damp(dt, 12.0f));
 		}
-		m_PloughStrength = std::lerp(m_PloughStrength, hit && m_MouseInside && m_Clock - m_LastMove < 0.2f ? 1.0f : 0.0f, Damp(dt, 10.0f));
+		const bool attract = view.Attract && hit && m_RiftTime < 0.0f;
+		m_Attract = std::lerp(m_Attract, attract ? 1.0f : 0.0f, Damp(dt, attract ? 3.0f : 6.0f));
+		m_AttractHold = attract ? m_AttractHold + dt : (m_Attract < 0.05f ? 0.0f : m_AttractHold);
+		m_PloughStrength = std::lerp(m_PloughStrength, hit && m_MouseInside && m_Clock - m_LastMove < 0.2f ? 1.0f - m_Attract : 0.0f, Damp(dt, 10.0f));
 		if (view.Click && hit && m_RiftTime < 0.0f)
+		{
 			AddShock(m_Plough, 0.55f, 3.2f);
+			m_Sounds |= BackdropSound::Shock;
+		}
 
 		if (m_RiftTime >= 0.0f)
 		{
@@ -680,7 +787,10 @@ namespace Game
 		const float statueAge = m_Clock - m_Stat.Start;
 		const float backHeight = m_Stat.Mode == 1 ? (statueAge - 3.0f) / StatueBuild : 1.0f - (m_Clock - m_Stat.Collapse) / 1.6f - 0.15f;
 		const bool statueVisible = m_Stat.Mode != 0 && backHeight > 0.0f;
+		const float causticK = statueVisible ? Smooth(2.0f, 3.0f + StatueBuild, statueAge) * (m_Stat.Mode == 2 ? 1.0f - Smooth(0.0f, 1.2f, m_Clock - m_Stat.Collapse) : 1.0f) : 0.0f;
 		const float figureK = m_Fig.K > 0.002f ? m_Fig.K : 0.0f;
+		const bool mirrorOn = m_Tier >= 2 && m_Stat.Mode != 0;
+		const float mirrorK = m_Stat.Mode == 2 ? 1.0f - Smooth(2.0f, 4.5f, m_Clock - m_Stat.Collapse) : 1.0f;
 		m_FrameCount++;
 
 		Frame frame{};
@@ -709,7 +819,7 @@ namespace Game
 		frame.Sim2 = glm::vec4(2.0f, 0.6f, 0.0006f, 0.75f);
 		frame.Sim3 = glm::vec4(0.2f, ShockSpeed, float(m_FrameCount), float(m_RectCount));
 		frame.Mouse = glm::vec4(m_Plough, m_PloughStrength, 0.04f);
-		frame.MouseVel = glm::vec4(m_PloughVelocity, 0.0f, 0.0f);
+		frame.MouseVel = glm::vec4(m_PloughVelocity, m_Opening, m_Polish ? 1.0f : 0.0f);
 		for (int i = 0; i < 4; i++)
 			frame.Shock[i] = m_ShockData[i];
 		for (uint32_t i = 0; i < m_RectCount; i++)
@@ -720,19 +830,32 @@ namespace Game
 		frame.Stat0 = glm::vec4(float(m_Stat.Mode), statueAge, m_Stat.Mode == 2 ? m_Clock - m_Stat.Collapse : 0.0f, StatueBuild);
 		frame.Stat1 = glm::vec4(m_Stat.Base, StatueScale);
 		frame.Stat2 = glm::vec4(0.5f + 0.1f * statueAge, 256.0f, float(m_Stat.Kind), backHeight);
-		frame.Stat3 = glm::vec4(statueHeights, Smooth(0.6f, 4.5f, m_Clock - m_IntroTime), 0.0f);
+		frame.Stat3 = glm::vec4(statueHeights, Smooth(0.6f, 4.5f, m_Clock - m_IntroTime), causticK);
 		frame.Fig0 = glm::vec4(float(m_Fig.Kind), m_Fig.Centre, FigureScale);
-		frame.Fig1 = glm::vec4(0.0f, 1.0f, m_Clock - m_Fig.Start, 0.018f);
+		frame.Fig1 = glm::vec4(mirrorOn ? mirrorK : 0.0f, 1.0f, m_Clock - m_Fig.Start, 0.018f);
 		for (int i = 0; i < 4; i++)
 			frame.Src[i] = m_Sources[i];
 		frame.Wave = glm::vec4(m_Gamma, 400.0f, m_LockRate, SimDt);
+		frame.Attract = glm::vec4(m_Plough, m_Attract, 0.025f + 0.04f * Smooth(0.0f, 6.0f, m_AttractHold));
+		frame.Wave2 = glm::vec4(m_WaveNoise, m_Even);
 		const float heightK = m_ResetHeight ? 1.0f : 1.0f - std::pow(0.8f, dt * 60.0f);
 		m_ResetHeight = false;
 		m_FrameBuffer->Write(frameIndex, &frame, sizeof(frame));
 		const Rdn::BufferWrite frameWrite(0, Rdn::DescriptorType::StorageBuffer, m_FrameBuffer->GetHandle(), m_FrameBuffer->GetOffset(frameIndex), sizeof(Frame));
+		Frame mirror = frame;
+		const glm::vec3 flip(1.0f, -1.0f, 1.0f);
+		mirror.CamPos = glm::vec4(camera.Pos * flip, m_Clock);
+		mirror.CamRight = glm::vec4(camera.Right * flip, camera.Tan.x);
+		mirror.CamUp = glm::vec4(camera.Up * flip, camera.Tan.y);
+		mirror.CamFwd = glm::vec4(camera.Fwd * flip, aspect);
+		m_MirrorFrame->Write(frameIndex, &mirror, sizeof(mirror));
+		const Rdn::BufferWrite mirrorWrite(0, Rdn::DescriptorType::StorageBuffer, m_MirrorFrame->GetHandle(), m_MirrorFrame->GetOffset(frameIndex), sizeof(Frame));
 
 		const Rdn::RGBuffer grains = graph.ImportBuffer("Table grains", m_Grains.get());
 		const Rdn::RGBuffer draws = graph.ImportBuffer("Table grain draws", m_Draws.get());
+		const Rdn::RGBuffer orient = graph.ImportBuffer("Table grain orientation", m_Orient.get());
+		const Rdn::RGBuffer visible = graph.ImportBuffer("Table visible grains", m_Visible.get());
+		const Rdn::RGBuffer drawArgs = graph.ImportBuffer("Table grain draw args", m_DrawArgs.get());
 		const Rdn::RGBuffer wave = graph.ImportBuffer("Table wave", m_WaveState.get());
 		const Rdn::RGBuffer globals = graph.ImportBuffer("Table globals", m_Globals.get());
 		const Rdn::RGBuffer splats = graph.ImportBuffer("Table splats", m_Splats.get());
@@ -776,6 +899,7 @@ namespace Game
 					{
 						builder.UseBuffer(wave, Rdn::RGBufferUsage::TransferDst);
 						builder.UseBuffer(splats, Rdn::RGBufferUsage::TransferDst);
+						builder.UseBuffer(orient, Rdn::RGBufferUsage::TransferDst);
 						for (Rdn::RGImage image : { height0, height1, height4, figure })
 							builder.UseImage(image, Rdn::RGImageUsage::TransferDst);
 						builder.NeverCull();
@@ -784,6 +908,7 @@ namespace Game
 					{
 						cmd.FillBuffer(m_WaveState->GetHandle(), 0u);
 						cmd.FillBuffer(m_Splats->GetHandle(), 0u);
+						cmd.FillBuffer(m_Orient->GetHandle(), 0u);
 						for (Rdn::RGImage image : { height0, height1, height4, figure })
 							cmd.ClearColorImage(context.GetImage(image), { 0.0f, 0.0f, 0.0f, 0.0f }, Rdn::ImageLayout::TransferDstOptimal);
 					});
@@ -1019,11 +1144,28 @@ namespace Game
 						cmd.DispatchThreads(m_CausticPass, std::min(grainCount, StatueSlots));
 					});
 		}
+		graph.AddPass("Table draw reset", Rdn::PassType::Transfer,
+			[&](Rdn::PassBuilder& builder)
+			{
+				builder.UseBuffer(drawArgs, Rdn::RGBufferUsage::TransferDst);
+			},
+			[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext&)
+			{
+				constexpr uint64_t Stride = sizeof(Rdn::DrawIndirectCommand);
+				for (uint64_t i = 0; i < 2; i++)
+				{
+					cmd.FillBuffer(m_DrawArgs->GetHandle(), 6u, i * Stride, 4);
+					cmd.FillBuffer(m_DrawArgs->GetHandle(), 0u, i * Stride + 4, Stride - 4);
+				}
+			});
 		graph.AddPass("Table grain prep", Rdn::PassType::Compute,
 			[&](Rdn::PassBuilder& builder)
 			{
 				builder.UseBuffer(grains, Rdn::RGBufferUsage::StorageRead);
 				builder.UseBuffer(draws, Rdn::RGBufferUsage::StorageReadWrite);
+				builder.UseBuffer(orient, Rdn::RGBufferUsage::StorageReadWrite);
+				builder.UseBuffer(visible, Rdn::RGBufferUsage::StorageWrite);
+				builder.UseBuffer(drawArgs, Rdn::RGBufferUsage::StorageReadWrite);
 				builder.UseBuffer(statue, Rdn::RGBufferUsage::StorageRead);
 				builder.UseBuffer(caustic, Rdn::RGBufferUsage::StorageRead);
 				useHeights(builder);
@@ -1033,7 +1175,7 @@ namespace Game
 			[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
 			{
 				Rdn::DescriptorWrite writes;
-				writes.AddWrite(frameWrite).AddWrite(shadowWrite(context)).AddWrite(Storage(5, *m_Statue)).AddWrite(Storage(6, *m_Grains)).AddWrite(Storage(7, *m_Draws)).AddWrite(Storage(8, *m_Caustic));
+				writes.AddWrite(frameWrite).AddWrite(shadowWrite(context)).AddWrite(Storage(5, *m_Statue)).AddWrite(Storage(6, *m_Grains)).AddWrite(Storage(7, *m_Draws)).AddWrite(Storage(8, *m_Caustic)).AddWrite(Storage(9, *m_Orient)).AddWrite(Storage(10, *m_Visible)).AddWrite(Storage(11, *m_DrawArgs));
 				heightWrites(writes, context);
 				cmd.BindComputePipeline(m_GrainPrep->GetHandle());
 				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Compute, m_GrainPrep->GetLayout(), 0, writes);
@@ -1083,26 +1225,63 @@ namespace Game
 			{
 				builder.AddColorAttachment(raw, Rdn::AttachmentLoadOp::Load, Rdn::AttachmentStoreOp::Store);
 				builder.SetDepthAttachment(depth, Rdn::AttachmentLoadOp::Load, Rdn::AttachmentStoreOp::DontCare);
+				builder.UseBuffer(orient, Rdn::RGBufferUsage::StorageRead);
 				builder.UseBuffer(draws, Rdn::RGBufferUsage::StorageRead);
+				builder.UseBuffer(visible, Rdn::RGBufferUsage::StorageRead);
+				builder.UseBuffer(drawArgs, Rdn::RGBufferUsage::Indirect);
 			},
 			[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext&)
 			{
 				cmd.BindPipeline(m_Grain->GetHandle());
-				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Grain->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(frameWrite).AddWrite(Storage(7, *m_Draws)));
-				cmd.Draw(6, grainCount, 0, 0);
+				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Grain->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(frameWrite).AddWrite(Storage(7, *m_Draws)).AddWrite(Storage(9, *m_Orient)).AddWrite(Storage(10, *m_Visible)));
+				cmd.DrawIndirect(m_DrawArgs->GetHandle(), 0);
 			});
+		Rdn::RGImage mirrorImage = raw;
+		if (mirrorOn)
+		{
+			mirrorImage = graph.CreateImage("Table mirror", Rdn::RGImageDesc{ .Size = { size.Width, size.Height, 1 }, .Format = HdrFormat });
+			const Rdn::RGImage mirrorDepth = graph.CreateImage("Table mirror depth", Rdn::RGImageDesc{ .Size = { size.Width, size.Height, 1 }, .Format = DepthFormat });
+			graph.AddPass("Table mirror", Rdn::PassType::Graphics,
+				[&](Rdn::PassBuilder& builder)
+				{
+					builder.AddColorAttachment(mirrorImage, Rdn::AttachmentLoadOp::Clear, Rdn::AttachmentStoreOp::Store, { 0.0f, 0.0f, 0.0f, 0.0f });
+					builder.SetDepthAttachment(mirrorDepth, Rdn::AttachmentLoadOp::Clear, Rdn::AttachmentStoreOp::DontCare, 1.0f);
+					builder.UseBuffer(orient, Rdn::RGBufferUsage::StorageRead);
+					builder.UseBuffer(draws, Rdn::RGBufferUsage::StorageRead);
+					builder.UseBuffer(visible, Rdn::RGBufferUsage::StorageRead);
+					builder.UseBuffer(drawArgs, Rdn::RGBufferUsage::Indirect);
+					if (statueVisible)
+						builder.UseImage(shadow, Rdn::RGImageUsage::Sampled);
+				},
+				[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
+				{
+					if (statueVisible)
+					{
+						cmd.BindPipeline(m_StatueBack->GetHandle());
+						cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_StatueBack->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(mirrorWrite).AddWrite(shadowWrite(context)));
+						cmd.Draw(3, 1, 0, 0);
+					}
+					cmd.BindPipeline(m_Grain->GetHandle());
+					cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Grain->GetLayout(), 0, Rdn::DescriptorWrite().AddWrite(mirrorWrite).AddWrite(Storage(7, *m_Draws)).AddWrite(Storage(9, *m_Orient)).AddWrite(Storage(10, *m_Visible)));
+					cmd.DrawIndirect(m_DrawArgs->GetHandle(), sizeof(Rdn::DrawIndirectCommand));
+				});
+		}
 		const Rdn::RGImage scene = graph.CreateImage("Table reflected", full);
 		graph.AddPass("Table reflect", Rdn::PassType::Graphics,
 			[&](Rdn::PassBuilder& builder)
 			{
 				builder.AddColorAttachment(scene, Rdn::AttachmentLoadOp::DontCare, Rdn::AttachmentStoreOp::Store);
 				builder.UseImage(raw, Rdn::RGImageUsage::Sampled);
+				if (mirrorOn)
+					builder.UseImage(mirrorImage, Rdn::RGImageUsage::Sampled);
 				useHeights(builder);
+				if (shadow.Index != height4.Index)
+					builder.UseImage(shadow, Rdn::RGImageUsage::Sampled);
 			},
 			[=, this](Rdn::CommandBuffer& cmd, const Rdn::PassContext& context)
 			{
 				Rdn::DescriptorWrite writes;
-				writes.AddWrite(frameWrite).AddWrite(sampled(6, context, raw)).AddWrite(sampled(7, context, raw, true));
+				writes.AddWrite(frameWrite).AddWrite(shadowWrite(context)).AddWrite(sampled(7, context, raw, true)).AddWrite(sampled(8, context, mirrorImage));
 				heightWrites(writes, context);
 				cmd.BindPipeline(m_Reflect->GetHandle());
 				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Reflect->GetLayout(), 0, writes);
