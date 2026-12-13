@@ -45,6 +45,10 @@ namespace Game
 		LensWisp,
 		ShardObelisk,
 		Ashling,
+		IceDuelist,
+		RimeArcher,
+		Veyra,
+		Apprentice,
 		Count,
 	};
 
@@ -131,6 +135,7 @@ namespace Game
 		Vec2 CastAim;
 		float Stun = 0.0f;
 		float Chill = 0.0f;
+		float Rime = 0.0f;
 		float Slick = 0.0f;
 		float StunGuard = 0.0f;
 		float Fall = 0.0f;
@@ -172,7 +177,7 @@ namespace Game
 		float GuardLost = 0.0f;
 		float GuardIdle = 0.0f;
 		bool GuardUp = false;
-		bool SwingQueued = false;
+		bool ComboQueued = false;
 		bool Alive = true;
 		bool Airborne = false;
 		int8_t BroodSlot = -1;
@@ -199,6 +204,8 @@ namespace Game
 		float CooldownScale = 1.0f;
 		float PortalCooldown = 0.0f;
 		float Chill = 0.0f;
+		float Rime = 0.0f;
+		float FreezeGuard = 0.0f;
 		float Stun = 0.0f;
 		Vec2 Anchor;
 		float Stuck = 0.0f;
@@ -226,7 +233,7 @@ namespace Game
 		bool Shielded = false;
 		int8_t Move = -1;
 		float Recovery = 0.0f;
-		std::array<float, 8> MoveCooldowns{};
+		std::array<float, 10> MoveCooldowns{};
 		Vec2 DashDirection;
 		float DashLeft = 0.0f;
 		float DashSpeed = 0.0f;
@@ -257,6 +264,12 @@ namespace Game
 		bool Champion = false;
 		uint8_t Phase = 0;
 		float PoiseScale = 1.0f;
+		float Broken = 0.0f;
+		float BrokenSpan = 0.0f;
+		float Exposed = 0.0f;
+		float Heart = 0.0f;
+		float HeartMax = 0.0f;
+		float Shatter = 0.0f;
 		Vec2 Push;
 		uint32_t PushBy = NoPlayer;
 		float Crashed = 0.0f;
@@ -333,6 +346,7 @@ namespace Game
 	struct Projectile
 	{
 		Vec2 Velocity;
+		float Turn = 0.0f;
 		float Lifetime = 0.0f;
 		float Span = 0.0f;
 		float Radius = 0.1f;
@@ -347,6 +361,9 @@ namespace Game
 		float CritMultiplier = 1.5f;
 		float LifeSteal = 0.0f;
 		float ImpactRadius = 0.0f;
+		float Field = 0.0f;
+		float FieldTimer = 0.0f;
+		int32_t FieldDamage = 0;
 		float Chill = 0.0f;
 		float Stun = 0.0f;
 		float PvpScale = 1.0f;
@@ -362,6 +379,8 @@ namespace Game
 		uint8_t Depth = 0;
 		uint8_t Bounces = 0;
 		uint8_t Charge = 0;
+		float Arming = 0.0f;
+		bool Hunts = false;
 	};
 
 	struct Effect
@@ -406,8 +425,12 @@ namespace Game
 		uint8_t Ability = 0;
 		uint8_t Perks = 0;
 		float Lead = 0.0f;
+		float Close = 0.0f;
 		uint32_t Runes = 0;
 		uint8_t Depth = 0;
+		std::array<Entity, 2> Blades{};
+		std::array<Projectile, 2> Returning{};
+		bool Locked = false;
 	};
 
 	struct Boss

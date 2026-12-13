@@ -14,7 +14,7 @@ void main()
 	int id = gl_InstanceIndex; ivec2 c = ivec2(id % uGrainW, id / uGrainW);
 	vec4 A = Grain[2 * id], B = Grain[2 * id + 1];
 	float h = fract(float(id) * 0.6180339887), h2 = fract(float(id) * 0.7548776662 + 0.3);
-	float size = B.z, r = mix(0.0016, 0.0042, size * size) * (h2 > 0.985 ? 1.6 : 1.0);
+	float size = B.z, r = mix(0.0016, 0.0042, size * size) * (h2 > 0.985 ? 1.6 : 1.0) * uGrainR;
 	vec2 uv = A.xy * 0.5 + 0.5; float ph = pile0(uv);
 	bool gm = size < 0.08 && B.w < 0.12;
 	float y = A.z > 0.0 ? (!gm && statOn(c) ? A.z : ph + A.z) : ph - r * 0.5 * fract(h * 5.3);

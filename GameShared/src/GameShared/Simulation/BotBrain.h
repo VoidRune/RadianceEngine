@@ -172,7 +172,7 @@ namespace Game
 		bool Brace(PlayerInput& input, Vec2 threat, float until, float wear);
 		bool RaiseWard(PlayerInput& input, Vec2 threat);
 		bool FollowUp(const BotArena& arena, PlayerInput& input, BotTally& tally);
-		bool Slash(const BotArena& arena, PlayerInput& input);
+		bool PressCombo(const World& world, const BotArena& arena, PlayerInput& input);
 		bool Erupt(const BotArena& arena, PlayerInput& input);
 		bool Barrage(PlayerInput& input);
 		bool Command(PlayerInput& input);
@@ -287,6 +287,7 @@ namespace Game
 	};
 
 	BrawlSpells PickBotSpells(BotStyle style, Random& random, bool uniform);
+	AbilityId PickBotBasic(BotStyle style, Random& random, bool uniform);
 	uint32_t PickBotCard(const BrawlLoadout& loadout, BotStyle style, Random& random);
 	const char* PickBotName(uint32_t index);
 }

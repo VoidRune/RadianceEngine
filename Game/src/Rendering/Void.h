@@ -24,6 +24,7 @@ namespace Game
 		float Tilt = 0.0f;
 		glm::vec3 Gaze{ 0.0f };
 		float Gazing = 0.0f;
+		float Cosmos = 0.0f;
 		uint32_t Seed = 0;
 	};
 
@@ -50,6 +51,20 @@ namespace Game
 		float Intensity = 1.0f;
 		float Dark = 0.6f;
 		float Spin = 0.0f;
+		uint32_t Seed = 0;
+	};
+
+	struct VoidOrbit
+	{
+		glm::vec3 Center{ 0.0f };
+		glm::vec3 Normal{ 0.0f, 1.0f, 0.0f };
+		float Radius = 1.0f;
+		glm::vec3 Forward{ 1.0f, 0.0f, 0.0f };
+		glm::vec3 Core{ 0.0f };
+		float CoreRadius = 0.3f;
+		float Flow = 0.0f;
+		float Gone = 0.0f;
+		float Opacity = 1.0f;
 		uint32_t Seed = 0;
 	};
 
@@ -93,6 +108,7 @@ namespace Game
 		void Draw(const VoidSingularity& singularity);
 		void Draw(const VoidDisk& disk);
 		void Draw(const VoidShock& shock);
+		void Draw(const VoidOrbit& orbit);
 		void Draw(std::span<const VoidKnot> knots, const VoidRibbon& ribbon);
 		void Render(Rdn::RenderGraph& graph, Rdn::RGImage scene, Rdn::RGImage emission, Rdn::RGImage depth, Rdn::Extent2D extent, uint32_t frameIndex, const WorldCamera& camera);
 		uint32_t GetVertexCount() const { return m_LastVertices; }
@@ -105,6 +121,7 @@ namespace Game
 			Singularity,
 			Disk,
 			Shock,
+			Orbit,
 		};
 
 		struct QuadGpu
@@ -146,6 +163,7 @@ namespace Game
 		std::vector<VoidSingularity> m_Singularities;
 		std::vector<VoidDisk> m_Disks;
 		std::vector<VoidShock> m_Shocks;
+		std::vector<VoidOrbit> m_Orbits;
 		std::vector<VertexGpu> m_Vertices;
 		std::vector<QuadGpu> m_Quads;
 		float m_Time = 0.0f;

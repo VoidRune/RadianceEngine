@@ -15,6 +15,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <tuple>
 
 namespace Game
 {
@@ -30,7 +31,8 @@ namespace Game
 	using CardOffer = std::array<CardId, CardChoices>;
 	using BrawlSpells = std::array<AbilityId, BrawlSlots>;
 
-	inline constexpr AbilityId BrawlBasic = AbilityId::EmberBolt;
+	inline constexpr AbilityId BasicSpells[] = { AbilityId::EmberBolt, AbilityId::CrystalSword, AbilityId::FrostRift, AbilityId::DarkBolt };
+	inline constexpr AbilityId DefaultBasic = AbilityId::EmberBolt;
 	inline constexpr AbilityId BrawlSpellPool[] = {
 		AbilityId::Comet,
 		AbilityId::Warp,
@@ -39,8 +41,7 @@ namespace Game
 		AbilityId::ArcLightning,
 		AbilityId::DiamondWard,
 		AbilityId::FrostSpear,
-		AbilityId::CrystalSword,
-		AbilityId::Firebomb,
+		AbilityId::Eclipse,
 		AbilityId::ObsidianBlades,
 		AbilityId::StormStrike,
 		AbilityId::EarthSpike,
@@ -49,6 +50,11 @@ namespace Game
 		AbilityId::Ashlings,
 	};
 	inline constexpr BrawlSpells DefaultBrawlSpells = { AbilityId::ArcLightning, AbilityId::Comet, AbilityId::GlacialNova };
+
+	inline bool IsBasic(AbilityId id)
+	{
+		return std::find(std::begin(BasicSpells), std::end(BasicSpells), id) != std::end(BasicSpells);
+	}
 
 	inline bool IsBrawlSpell(AbilityId id)
 	{
@@ -67,6 +73,14 @@ namespace Game
 		return true;
 	}
 
+	inline bool ChooseSpell(AbilityId& basic, BrawlSpells& spells, uint32_t slot, AbilityId spell)
+	{
+		if (!IsBasic(spell))
+			return AssignSpell(spells, slot, spell);
+		basic = spell;
+		return true;
+	}
+
 	inline constexpr float DummyRadius = 0.36f;
 	inline constexpr int32_t DummyHealth = 100;
 	inline constexpr float DummyBurnPerSecond = 60.0f;
@@ -81,6 +95,7 @@ namespace Game
 
 	struct BrawlLoadout
 	{
+		AbilityId Basic = DefaultBasic;
 		BrawlSpells Spells = DefaultBrawlSpells;
 		CardMask Cards = 0;
 		CardOffer Offer{ CardId::Count, CardId::Count, CardId::Count };
@@ -162,21 +177,65 @@ namespace Game
 	inline constexpr float PushStop = 0.25f;
 	inline constexpr float MaxPush = 42.0f;
 	inline constexpr float PushStagger = 12.0f;
-	inline constexpr AbilityId SwordSwings[] = { AbilityId::CrystalSword, AbilityId::SwordSweep, AbilityId::SwordCleave };
-	inline constexpr uint8_t SwordFollowUps = uint8_t(std::size(SwordSwings) - 1);
-	inline constexpr float SwordWindow = 0.75f;
-	inline constexpr float SwordGap = 0.28f;
+
+	struct ComboDef
+	{
+		std::array<AbilityId, 3> Steps{};
+		float Gap = 0.0f;
+		float Window = 0.0f;
+		bool Hastens = false;
+	};
+
+	inline constexpr ComboDef Combos[] = {
+		{ { AbilityId::EmberBolt, AbilityId::EmberBolt, AbilityId::EmberFlare }, 0.4f, 0.8f, true },
+		{ { AbilityId::CrystalSword, AbilityId::SwordSweep, AbilityId::SwordCleave }, 0.28f, 0.47f, false },
+	};
+	inline constexpr uint8_t ComboFollowUps = uint8_t(std::tuple_size_v<decltype(ComboDef::Steps)> - 1);
+
+	inline constexpr const ComboDef* FindCombo(AbilityId root)
+	{
+		for (const ComboDef& combo : Combos)
+			if (combo.Steps[0] == root)
+				return &combo;
+		return nullptr;
+	}
+
+	inline constexpr AbilityId ComboStep(AbilityId root, uint8_t charges)
+	{
+		const ComboDef* combo = FindCombo(root);
+		return combo ? combo->Steps[ComboFollowUps + 1u - std::clamp<uint8_t>(charges, 1, ComboFollowUps)] : root;
+	}
+
+	inline constexpr AbilityId ComboFinisher(AbilityId root)
+	{
+		return ComboStep(root, 1);
+	}
+
+	inline constexpr bool IsFinisher(AbilityId id)
+	{
+		for (const ComboDef& combo : Combos)
+			if (combo.Steps.back() == id)
+				return true;
+		return false;
+	}
+
+	inline AbilityId BoltOf(AbilityId basic)
+	{
+		return basic != AbilityId::DarkBolt && GetAbility(basic).Kind == AbilityKind::Projectile ? basic : DefaultBasic;
+	}
+
+	inline constexpr float RimeMoveScale = 0.8f;
+	inline constexpr float DarkFieldStep = 0.2f;
+	inline constexpr float DarkFieldFirst = 0.05f;
+	inline constexpr float DarkFieldRime = 0.45f;
+	inline constexpr uint32_t ComboEvery = uint32_t(ComboFollowUps) + 1u;
+
 	inline constexpr float SwordStrike = 0.14f;
 	inline constexpr float SwordLungeInput = 0.2f;
 	inline constexpr float SwordLungeCone = 0.4f;
 	inline constexpr float SwordBreakPush = 4.0f;
 	inline constexpr float SwordMinLunge = 0.3f;
 	inline constexpr float SwordStandoff = 1.0f;
-
-	inline constexpr AbilityId FollowUpSwing(uint8_t charges)
-	{
-		return SwordSwings[SwordFollowUps + 1u - std::clamp<uint8_t>(charges, 1, SwordFollowUps)];
-	}
 
 	inline constexpr uint8_t AshlingBrood = 3;
 	inline constexpr float AshlingRadius = 0.3f;
@@ -260,6 +319,7 @@ namespace Game
 	inline constexpr float SpearFullRange = 7.5f;
 	inline constexpr float SpearFullRadius = 0.38f;
 	inline constexpr float SpearFullPush = 24.0f;
+	inline constexpr int32_t SpearTapDamage = 8;
 	inline constexpr int32_t SpearFullDamage = 22;
 	inline constexpr float SpearFullChill = 2.2f;
 	inline constexpr uint8_t SpearFullPierce = 2;
@@ -268,6 +328,10 @@ namespace Game
 	inline constexpr int32_t SpearBurstDamage = 10;
 	inline constexpr float SpearBurstPush = 10.0f;
 	inline constexpr float SpearBurstChill = 1.0f;
+	inline constexpr float SpearPinReach = 2.0f;
+	inline constexpr float SpearPinCarry = 0.1f;
+	inline constexpr float SpearPinSeconds = 0.5f;
+	inline constexpr float SpearPinEnemySeconds = 0.9f;
 	inline constexpr float FireballFullSpeed = 12.0f;
 	inline constexpr float FireballFullRange = 7.0f;
 	inline constexpr float FireballFullRadius = 0.56f;
@@ -289,7 +353,19 @@ namespace Game
 	inline constexpr float DiamondWardShatterSeconds = 0.5f;
 	inline constexpr float SpikeAimDeadzone = 0.35f;
 	inline constexpr float SpikeGroundStep = 0.2f;
-	inline constexpr float FirebombSkipDistance = 2.0f;
+	inline constexpr AbilityId EclipseBlades[] = { AbilityId::EclipseSun, AbilityId::EclipseMoon };
+	inline constexpr float EclipseBow = 0.6f;
+	inline constexpr float EclipseNearest = 0.25f;
+	inline constexpr float EclipseLaunchSeconds = 0.1f;
+	inline constexpr float EclipseSecondsPerMeter = 0.063f;
+	inline constexpr float EclipseCloseSeconds = 0.08f;
+	inline constexpr float EclipseClosePerMeter = 0.0185f;
+	inline constexpr float EclipseCore = 0.5f;
+	inline constexpr float EclipseOuterDamage = 0.4f;
+	inline constexpr float EclipseOuterPush = 0.6f;
+	inline constexpr float EclipseOvershoot = 0.15f;
+	inline constexpr float EclipseMeet = 1.0f;
+	inline constexpr float EclipseEnemyStun = 0.35f;
 	inline constexpr uint32_t ObsidianVolley = 7;
 	inline constexpr float ObsidianSpread = 0.56f;
 	inline constexpr float ObsidianFlare = 1.35f;
@@ -370,6 +446,63 @@ namespace Game
 	inline constexpr float HallRingClosing = 8.0f;
 	inline constexpr float HallRingOuter = 20.0f;
 	inline constexpr float HallRingInner = 6.4f;
+
+	struct EclipseArc
+	{
+		Vec2 Start;
+		Vec2 Velocity;
+		float Turn = 0.0f;
+		float Seconds = 0.0f;
+	};
+
+	inline float EclipseSeconds(float distance)
+	{
+		return EclipseLaunchSeconds + distance * EclipseSecondsPerMeter;
+	}
+
+	inline float EclipseClose(float distance)
+	{
+		return EclipseCloseSeconds + distance * EclipseClosePerMeter;
+	}
+
+	inline float EclipseSpan(float distance)
+	{
+		return EclipseSeconds(distance) + EclipseClose(distance);
+	}
+
+	inline float EclipseDistance(float span)
+	{
+		return std::max((span - EclipseLaunchSeconds - EclipseCloseSeconds) / (EclipseSecondsPerMeter + EclipseClosePerMeter), EclipseNearest);
+	}
+
+	inline Vec2 EclipseTarget(Vec2 origin, Vec2 target, Vec2 direction)
+	{
+		return Length(target - origin) >= EclipseNearest ? target : origin + Normalize(direction) * EclipseNearest;
+	}
+
+	inline Vec2 EclipsePoint(Vec2 from, Vec2 to, bool left, float t)
+	{
+		const Vec2 across = to - from;
+		const float distance = std::max(Length(across), 0.1f);
+		const Vec2 axis = across / distance;
+		const float heading = EclipseBow * (1.0f - 2.0f * t);
+		const float radius = distance / (2.0f * std::sin(EclipseBow));
+		return from + axis * ((std::sin(EclipseBow) - std::sin(heading)) * radius) + Perpendicular(axis) * ((std::cos(heading) - std::cos(EclipseBow)) * radius * (left ? 1.0f : -1.0f));
+	}
+
+	inline EclipseArc GetEclipseArc(Vec2 from, Vec2 to, bool left, float offset)
+	{
+		const float distance = std::max(Length(to - from), 0.1f);
+		const float length = distance * EclipseBow / std::sin(EclipseBow);
+		const float start = std::min(offset / length, 0.3f);
+		const float side = left ? 1.0f : -1.0f;
+		EclipseArc arc;
+		arc.Seconds = EclipseSeconds(distance);
+		arc.Start = EclipsePoint(from, to, left, start);
+		arc.Velocity = FromAngle(AngleOf(to - from) + side * EclipseBow * (1.0f - 2.0f * start)) * (length * (1.0f - start) / arc.Seconds);
+		arc.Turn = -side * 2.0f * EclipseBow * (1.0f - start) / arc.Seconds;
+		return arc;
+	}
 
 	inline float BrawlStartRadius(uint32_t players, BrawlShape shape = BrawlShape::Disc)
 	{
@@ -804,6 +937,11 @@ namespace Game
 		float Blast = 0.0f;
 	};
 
+	inline float SpearDamageScale(float power, int32_t tap)
+	{
+		return (float(tap) + float(SpearFullDamage - tap) * std::clamp(power, 0.0f, 1.0f)) / float(std::max(GetAbility(AbilityId::FrostSpear).BrawlDamage, 1));
+	}
+
 	inline ChargedShot SpearShot(float power)
 	{
 		const AbilityDef& spear = GetAbility(AbilityId::FrostSpear);
@@ -814,7 +952,7 @@ namespace Game
 			.Range = mix(spear.ProjectileRange, SpearFullRange),
 			.Radius = mix(spear.ProjectileRadius, SpearFullRadius),
 			.Push = mix(spear.Push, SpearFullPush),
-			.DamageScale = mix(float(spear.BrawlDamage), float(SpearFullDamage)) / float(std::max(spear.BrawlDamage, 1)),
+			.DamageScale = SpearDamageScale(p, SpearTapDamage),
 			.Chill = mix(spear.Chill, SpearFullChill),
 			.Pierce = p >= 0.999f ? SpearFullPierce : uint8_t(0),
 			.Size = mix(1.0f, SpearFullSize),
@@ -882,6 +1020,12 @@ namespace Game
 		return ChargedShotOf(ability, charge).Range;
 	}
 
+	inline float BrawlCooldownOf(AbilityId id)
+	{
+		const AbilityDef& def = GetAbility(id);
+		return def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown;
+	}
+
 	inline SkillTraits MakeBrawlSkill(AbilityId id, float cooldownScale)
 	{
 		const AbilityDef& def = GetAbility(id);
@@ -890,7 +1034,7 @@ namespace Game
 		skill.Usable = true;
 		skill.CastTime = def.CastTime;
 		skill.ChargeTime = def.ChargeTime;
-		skill.Cooldown = (def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown) * cooldownScale;
+		skill.Cooldown = BrawlCooldownOf(id) * cooldownScale;
 		skill.MoveScale = def.CastMove;
 		skill.ManaCost = def.BrawlMana;
 		if (def.Kind == AbilityKind::Ward)
@@ -931,7 +1075,7 @@ namespace Game
 		if (id >= AbilityId::Count)
 			return false;
 		const AbilityId spell = CreditOf(id);
-		return spell != AbilityId::CrystalSword && spell != AbilityId::Ashlings && GetAbility(spell).Spell && IsAreaSpell(spell);
+		return !IsBasic(spell) && spell != AbilityId::Ashlings && GetAbility(spell).Spell && IsAreaSpell(spell);
 	}
 
 	inline void ApplyApex(PlayerTraits& traits, CardMask cards)
@@ -1045,15 +1189,15 @@ namespace Game
 		traits.OverloadEvery = HasCard(loadout.Cards, CardId::Overload) ? OverloadEvery : uint8_t(0);
 		traits.CritChance = HasCard(loadout.Cards, CardId::Precise) ? PreciseChance : 0.0f;
 		traits.CritMultiplier = PreciseMultiplier;
-		traits.Skills[0] = MakeBrawlSkill(BrawlBasic, 1.0f);
+		traits.Skills[0] = MakeBrawlSkill(loadout.Basic, 1.0f);
+		if (loadout.Basic == AbilityId::CrystalSword && HasCard(loadout.Cards, CardId::ColossusBlade))
+		{
+			traits.Skills[0].AreaScale = GrowArea(traits.Skills[0].AreaScale, ColossusArea);
+			traits.Skills[0].CastTime *= ColossusPace;
+		}
 		for (uint32_t i = 0; i < BrawlSlots; i++)
 		{
 			traits.Skills[i + 1] = IsBrawlSpell(loadout.Spells[i]) ? MakeBrawlSkill(loadout.Spells[i], 1.0f) : SkillTraits{};
-			if (loadout.Spells[i] == AbilityId::CrystalSword && HasCard(loadout.Cards, CardId::ColossusBlade))
-			{
-				traits.Skills[i + 1].AreaScale = GrowArea(traits.Skills[i + 1].AreaScale, ColossusArea);
-				traits.Skills[i + 1].CastTime *= ColossusPace;
-			}
 			if (loadout.Spells[i] == AbilityId::EarthSpike && HasCard(loadout.Cards, CardId::StoneBarrage))
 			{
 				traits.Skills[i + 1].Recasts = BarrageCharges;
@@ -1083,7 +1227,7 @@ namespace Game
 
 	inline bool NeedsChosenSpell(const CardDef& card)
 	{
-		return (card.Kind == CardKind::Upgrade && card.Spell != BrawlBasic) || card.Needs != AbilityId::Count;
+		return (card.Kind == CardKind::Upgrade && !IsBasic(card.Spell)) || card.Needs != AbilityId::Count;
 	}
 
 	inline BrawlSpells DealSpells(Random& random)
@@ -1113,12 +1257,12 @@ namespace Game
 			return false;
 		if (card.NeedsCard != CardId::Count && !HasCard(loadout.Cards, card.NeedsCard))
 			return false;
-		const auto owns = [&](AbilityId spell) { return spell != AbilityId::Count && std::find(loadout.Spells.begin(), loadout.Spells.end(), spell) != loadout.Spells.end(); };
+		const auto owns = [&](AbilityId spell) { return spell != AbilityId::Count && (spell == loadout.Basic || std::find(loadout.Spells.begin(), loadout.Spells.end(), spell) != loadout.Spells.end()); };
 		if (card.Needs != AbilityId::Count && !owns(card.Needs) && !owns(card.NeedsAlt))
 			return false;
 		if (card.Kind != CardKind::Upgrade)
 			return true;
-		if (card.Spell != BrawlBasic && std::find(loadout.Spells.begin(), loadout.Spells.end(), card.Spell) == loadout.Spells.end())
+		if (!owns(card.Spell))
 			return false;
 		uint32_t owned = 0;
 		for (const CardDef& other : Cards)

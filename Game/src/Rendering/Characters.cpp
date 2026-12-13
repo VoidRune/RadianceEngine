@@ -302,6 +302,16 @@ namespace Game
 		Attach(enemy(EntityKind::GeodeBrute, "Skeleton_Warrior_", 1.12f, Stance::Heavy), "Skeleton_Axe", rightHand);
 		enemy(EntityKind::MirrorMoth, "Skeleton_Minion_", 0.68f, Stance::Light);
 		Attach(enemy(EntityKind::LensWisp, "Skeleton_Mage_", 0.7f, Stance::Light), "Skeleton_Staff", rightHand);
+		Attach(enemy(EntityKind::IceDuelist, "Skeleton_Warrior_", 0.82f, Stance::Heavy), "Skeleton_Blade", rightHand);
+		Attach(enemy(EntityKind::RimeArcher, "Skeleton_Rogue_", 0.8f, Stance::Light), "Skeleton_Staff", rightHand);
+		if (m_Outfits[size_t(Outfit::Frostwarden)])
+		{
+			PlayerLook veyra;
+			veyra.Style.Body = Outfit::Frostwarden;
+			veyra.Style.Cast = Focus::Staff;
+			m_Enemies[EntityKind::Veyra] = ForPlayer(veyra);
+		}
+		m_Enemies[EntityKind::Apprentice] = ForPlayer(PlayerLook{});
 	}
 
 	float CharacterLibrary::TopOf(const CharacterLook& look) const
@@ -484,6 +494,12 @@ namespace Game
 		{
 		case AbilityId::EmberBolt:
 			return { .Windup = Anim::CastFlick, .Variants = 3 };
+		case AbilityId::EmberFlare:
+			return { Anim::CastPush };
+		case AbilityId::FrostRift:
+			return { Anim::CastHeave };
+		case AbilityId::DarkBolt:
+			return { Anim::CastPush };
 		case AbilityId::FrostSpear:
 			return { .Windup = Anim::CastJavelin, .Hold = true, .HoldAt = 0.77f, .HoldReach = 0.16f };
 		case AbilityId::PurpleFireball:
@@ -504,8 +520,8 @@ namespace Game
 			return { Anim::CastGrasp };
 		case AbilityId::Chronobreak:
 			return { .Windup = Anim::CastGrasp, .Hold = true, .HoldAt = 1.0f, .HoldReach = 0.9f };
-		case AbilityId::Firebomb:
-			return { Anim::CastLob };
+		case AbilityId::Eclipse:
+			return { Anim::CastGrasp };
 		case AbilityId::StormStrike:
 			return { Anim::CastSmite };
 		case AbilityId::EarthSpike:

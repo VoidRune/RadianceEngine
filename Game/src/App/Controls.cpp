@@ -37,6 +37,7 @@ namespace Game
 			{ "Spellbook", "Spellbook", "WORLD", Bind(KeyCode::B, KeyCode::I, GamepadButton::DpadLeft) },
 			{ "ActMap", "Act map (Shardfall)", "WORLD", Bind(KeyCode::M, NoKey, GamepadButton::DpadRight) },
 			{ "Grimoire", "Grimoire (Shardfall)", "WORLD", Bind(KeyCode::G, NoKey, GamepadButton::DpadDown) },
+			{ "Upgrades", "Choose upgrades (Shardfall)", "WORLD", Bind(KeyCode::C, NoKey, GamepadButton::RightThumb) },
 			{ "PickCard1", "Pick the first card", "CARDS", Bind(KeyCode::Key1) },
 			{ "PickCard2", "Pick the second card", "CARDS", Bind(KeyCode::Key2) },
 			{ "PickCard3", "Pick the third card", "CARDS", Bind(KeyCode::Key3) },

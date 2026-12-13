@@ -37,6 +37,7 @@ namespace Game
 		void Socket(Vec2 position);
 		void Roof(const TileRect& area, float height);
 		void SetRounded();
+		void SetFloating(std::vector<std::vector<TileCoord>> spans);
 		void SetRotunda(Rotunda hall);
 		const Level& GetLevel() const { return m_Level; }
 		Level Finish();

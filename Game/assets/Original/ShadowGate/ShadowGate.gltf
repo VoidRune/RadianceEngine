@@ -1,0 +1,325 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v4.5.49",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0,
+    1
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "Frame"
+  },
+  {
+   "mesh": 1,
+   "name": "Shards"
+  }
+ ],
+ "materials": [
+  {
+   "name": "GateStone",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicRoughnessTexture": {
+     "index": 2
+    },
+    "roughnessFactor": 1.0,
+    "metallicFactor": 1.0
+   },
+   "occlusionTexture": {
+    "index": 2
+   }
+  },
+  {
+   "emissiveFactor": [
+    0.3,
+    0.2,
+    0.85
+   ],
+   "emissiveTexture": {
+    "index": 3
+   },
+   "name": "GateShard",
+   "normalTexture": {
+    "index": 4
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 5
+    },
+    "metallicRoughnessTexture": {
+     "index": 6
+    },
+    "roughnessFactor": 1.0,
+    "metallicFactor": 1.0
+   },
+   "occlusionTexture": {
+    "index": 6
+   },
+   "extensions": {
+    "KHR_materials_emissive_strength": {
+     "emissiveStrength": 1.1
+    },
+    "KHR_materials_diffuse_transmission": {
+     "diffuseTransmissionFactor": 0.5,
+     "diffuseTransmissionTexture": {
+      "index": 7
+     }
+    }
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Frame",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "Shards",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  },
+  {
+   "sampler": 0,
+   "source": 4
+  },
+  {
+   "sampler": 0,
+   "source": 5
+  },
+  {
+   "sampler": 0,
+   "source": 6
+  },
+  {
+   "source": 7,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/png",
+   "name": "ShadowGate_GateStone_normal.png",
+   "uri": "ShadowGate_GateStone_normal.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "ShadowGate_GateStone_albedo.png",
+   "uri": "ShadowGate_GateStone_albedo.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "ShadowGate_GateStone_orm.png",
+   "uri": "ShadowGate_GateStone_orm.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "ShadowGate_GateShard_emit.png",
+   "uri": "ShadowGate_GateShard_emit.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "ShadowGate_GateShard_normal.png",
+   "uri": "ShadowGate_GateShard_normal.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "ShadowGate_GateShard_albedo.png",
+   "uri": "ShadowGate_GateShard_albedo.png"
+  },
+  {
+   "mimeType": "image/png",
+   "name": "ShadowGate_GateShard_orm.png",
+   "uri": "ShadowGate_GateShard_orm.png"
+  },
+  {
+   "uri": "ShadowGate_GateShard_thin.png"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 5727,
+   "max": [
+    2.221898317337036,
+    3.738018035888672,
+    0.42152202129364014
+   ],
+   "min": [
+    -2.2965333461761475,
+    -0.062266796827316284,
+    -0.6771459579467773
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 5727,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 5727,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 16770,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1008,
+   "max": [
+    2.184701442718506,
+    4.663117408752441,
+    0.5226906538009644
+   ],
+   "min": [
+    -2.134404182434082,
+    -0.07525642216205597,
+    -0.49262627959251404
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1008,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1008,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5123,
+   "count": 1374,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 68724,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 68724,
+   "byteOffset": 68724,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 45816,
+   "byteOffset": 137448,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 33540,
+   "byteOffset": 183264,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 12096,
+   "byteOffset": 216804,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 12096,
+   "byteOffset": 228900,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 8064,
+   "byteOffset": 240996,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 2748,
+   "byteOffset": 249060,
+   "target": 34963
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 251808,
+   "uri": "ShadowGate.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_diffuse_transmission",
+  "KHR_materials_emissive_strength"
+ ]
+}

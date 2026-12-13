@@ -363,9 +363,17 @@ namespace Game
 		m_Layout = MakeLakeLayout(level.Seed);
 		m_ShoreLevel.Build(level);
 		m_GraveSide = 1.0f;
+		m_Grave = false;
+		m_Harbor = false;
 		for (const PlacedProp& prop : level.Props)
+		{
 			if (prop.Id == PropId::GraveSkull)
+			{
 				m_GraveSide = prop.Position.x < m_Center.x ? 1.0f : -1.0f;
+				m_Grave = true;
+			}
+			m_Harbor = m_Harbor || prop.Id == PropId::HarborPier;
+		}
 		BuildTrench();
 		BuildRoute();
 		BuildBed(renderer, level);
@@ -1628,10 +1636,13 @@ namespace Game
 		const float graveX = side * LakeGraveX;
 		const glm::vec3 ribAt(graveX, LakeWaterLine + 0.3f, LakeGraveZ + 1.1f);
 		const glm::vec3 skullAt(graveX - side * 9.0f, LakeWaterLine + 1.95f, LakeGraveZ + LakeSkullZ);
-		above("Leviathan/Ribcage", ribAt, side > 0.0f ? -HalfPi - 0.07f : HalfPi + 0.07f, LakeGraveScale, 0.0f, 0.05f * side, true, glm::vec4(1.55f, 1.5f, 1.4f, 0.0f));
-		above("Leviathan/RibIce", ribAt, side > 0.0f ? -HalfPi - 0.07f : HalfPi + 0.07f, LakeGraveScale, 0.0f, 0.05f * side, false);
-		above("Leviathan/Skull", skullAt, side > 0.0f ? 2.55f : -2.55f, LakeSkullScale, 0.05f, 0.13f * side, true, glm::vec4(1.55f, 1.5f, 1.4f, 0.0f));
-		above("Leviathan/SkullIce", skullAt, side > 0.0f ? 2.55f : -2.55f, LakeSkullScale, 0.05f, 0.13f * side, false);
+		if (m_Grave)
+		{
+			above("Leviathan/Ribcage", ribAt, side > 0.0f ? -HalfPi - 0.07f : HalfPi + 0.07f, LakeGraveScale, 0.0f, 0.05f * side, true, glm::vec4(1.55f, 1.5f, 1.4f, 0.0f));
+			above("Leviathan/RibIce", ribAt, side > 0.0f ? -HalfPi - 0.07f : HalfPi + 0.07f, LakeGraveScale, 0.0f, 0.05f * side, false);
+			above("Leviathan/Skull", skullAt, side > 0.0f ? 2.55f : -2.55f, LakeSkullScale, 0.05f, 0.13f * side, true, glm::vec4(1.55f, 1.5f, 1.4f, 0.0f));
+			above("Leviathan/SkullIce", skullAt, side > 0.0f ? 2.55f : -2.55f, LakeSkullScale, 0.05f, 0.13f * side, false);
+		}
 		const char* slabs[] = { "Abyss/IceSlab_A", "Abyss/IceSlab_B", "Abyss/IceSlab_C" };
 		for (const PlacedProp& prop : level.Props)
 			if (prop.Id == PropId::GraveSlab || prop.Id == PropId::GraveShard)
@@ -1755,6 +1766,8 @@ namespace Game
 
 	float LakeArt::BankRim(Vec2 p) const
 	{
+		if (!m_Grave)
+			return -1e6f;
 		const Vec2 offset = p - (m_Center + Vec2(m_GraveSide * LakeBankX, LakeBankZ));
 		const float metric = std::sqrt(offset.x * offset.x / (LakeBankHalfX * LakeBankHalfX) + offset.y * offset.y / (LakeBankHalfZ * LakeBankHalfZ));
 		const float broad = Noise2(p * 0.31f, 0xF113u);
@@ -2001,6 +2014,8 @@ namespace Game
 
 	void LakeArt::BuildBank(WorldRenderer& renderer, const Level& level)
 	{
+		if (!m_Grave)
+			return;
 		const std::optional<uint32_t> snow = renderer.FindMaterialSlot("GroundSnow");
 		if (!snow)
 			return;
@@ -2110,6 +2125,8 @@ namespace Game
 
 	void LakeArt::BuildHarbor(WorldRenderer& renderer, const Level& level)
 	{
+		if (!m_Harbor)
+			return;
 		Rng rng{ level.Seed ^ 0x4A2Bu };
 		const float side = m_Layout.Side;
 		const auto put = [&](std::string_view name, Vec2 local, float y, float yaw, float scale, float tiltX, float tiltZ, bool above, bool under)
@@ -2487,7 +2504,7 @@ namespace Game
 				{
 					const size_t index = size_t(y) * size_t(m_Width) + size_t(x);
 					const CellCoord chunk = ChunkOf({ x, y });
-					m_Times[index] = view.Brawl ? ChunkCollapseTime(plan, chunk) : 1e6f;
+					m_Times[index] = view.Brawl ? ChunkCollapseTime(plan, chunk) : IsHazardLiquid(m_Terrains[index]) ? -1.0f : 1e6f;
 					if (m_Times[index] <= 0.0f && HoleCollapseTime(plan, ChunkSeed(chunk)) >= 0.0f)
 						m_Shelf[index] = 0.0f;
 				}

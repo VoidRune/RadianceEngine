@@ -167,6 +167,14 @@ namespace Game
 			{ Cue::MenuShock, "Sfx/Menu/Shock", 2, Interface, Flat, 0.15f, 0.0f, 0.1f, 3, 0.35f, 175 },
 			{ Cue::MenuRise, "Sfx/Menu/Rise", 0, Interface, Flat, 0.18f, 0.0f, 0.0f, 1, 0.4f, 170 },
 			{ Cue::MenuFall, "Sfx/Menu/Fall", 0, Interface, Flat, 0.17f, 0.0f, 0.0f, 1, 0.35f, 170 },
+			{ Cue::EclipseForm, "Sfx/Spell/EclipseForm", 0, World, Medium, 0.4f, 0.5f, 0.05f, 4, 0.3f, 150 },
+			{ Cue::EclipseArc, "Sfx/Spell/EclipseArc", 2, World, Medium, 0.5f, 0.7f, 0.05f, 6, 0.3f, 160 },
+			{ Cue::EclipseRiseShort, "Sfx/Spell/EclipseRiseShort", 0, World, Medium, 0.45f, 0.0f, 0.0f, 4, 0.2f, 165 },
+			{ Cue::EclipseRiseMid, "Sfx/Spell/EclipseRiseMid", 0, World, Medium, 0.45f, 0.0f, 0.0f, 4, 0.2f, 165 },
+			{ Cue::EclipseRiseLong, "Sfx/Spell/EclipseRiseLong", 0, World, Medium, 0.45f, 0.0f, 0.0f, 4, 0.2f, 165 },
+			{ Cue::EclipseBurst, "Sfx/Spell/EclipseBurst", 2, World, Wide, 0.62f, 0.5f, 0.04f, 4, 0.5f, 200 },
+			{ Cue::EclipseCore, "Sfx/Spell/EclipseCore", 2, World, Medium, 0.55f, 0.4f, 0.04f, 4, 0.35f, 195 },
+			{ Cue::EclipseBreak, "Sfx/Spell/EclipseBreak", 2, World, Medium, 0.45f, 0.8f, 0.06f, 4, 0.3f, 155 },
 		};
 
 		constexpr bool CueDefsMatchIds()

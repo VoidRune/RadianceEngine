@@ -37,3 +37,4 @@ set "ASSETS=%~dp0..\..\assets\Original"
 "%BLENDER%" --background --factory-startup --python-exit-code 1 --python "%~dp0hubcliffs.py" -- --out "%ASSETS%\HubCliffs" || exit /b 1
 "%BLENDER%" --background --factory-startup --python-exit-code 1 --python "%~dp0hubdecor.py" -- --out "%ASSETS%\HubDecor" || exit /b 1
 "%BLENDER%" --background --factory-startup --python-exit-code 1 --python "%~dp0earthspike.py" -- --out "%ASSETS%\EarthSpike" || exit /b 1
+"%BLENDER%" --background --factory-startup --python-exit-code 1 --python "%~dp0shadowgate.py" -- --out "%ASSETS%\ShadowGate" || exit /b 1

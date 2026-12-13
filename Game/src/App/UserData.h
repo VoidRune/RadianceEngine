@@ -16,4 +16,5 @@ namespace Game
 	void MigrateLegacyData(const UserPaths& paths);
 	std::filesystem::path OpenLogFile(const UserPaths& paths);
 	void InstallCrashHandler(const std::filesystem::path& directory);
+	void LowerThreadPriority();
 }

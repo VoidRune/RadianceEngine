@@ -168,6 +168,7 @@ namespace Game
 				.Flags = state.Flags,
 				.Charge = state.Charge,
 				.Ward = state.Ward,
+				.Poise = state.Poise,
 				.CastX = QuantizePosition(state.CastPoint.x),
 				.CastY = QuantizePosition(state.CastPoint.y),
 				.CastAim = QuantizeAngle(state.CastAim),
@@ -190,6 +191,7 @@ namespace Game
 				.Flags = body.Flags,
 				.Charge = body.Charge,
 				.Ward = body.Ward,
+				.Poise = body.Poise,
 				.CastPoint = { DequantizePosition(body.CastX), DequantizePosition(body.CastY) },
 				.CastAim = DequantizeAngle(body.CastAim),
 			};
@@ -202,7 +204,7 @@ namespace Game
 
 		bool SameExtras(const NetBody& a, const NetBody& b)
 		{
-			return a.Charge == b.Charge && a.Ward == b.Ward && a.CastX == b.CastX && a.CastY == b.CastY && a.CastAim == b.CastAim;
+			return a.Charge == b.Charge && a.Ward == b.Ward && a.Poise == b.Poise && a.CastX == b.CastX && a.CastY == b.CastY && a.CastAim == b.CastAim;
 		}
 
 		uint8_t HitFlags(const HitEvent& hit)
@@ -337,6 +339,7 @@ namespace Game
 			{
 				records.Write(body.Charge);
 				records.Write(body.Ward);
+				records.Write(body.Poise);
 				records.Write(body.CastX);
 				records.Write(body.CastY);
 				records.Write(body.CastAim);
@@ -510,6 +513,7 @@ namespace Game
 			{
 				body.Charge = reader.Read<uint8_t>();
 				body.Ward = reader.Read<uint8_t>();
+				body.Poise = reader.Read<uint8_t>();
 				body.CastX = reader.Read<uint16_t>();
 				body.CastY = reader.Read<uint16_t>();
 				body.CastAim = reader.Read<uint16_t>();

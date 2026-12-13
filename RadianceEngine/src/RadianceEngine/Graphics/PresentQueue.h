@@ -93,6 +93,9 @@ namespace Rdn
 		uint32_t m_Hold = 120;
 		uint32_t m_Good = 0;
 		uint32_t m_Backoff = 300;
+		uint32_t m_WaitTimeouts = 0;
+		double m_WaitSuspendedUntil = 0.0;
+		double m_WaitSuspendSeconds = 5.0;
 		float m_DisplayLatency = 0.0f;
 		float m_CostAverage = 0.0f;
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "GameShared/Content/Rift.h"
 #include "GameShared/Content/Traits.h"
 #include "GameShared/Entity/Components.h"
 #include "GameShared/Simulation/PlayerInput.h"
@@ -6,6 +7,7 @@
 #include "GameShared/World/Level.h"
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <span>
 
 namespace Game
@@ -26,8 +28,6 @@ namespace Game
 
 	inline constexpr float PortalCooldownSeconds = 0.75f;
 	inline constexpr float FallSeconds = 1.2f;
-	inline constexpr float OvercastFloor = 0.25f;
-	inline constexpr float OvercastMinimum = 0.5f;
 	inline constexpr float LiftSeconds = 0.8f;
 
 	struct CollapsePlan;
@@ -55,8 +55,8 @@ namespace Game
 		uint8_t Barraged = 0;
 		Vec2 BarragePoint;
 		uint8_t BarrageCharges = 0;
-		uint8_t Swung = 0;
-		uint8_t SwingCharges = 0;
+		uint8_t FollowUps = 0;
+		uint8_t FollowUpCharges = 0;
 		uint8_t Command = 0;
 		Vec2 CommandPoint;
 		Vec2 Direction;
@@ -71,7 +71,7 @@ namespace Game
 
 		bool HasReleased(uint32_t slot) const { return (Released & (1u << slot)) != 0; }
 		bool HasRecast(uint32_t slot) const { return (Recast & (1u << slot)) != 0; }
-		bool HasSwung(uint32_t slot) const { return (Swung & (1u << slot)) != 0; }
+		bool HasFollowUp(uint32_t slot) const { return (FollowUps & (1u << slot)) != 0; }
 		bool HasBarraged(uint32_t slot) const { return (Barraged & (1u << slot)) != 0; }
 		bool HasCommand(uint32_t slot) const { return (Command & (1u << slot)) != 0; }
 		bool Teleported() const { return Portal >= 0; }
@@ -85,19 +85,22 @@ namespace Game
 	bool AwaitsNovaRecast(const PlayerState& state, uint32_t slot);
 	bool HoldsCooldown(const PlayerState& state, uint32_t slot);
 	bool CommandsBrood(const PlayerState& state, uint32_t slot);
-	float OvercastPrice(const PlayerState& state, const PlayerTraits& traits, uint32_t slot);
-	bool CanOvercast(const PlayerState& state, const PlayerTraits& traits, uint32_t slot);
 	bool IsCharged(const SkillTraits& skill);
 	float ChargePower(const PlayerState& state, const SkillTraits& skill);
-	bool AwaitsSwing(const PlayerState& state, uint32_t slot);
-	AbilityId SwingOf(const PlayerState& state, const PlayerTraits& traits, uint32_t slot);
-	float SwingWindup(const SkillTraits& skill, AbilityId swing);
+	bool AwaitsCombo(const PlayerState& state, uint32_t slot);
+	AbilityId ComboStepOf(const PlayerState& state, const PlayerTraits& traits, uint32_t slot);
+	float ComboWindup(const SkillTraits& skill, AbilityId swing);
 	float SwordLungeDistance(AbilityId swing, float aimDistance);
 	bool InSwordCombo(const PlayerState& state, const PlayerTraits& traits);
 	void BreakSwordCombo(PlayerState& state, const PlayerTraits& traits);
+	void EndCombo(PlayerState& state);
 	Vec2 GetGroundTarget(const Level& level, Vec2 origin, Vec2 direction, float aimDistance, float range);
 	bool AimsFromPoint(AbilityId ability);
 	bool IsSpellGround(const Level& level, const ArenaState& arena, Vec2 position);
+	std::optional<Vec2> PinSpot(const Level& level, const ArenaState& arena, Vec2 position, float radius, Vec2 direction);
+	bool IsPinnable(EntityKind kind);
+	uint8_t PackPin(float distance);
+	uint8_t RiftFooting(const Level& level, const ArenaState& arena, const RiftShape& shape);
 	Vec2 GetSpikeOrigin(const Level& level, const ArenaState& arena, Vec2 origin, Vec2 direction, float aimDistance, float range);
 	Vec2 BarragePoint(const Level& level, const ArenaState& arena, Vec2 previous, Vec2 origin, Vec2 direction, float aimDistance, float range);
 	Vec2 SteerSpike(Vec2 point, Vec2 aim, Vec2 cursor);

@@ -86,7 +86,7 @@ namespace Game
 			m_Allocator.CreateComputePipeline(m_GiPipeline.get(), Rdn::ComputePipelineDesc{ .ComputeShader = m_GiShader.get(), .PushDescriptorSets = { 0 } });
 		}
 		else
-			RDN_LOG_ERROR("The global illumination variant of the lighting shader failed to compile, indirect light falls back to the sky ambient");
+			RDN_LOG_ERROR("The global illumination variant of the lighting shader failed to compile, dynamic lighting is off");
 		m_Frame = std::make_unique<Rdn::GpuRingBuffer>();
 		m_Allocator.CreateGpuRingBuffer(m_Frame.get(), Rdn::GpuRingBufferDesc{
 			.ElementSize = uint32_t(sizeof(FrameGpu)),

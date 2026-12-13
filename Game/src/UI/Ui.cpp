@@ -145,6 +145,20 @@ namespace Game
 		return *this;
 	}
 
+	UiTooltip& UiTooltip::Header(std::string text, UiColor color, CardId card)
+	{
+		Header(std::move(text), color, std::nullopt, IconFor(card));
+		Lines.back().Card = card;
+		return *this;
+	}
+
+	UiTooltip& UiTooltip::Header(std::string text, UiColor color, AbilityId spell)
+	{
+		Header(std::move(text), color, std::nullopt, IconFor(spell));
+		Lines.back().Spell = spell;
+		return *this;
+	}
+
 	UiTooltip& UiTooltip::Text(std::string text, UiColor color, float size)
 	{
 		Line& line = Lines.emplace_back();
@@ -1049,12 +1063,13 @@ namespace Game
 				{
 					const float size = lineHeight * 1.3f;
 					const UiRect marker{ x, y + (line.Height - 2.0f - size) * 0.5f, size, size };
-					if (line.Image)
+					const bool art = (line.Card && draw.Art(*line.Card, marker, { .Tier = ArtTierFor(GetCard(*line.Card).Rarity), .Chamfer = 5.0f, .Seed = float(*line.Card) * 0.6180339f })) || (line.Spell && draw.Art(*line.Spell, marker, { .Chamfer = 5.0f }));
+					if (!art && line.Image)
 					{
 						draw.Shadow(marker.Shrink(4.0f), size * 0.4f, 8.0f, WithAlpha(line.IconColor, 0.45f), { 0.0f, 0.0f });
 						draw.Image(*line.Image, marker);
 					}
-					else
+					else if (!art)
 						draw.Icon(*line.Icon, marker, { .Color = Lighten(line.IconColor, 0.25f), .ColorBottom = line.IconColor, .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
 					textX += size + 8.0f;
 				}

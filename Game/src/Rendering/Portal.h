@@ -20,6 +20,7 @@ namespace Game
 		float Intensity = 1.0f;
 		float Surge = 0.0f;
 		uint32_t Seed = 0;
+		float Style = 0.0f;
 	};
 
 	class PortalRenderer

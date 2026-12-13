@@ -126,6 +126,28 @@ vec4 Singularity(VoidQuad quad, vec2 uv, float pixelUv)
 		inside += vec3(0.42, 0.1, 0.95) * tendril * embed * (0.45 + 0.4 * glow + 0.8 * pull);
 	}
 
+	float cosmos = quad.C.w;
+	if (cosmos > 0.0 && core > 0.0)
+	{
+		float dome = sqrt(max(1.0 - r * r, 0.0));
+		vec2 sky = p / (0.55 + 0.45 * dome) + vec2(time * 0.22, seed);
+		float cloud = VoidFbm(sky * 2.1 + 1.7);
+		vec3 deep = mix(vec3(0.012, 0.003, 0.04), vec3(0.085, 0.016, 0.24), smoothstep(0.45, 0.8, cloud));
+		deep = mix(deep, vec3(0.2, 0.03, 0.27), 0.6 * smoothstep(0.55, 0.85, VoidFbm(sky * 3.3 + 9.0)));
+		for (int i = 0; i < 2; i++)
+		{
+			vec2 cells = sky * (i == 0 ? 2.6 : 5.2) + 13.0 * float(i);
+			vec2 cell = floor(cells);
+			vec2 jitter = vec2(VoidHash(cell + 3.1), VoidHash(cell + 7.7)) * 0.5 + 0.25;
+			vec2 away = fract(cells) - jitter;
+			float twinkle = 0.55 + 0.45 * sin(time * 6.0 + 40.0 * VoidHash(cell + 1.3));
+			float star = exp(-dot(away, away) * 170.0) + 0.5 * exp(-abs(away.x * away.y) * 900.0 - dot(away, away) * 26.0);
+			deep += vec3(1.1, 0.85, 1.5) * star * twinkle * step(0.45, VoidHash(cell + 11.0)) * (i == 0 ? 1.8 : 0.9);
+		}
+		deep += vec3(0.4, 0.07, 1.0) * pow(r, 8.0) * 0.6;
+		inside = mix(inside, deep, cosmos);
+	}
+
 	float rimLine = exp(-pow((r - 1.0) / (0.035 + px), 2.0));
 	vec3 rimColor = mix(vec3(0.3, 0.07, 0.78), vec3(1.25, 1.05, 1.75), point);
 	vec3 halo = rimColor * rimLine * (0.6 + 3.5 * point) * glow;
@@ -134,7 +156,7 @@ vec4 Singularity(VoidQuad quad, vec2 uv, float pixelUv)
 	float photon = exp(-pow((r - 1.07 - 0.05 * lensed) / (0.02 + 0.035 * lensed + px), 2.0)) * lensed * flicker;
 	halo += vec3(0.62, 0.48, 1.4) * photon * glow * (0.55 + 2.5 * point);
 	halo += vec3(0.2, 0.04, 0.62) * exp(-max(r - 1.0, 0.0) * 2.6) * smoothstep(0.9, 1.05, r) * 0.16 * glow;
-	halo *= 1.0 - smoothstep(0.72 * extent, extent, r);
+	halo *= (1.0 + 1.1 * cosmos) * (1.0 - smoothstep(0.72 * extent, extent, r));
 	float shadow = smoothstep(1.0 - px, 1.0 + px, r) * exp(-max(r - 1.0, 0.0) * 3.2) * 0.7 * (1.0 - point);
 	return vec4(inside * core + halo, core + shadow * (1.0 - core));
 }
@@ -218,6 +240,111 @@ vec4 Shock(VoidQuad quad, vec2 uv, float pixelUv)
 	return vec4(radiance + vec3(0.04, 0.0, 0.09) * alpha, alpha) * (intensity * window);
 }
 
+const int OrbitStrands = 3;
+
+vec4 Orbit(VoidQuad quad, vec2 uv, float pixelUv)
+{
+	float scale = quad.CenterSize.w / quad.A.x;
+	vec2 p = uv * scale;
+	float px = pixelUv * scale;
+	float r = length(p);
+	float window = 1.0 - smoothstep(scale - 0.12, scale, r);
+	if (window <= 0.0)
+		return vec4(0.0);
+	vec2 front = vec2(cos(quad.A.y), sin(quad.A.y));
+	vec2 across = vec2(-front.y, front.x);
+	float core = quad.A.z;
+	float flow = quad.A.w;
+	float gone = quad.B.y;
+	float seed = float(quad.Info.z % 101u);
+	vec2 f = vec2(dot(p, front), dot(p, across));
+	float turn = atan(p.y, p.x) / VoidTau;
+	float behind = abs(atan(f.y, f.x)) / VoidPi;
+	float side = f.y < 0.0 ? 31.0 : 0.0;
+	float tail = exp(-behind * 2.3);
+	float heat = exp(-behind * behind * 30.0);
+	float rear = smoothstep(0.36, 0.78, behind);
+	float rim = 1.0 - 0.97 * rear;
+
+	float brush = VoidLoopNoise(vec2(turn * 13.0, seed), 13.0);
+	float bristle = VoidLoopNoise(vec2(turn * 41.0, r * 30.0 + seed), 41.0);
+	float offset = r - 1.0;
+	float width = mix(0.013, 0.034, tail * tail) * (0.75 + 0.5 * brush);
+	float line = exp(-pow(offset / (width + px), 2.0)) * rim;
+	float inner = exp(-pow((offset + 0.055 + 0.03 * sin((turn + seed) * VoidTau)) / (0.011 + px), 2.0)) * smoothstep(0.35, 0.7, brush + 0.35 * tail) * rim;
+	float inside = smoothstep(0.02, -0.02, offset);
+	float depth = clamp(-offset, 0.0, 1.0);
+	float wash = exp(-depth * 9.0) * inside * rim;
+	float bloom = exp(-abs(offset) * 22.0) * rim;
+	float shade = inside * mix(1.0, smoothstep(0.0, 0.75, depth), rear);
+
+	float lane = depth / (0.05 + 0.62 * pow(behind, 0.75));
+	vec2 stream = vec2(lane * 7.5 + side + seed + 0.5 * sin(behind * 7.0 - flow * 0.8 + side), behind * 2.4 - flow * 0.5);
+	float flame = 0.58 * VoidNoise(stream) + 0.42 * VoidNoise(stream * vec2(2.9, 1.7) + 5.1);
+	float lick = smoothstep(0.53, 0.74, flame) * inside * smoothstep(0.0, 0.03, depth) * smoothstep(1.35, 0.6, lane) * smoothstep(0.015, 0.1, behind) * (1.0 - smoothstep(0.35, 0.8, behind));
+	float hotLick = pow(lick, 3.0) * exp(-behind * 2.5);
+
+	vec2 g = f - vec2(dot(quad.C.xy, front), dot(quad.C.xy, across));
+	float away = dot(g, g);
+	float psi = g.y * (1.0 - 1.25 * core * core / max(away, 1.25 * core * core));
+	float drift = 0.65 * VoidNoise(vec2(psi * 8.0 + seed, g.x * 1.5 + flow)) + 0.35 * VoidNoise(vec2(psi * 19.0 - seed, g.x * 2.4 + flow * 1.5));
+	float wake = mix(1.0, 0.4, smoothstep(-0.4, 0.5, g.x));
+	float wisp = smoothstep(0.48, 0.76, drift) * smoothstep(0.0, 0.16, depth) * smoothstep(core * core, 1.9 * core * core, away) * wake;
+	float murk = smoothstep(0.5, 0.2, drift) * inside * smoothstep(0.02, 0.2, depth);
+
+	float wing = abs(f.y);
+	float grown = smoothstep(0.0, 1.6, flow) * (1.0 - gone);
+	float strands = 0.0;
+	float hot = 0.0;
+	for (int i = 0; i < OrbitStrands; i++)
+	{
+		float k = float(i);
+		float leave = 1.08 + 0.27 * k;
+		float back = cos(leave) - f.x;
+		float reach = (1.15 - 0.17 * k) * (0.85 + 0.3 * VoidHash(vec2(side + k, seed))) * grown;
+		float along = back / max(reach, 0.01);
+		if (along <= 0.0 || along >= 1.0)
+			continue;
+		float slope = cos(leave) / sin(leave);
+		float ease = exp(-back / 0.32);
+		float sway = 0.035 * back * sin(back * 5.0 - flow * 1.7 + k * 2.1 + side);
+		float gap = (wing - sin(leave) - slope * 0.32 * (1.0 - ease) - sway) / sqrt(1.0 + slope * slope * ease * ease);
+		float thick = (0.024 - 0.004 * k) * (1.0 - 0.75 * along);
+		float pulse = 0.55 + 0.75 * VoidNoise(vec2(back * 3.2 - flow * 1.6, seed + k * 7.0 + side));
+		float strand = exp(-pow(gap / (thick + px), 2.0)) * smoothstep(0.0, 0.12, along) * (1.0 - along) * pulse;
+		strands += strand * (1.0 - 0.18 * k);
+		hot += strand * exp(-along * 4.0);
+	}
+	float lag = -f.x / max(1.08 * grown, 0.01);
+	float band = smoothstep(0.5, 0.86, wing) * smoothstep(1.2, 0.98, wing);
+	float comb = 0.6 * VoidNoise(vec2(wing * 17.0 + side + seed, f.x * 1.3 + flow * 0.9)) + 0.4 * VoidNoise(vec2(wing * 39.0 - seed, f.x * 2.1 + flow * 1.5 + side));
+	float veil = band * smoothstep(0.42, 0.78, comb) * smoothstep(-0.25, 0.2, lag) * smoothstep(1.0, 0.25, lag);
+
+	vec3 violet = vec3(0.4, 0.11, 1.15);
+	vec3 pale = vec3(1.05, 0.8, 1.75);
+	vec3 color = mix(violet, pale, 0.22 + 0.2 * tail + 0.5 * heat) * line * (0.8 + 0.35 * bristle + 0.35 * tail + 0.45 * heat);
+	color += mix(violet, pale, 0.35) * inner * (0.28 + 0.4 * tail);
+	color += violet * (bloom * (0.1 + 0.25 * tail) + wash * (0.08 + 0.14 * tail) + lick * 0.8) + pale * hotLick * 0.7;
+	color += violet * wisp * 0.42 + pale * pow(wisp, 4.0) * 0.2;
+
+	color += mix(violet, pale, 0.25) * strands * 0.85 + pale * hot * 0.25 + violet * veil * 0.38;
+
+	vec2 spark = vec2(f.x - 1.0, f.y);
+	spark.x *= spark.x < 0.0 ? 0.42 : 1.5;
+	float reach = dot(spark, spark);
+	float flare = exp(-abs(spark.x * spark.y) * 1300.0 - reach * 30.0) + exp(-reach * 420.0);
+	color += mix(violet, pale, clamp(flare * 1.6, 0.0, 1.0)) * flare * 1.25;
+
+	float ray = clamp((1.0 - f.x) / 0.62, 0.0, 1.0);
+	float beam = step(f.x, 1.0) * (1.0 - ray) * (1.0 - ray) * exp(-pow(f.y / (0.006 + 0.028 * ray * (1.0 - ray) * 4.0 + px), 2.0));
+	color += mix(violet, pale, 0.75 - 0.5 * ray) * beam * 0.9;
+
+	float alpha = shade * (0.2 + 0.16 * wash) + veil * 0.12 + strands * 0.2 + murk * 0.22 + line * 0.45 * smoothstep(0.0, 0.2, 1.0 - tail);
+	float worn = VoidLoopNoise(vec2(turn * 17.0, seed + 3.0), 17.0) * 0.6 + VoidNoise(p * 4.0 + seed) * 0.4;
+	float fade = gone > 0.0 ? (1.0 - gone) * (1.0 - gone) * mix(1.0, smoothstep(0.2, 0.75, worn), gone) : 1.0;
+	return vec4(color + vec3(0.02, 0.004, 0.05) * alpha, clamp(alpha, 0.0, 0.7)) * (quad.B.x * window * fade);
+}
+
 void main()
 {
 	VoidQuad quad = Quads[inIndex];
@@ -233,6 +360,8 @@ void main()
 			discard;
 		result = Disk(quad, inUv, inWorld, pixelUv);
 	}
+	else if (quad.Info.x == VoidOrbit)
+		result = Orbit(quad, inUv, pixelUv);
 	else
 		result = Shock(quad, inUv, pixelUv);
 	vec2 screen = gl_FragCoord.xy / pc.Screen.xy;

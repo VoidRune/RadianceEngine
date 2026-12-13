@@ -571,7 +571,7 @@ namespace Game
 	{
 		if (const std::optional<uint32_t> existing = FindEffectMesh(name))
 			return *existing;
-		m_Materials.push_back({ .Flags = 2u | 64u | (material.Translucency > 0.0f ? MaterialTranslucent : 0u), .Color = glm::vec4(material.Color, 0.0f), .Params = glm::vec4(material.Roughness, material.Translucency > 0.0f ? 1.0f : material.Metallic, 1.0f, material.Translucency), .Extra = glm::vec4(material.Emission, 0.0f) });
+		m_Materials.push_back({ .Flags = 2u | 64u | (material.Translucency > 0.0f ? MaterialTranslucent : 0u) | (material.Ice ? MaterialIce : 0u), .Color = glm::vec4(material.Color, 0.0f), .Params = glm::vec4(material.Roughness, material.Translucency > 0.0f ? 1.0f : material.Metallic, 1.0f, material.Translucency), .Extra = glm::vec4(material.Emission, 0.0f) });
 		m_MaterialsDirty = true;
 		const uint32_t mesh = AddEffectMesh(name, vertices, indices, uint32_t(m_Materials.size() - 1), flags);
 		if (material.Transmission > 0.0f && mesh < m_DrawMeshes.size() && !vertices.empty())
@@ -956,7 +956,7 @@ namespace Game
 			m_Allocator.CreateShader(m_ModelBackShader.get(), backDesc);
 		}
 		else
-			RDN_LOG_ERROR("The back face shader failed to compile, indirect light uses a fixed object thickness");
+			RDN_LOG_ERROR("The back face shader failed to compile, dynamic lighting uses a fixed object thickness");
 		Rdn::ShaderDesc xrayDesc;
 		Rdn::ShaderDesc compositeVertexDesc;
 		Rdn::ShaderDesc compositeDesc;

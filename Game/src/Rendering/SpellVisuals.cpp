@@ -17,7 +17,7 @@ namespace Game
 		constexpr glm::vec4 SpikeModelRim{ 0.16f, 0.12f, 0.08f, 0.3f };
 		constexpr glm::vec3 MeltEdge{ 0.9f, 2.4f, 4.2f };
 		constexpr glm::vec3 WardBurn{ 2.6f, 2.2f, 1.4f };
-		constexpr glm::vec3 SpellIceAbsorption{ 1.4f, 0.5f, 0.16f };
+		constexpr glm::vec3 SpellIceAbsorption{ 5.5f, 1.7f, 0.45f };
 
 		ParticleSprite Sprite(ParticleShape shape, const glm::vec3& position, float size, const glm::vec3& color)
 		{
@@ -64,73 +64,10 @@ namespace Game
 			return float(x & 0xFFFFu) / 65535.0f;
 		}
 
-		struct CrystalRing
-		{
-			float X = 0.0f;
-			float Radius = 0.0f;
-			float Twist = 0.0f;
-		};
-
 		uint32_t PackColor(const glm::vec3& color)
 		{
 			const glm::uvec3 bytes(glm::clamp(color, 0.0f, 1.0f) * 255.0f + 0.5f);
 			return bytes.x | bytes.y << 8 | bytes.z << 16 | 0xFF000000u;
-		}
-
-		void AppendCrystal(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, std::span<const CrystalRing> rings, uint32_t sides, float flatten, uint32_t seed, const glm::vec3& root, const glm::vec3& tip)
-		{
-			const auto point = [&](size_t ring, uint32_t side)
-			{
-				const CrystalRing& r = rings[ring];
-				if (r.Radius <= 0.0f)
-					return glm::vec3(r.X, 0.0f, 0.0f);
-				const float angle = (float(side) + 0.5f * float(ring % 2)) / float(sides) * 6.2832f + r.Twist;
-				const float radius = r.Radius * (0.86f + 0.28f * Unit(Mix(seed + uint32_t(ring) * 131u, side)));
-				return glm::vec3(r.X, radius * std::sin(angle) * flatten, radius * std::cos(angle));
-			};
-			const float first = rings.front().X;
-			const float last = rings.back().X;
-			const auto face = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, float along, uint32_t key)
-			{
-				glm::vec3 normal = glm::cross(b - a, c - a);
-				const float area = glm::length(normal);
-				if (area < 1e-9f)
-					return;
-				normal /= area;
-				const glm::vec3 middle = (a + b + c) / 3.0f;
-				if (glm::dot(normal, glm::vec3(0.0f, middle.y, middle.z)) < 0.0f)
-				{
-					std::swap(b, c);
-					normal = -normal;
-				}
-				const float shade = 0.82f + 0.18f * Unit(Mix(seed ^ 0x5BD1E995u, key));
-				const glm::vec3 color = glm::mix(root, tip, std::pow(std::clamp(along, 0.0f, 1.0f), 1.6f)) * shade;
-				const uint32_t base = uint32_t(vertices.size());
-				for (const glm::vec3& corner : { a, b, c })
-				{
-					ModelVertex vertex;
-					vertex.Position = corner;
-					vertex.Normal = normal;
-					vertex.Color = PackColor(color);
-					vertices.push_back(vertex);
-				}
-				indices.insert(indices.end(), { base, base + 1, base + 2 });
-			};
-			for (size_t ring = 0; ring + 1 < rings.size(); ring++)
-				for (uint32_t side = 0; side < sides; side++)
-				{
-					const uint32_t next = (side + 1) % sides;
-					const glm::vec3 a = point(ring, side);
-					const glm::vec3 b = point(ring, next);
-					const glm::vec3 c = point(ring + 1, next);
-					const glm::vec3 d = point(ring + 1, side);
-					const float along = ((rings[ring].X + rings[ring + 1].X) * 0.5f - first) / (last - first);
-					const uint32_t key = uint32_t(ring) * 64u + side;
-					if (rings[ring].Radius > 0.0f)
-						face(a, b, c, along, key * 2u);
-					if (rings[ring + 1].Radius > 0.0f)
-						face(a, c, d, along, key * 2u + 1u);
-				}
 		}
 
 		struct RockRing
@@ -268,176 +205,279 @@ namespace Game
 			}
 		}
 
-		struct IceRing
+		struct IceBody
 		{
-			float T = 0.0f;
-			float Radius = 0.0f;
-			float Slant = 0.0f;
+			glm::vec3 Base{ 0.0f };
+			glm::vec3 Axis{ 0.0f, 1.0f, 0.0f };
+			glm::vec3 Side{ 1.0f, 0.0f, 0.0f };
+			float Length = 1.0f;
+			float Flatten = 1.0f;
+			float Low = 0.0f;
+			float High = 1.0f;
+			float Soften = 0.3f;
 		};
 
-		void AppendIce(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, std::span<const IceRing> rings, const glm::vec3& base, const glm::vec3& axis, uint32_t sides, float flatten, float rime, uint32_t seed)
+		void AppendIceBody(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, std::span<const glm::vec4> cuts, const IceBody& body, uint32_t seed)
 		{
-			const glm::vec3 across = glm::normalize(glm::cross(axis, std::abs(axis.x) < 0.9f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f)));
-			const glm::vec3 depth = glm::cross(axis, across);
-			const float chisel = 6.2832f * Unit(Mix(seed, 1u));
-			const glm::vec3 lean = across * std::cos(chisel) + depth * (std::sin(chisel) * flatten);
-			const float length = rings.back().T;
-			const glm::vec3 bottom = base + axis * rings.front().T;
-			const auto point = [&](size_t ring, uint32_t side)
+			const glm::vec3 axis = glm::normalize(body.Axis);
+			const glm::vec3 side = glm::normalize(body.Side - axis * glm::dot(body.Side, axis));
+			const glm::vec3 depth = glm::cross(side, axis);
+			const uint32_t tangent = PackTangent(axis, 1.0f);
+			const float key = Unit(Mix(seed, 11u));
+			std::vector<glm::vec3> face;
+			std::vector<glm::vec3> kept;
+			for (size_t i = 0; i < cuts.size(); i++)
 			{
-				const IceRing& r = rings[ring];
-				if (r.Radius <= 0.0f)
-					return base + axis * r.T + lean * (0.3f * rings[ring - 1].Radius);
-				const uint32_t key = Mix(seed + uint32_t(ring) * 131u, side);
-				const float angle = (float(side) + 0.3f * (Unit(Mix(key, 3u)) - 0.5f)) / float(sides) * 6.2832f;
-				const float radius = r.Radius * (0.88f + 0.24f * Unit(key));
-				return base + axis * (r.T + r.Slant * std::cos(angle - chisel)) + (across * std::cos(angle) + depth * (std::sin(angle) * flatten)) * radius;
-			};
-			const auto face = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, uint32_t key, bool cap)
-			{
-				glm::vec3 normal = glm::cross(b - a, c - a);
-				const float area = glm::length(normal);
-				if (area < 1e-9f)
-					return;
-				normal /= area;
-				const glm::vec3 middle = (a + b + c) / 3.0f;
-				const glm::vec3 core = cap ? bottom + axis * (0.05f * length) : base + axis * glm::dot(middle - base, axis);
-				if (glm::dot(normal, middle - core) < 0.0f)
+				const glm::vec3 n(cuts[i]);
+				const glm::vec3 u = glm::normalize(glm::cross(n, std::abs(n.y) < 0.9f ? Up : glm::vec3(1.0f, 0.0f, 0.0f)));
+				const glm::vec3 v = glm::cross(n, u);
+				const glm::vec3 origin = n * cuts[i].w;
+				face = { origin - u * 4.0f - v * 4.0f, origin + u * 4.0f - v * 4.0f, origin + u * 4.0f + v * 4.0f, origin - u * 4.0f + v * 4.0f };
+				for (size_t j = 0; j < cuts.size() && !face.empty(); j++)
 				{
-					std::swap(b, c);
-					normal = -normal;
+					if (j == i)
+						continue;
+					kept.clear();
+					for (size_t k = 0; k < face.size(); k++)
+					{
+						const glm::vec3& from = face[k];
+						const glm::vec3& to = face[(k + 1) % face.size()];
+						const float before = glm::dot(glm::vec3(cuts[j]), from) - cuts[j].w;
+						const float after = glm::dot(glm::vec3(cuts[j]), to) - cuts[j].w;
+						if (before <= 0.0f)
+							kept.push_back(from);
+						if ((before < 0.0f && after > 0.0f) || (before > 0.0f && after < 0.0f))
+							kept.push_back(glm::mix(from, to, before / (before - after)));
+					}
+					face.swap(kept);
 				}
-				const float along = std::clamp(glm::dot(middle - base, axis) / length, 0.0f, 1.0f);
-				const float shade = 0.8f + 0.2f * Unit(Mix(seed ^ 0x5BD1E995u, key));
-				const glm::vec3 body = glm::mix(glm::vec3(0.4f, 0.66f, 1.0f), glm::vec3(0.93f, 0.98f, 1.0f), std::pow(along, 1.8f));
-				const float foot = std::max(rime, 1.0f - std::clamp(along / 0.18f, 0.0f, 1.0f));
-				const glm::vec3 color = glm::mix(body, glm::vec3(0.84f, 0.91f, 0.98f), foot) * shade;
+				if (face.size() < 3)
+					continue;
 				const uint32_t first = uint32_t(vertices.size());
-				for (const glm::vec3& corner : { a, b, c })
+				const glm::vec3 flat = glm::normalize(glm::vec3(n.x, n.y, n.z / body.Flatten));
+				for (const glm::vec3& p : face)
 				{
+					const glm::vec3 radial(p.x, 0.0f, p.z * body.Flatten);
+					const float out = glm::length(radial);
+					const glm::vec3 normal = glm::normalize(out > 1e-4f ? glm::mix(flat, radial / out, body.Soften * (1.0f - std::abs(flat.y))) : flat);
+					const float along = glm::mix(body.Low, body.High, std::clamp(p.y / body.Length, 0.0f, 1.0f));
 					ModelVertex vertex;
-					vertex.Position = corner;
-					vertex.Normal = normal;
-					vertex.Color = PackColor(color);
+					vertex.Position = body.Base + side * p.x + axis * p.y + depth * (p.z * body.Flatten);
+					vertex.U = along;
+					vertex.V = key;
+					vertex.Normal = side * normal.x + axis * normal.y + depth * normal.z;
+					vertex.Tangent = tangent;
+					vertex.Color = PackColor(glm::mix(glm::vec3(0.4f, 0.66f, 1.0f), glm::vec3(0.93f, 0.98f, 1.0f), std::pow(along, 1.8f)));
 					vertices.push_back(vertex);
 				}
-				indices.insert(indices.end(), { first, first + 1, first + 2 });
-			};
-			for (uint32_t side = 0; side < sides; side++)
-			{
-				const uint32_t next = (side + 1) % sides;
-				face(bottom, point(0, next), point(0, side), side, true);
-				for (size_t ring = 0; ring + 1 < rings.size(); ring++)
-				{
-					const uint32_t key = uint32_t(ring + 1) * 64u + side;
-					face(point(ring, side), point(ring, next), point(ring + 1, next), key * 2u, false);
-					if (rings[ring + 1].Radius > 0.0f)
-						face(point(ring, side), point(ring + 1, next), point(ring + 1, side), key * 2u + 1u, false);
-				}
+				for (uint32_t k = 1; k + 1 < uint32_t(face.size()); k++)
+					indices.insert(indices.end(), { first, first + k, first + k + 1 });
 			}
 		}
 
-		struct IceShoot
+		struct IceShard
+		{
+			glm::vec3 Base{ 0.0f };
+			glm::vec3 Axis{ 0.0f, 1.0f, 0.0f };
+			glm::vec3 Side{ 1.0f, 0.0f, 0.0f };
+			float Length = 1.0f;
+			float Radius = 0.15f;
+			float Flatten = 0.8f;
+			float Belly = 0.32f;
+			float Neck = 0.54f;
+			float Root = -0.2f;
+			float Foot = 0.96f;
+			float Low = 0.0f;
+			float High = 1.0f;
+			float Chip = 0.99f;
+			uint32_t Sides = 6;
+		};
+
+		void AppendIceShard(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, const IceShard& shard, uint32_t seed)
+		{
+			std::vector<glm::vec4> cuts{ { 0.0f, -1.0f, 0.0f, -shard.Root * shard.Length } };
+			const auto tier = [&](float lowY, float lowRadius, float highY, float highRadius, uint32_t salt)
+			{
+				const float phase = 6.2832f * Unit(Mix(seed, salt));
+				for (uint32_t i = 0; i < shard.Sides; i++)
+				{
+					const uint32_t key = Mix(seed + salt * 131u, i);
+					const float angle = phase + (float(i) + 0.55f * (Unit(Mix(key, 3u)) - 0.5f)) / float(shard.Sides) * 6.2832f;
+					const float radius = 0.86f + 0.26f * Unit(Mix(key, 5u));
+					const glm::vec3 out(std::cos(angle), 0.0f, std::sin(angle));
+					const glm::vec3 normal = glm::normalize(out * ((highY - lowY) * shard.Length) - Up * ((highRadius - lowRadius) * shard.Radius));
+					cuts.emplace_back(normal, glm::dot(normal, out * (lowRadius * shard.Radius * radius) + Up * (lowY * shard.Length)));
+				}
+			};
+			tier(0.0f, shard.Foot, shard.Belly, 1.0f, 21u);
+			tier(shard.Belly, 1.0f, 0.76f, shard.Neck, 22u);
+			tier(0.76f, shard.Neck, 1.0f, 0.04f, 23u);
+			const float chip = 6.2832f * Unit(Mix(seed, 31u));
+			const glm::vec3 broken = glm::normalize(glm::vec3(std::cos(chip), 0.62f, std::sin(chip)));
+			cuts.emplace_back(broken, glm::dot(broken, Up * (shard.Chip * shard.Length)));
+			AppendIceBody(vertices, indices, cuts, { .Base = shard.Base, .Axis = shard.Axis, .Side = shard.Side, .Length = shard.Length, .Flatten = shard.Flatten, .Low = shard.Low, .High = shard.High }, seed);
+		}
+
+		void AppendIceBlock(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& center, const glm::vec3& half, uint32_t seed)
+		{
+			std::vector<glm::vec4> cuts;
+			const auto random = [&](uint32_t index) { return 2.0f * Unit(Mix(seed, index)) - 1.0f; };
+			for (uint32_t i = 0; i < 6; i++)
+			{
+				glm::vec3 out(0.0f);
+				out[i / 2u] = i % 2u == 0u ? 1.0f : -1.0f;
+				const glm::vec3 normal = glm::normalize(out + 0.34f * glm::vec3(random(i * 4u), random(i * 4u + 1u), random(i * 4u + 2u)));
+				cuts.emplace_back(normal, half[i / 2u] * (0.9f + 0.14f * random(i * 4u + 3u)));
+			}
+			for (uint32_t i = 0; i < 4; i++)
+			{
+				const glm::vec3 normal = glm::normalize(glm::vec3(i & 1u ? 1.0f : -1.0f, i & 2u ? 0.8f : -0.8f, random(40u + i) > 0.0f ? 1.0f : -1.0f) + 0.5f * glm::vec3(random(50u + i), random(60u + i), random(70u + i)));
+				cuts.emplace_back(normal, glm::dot(glm::abs(normal), half) * (0.66f + 0.1f * random(80u + i)));
+			}
+			const glm::vec3 axis = glm::normalize(glm::vec3(0.7f * random(90u), 1.0f, 0.7f * random(91u)));
+			AppendIceBody(vertices, indices, cuts, { .Base = center, .Axis = axis, .Side = { random(92u), 0.1f, random(93u) }, .Low = 0.36f, .High = 0.36f, .Soften = 0.0f }, seed);
+		}
+
+		struct IceSpike
 		{
 			float X = 0.0f;
 			float Z = 0.0f;
 			float Azimuth = 0.0f;
 			float Lean = 0.0f;
 			float Length = 1.0f;
-			float Radius = 0.1f;
-			float Flatten = 1.0f;
-			float Tip = 0.3f;
-			uint32_t Sides = 6;
+			float Radius = 0.16f;
+			uint32_t Steps = 2;
 		};
 
-		void AppendIceShoot(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, const IceShoot& shoot, uint32_t seed)
+		void AppendIceSpike(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, const IceSpike& spike, uint32_t seed)
 		{
-			const glm::vec3 axis(std::sin(shoot.Lean) * std::cos(shoot.Azimuth), std::cos(shoot.Lean), std::sin(shoot.Lean) * std::sin(shoot.Azimuth));
-			const float l = shoot.Length;
-			const float r = shoot.Radius * 1.3f;
-			const float tip = shoot.Length * shoot.Tip;
-			const IceRing rings[] = {
-				{ -0.2f * l, 0.9f * r, 0.0f },
-				{ 0.0f, r, 0.0f },
-				{ 0.5f * (l - 1.5f * tip), 0.97f * r, 0.0f },
-				{ l - tip, 0.9f * r, 0.5f * tip },
-				{ l, 0.0f, 0.0f },
+			const auto random = [&](uint32_t index) { return Unit(Mix(seed, 200u + index)); };
+			const glm::vec3 axis(std::sin(spike.Lean) * std::cos(spike.Azimuth), std::cos(spike.Lean), std::sin(spike.Lean) * std::sin(spike.Azimuth));
+			const glm::vec3 base(spike.X, 0.0f, spike.Z);
+			const float r = spike.Radius;
+			const float turn = 6.2832f * random(0);
+			const glm::vec3 blade(std::cos(turn), 0.0f, std::sin(turn));
+			const glm::vec3 edge = glm::normalize(blade - axis * glm::dot(blade, axis));
+			const glm::vec3 face = glm::cross(axis, edge);
+			const auto shard = [&](float place, float offset, float tilt, float length, float radius, float belly, float neck, float high, uint32_t salt)
+			{
+				const glm::vec3 out = edge * std::cos(place) + face * (0.7f * std::sin(place));
+				AppendIceShard(vertices, indices, { .Base = base + out * (offset * r), .Axis = glm::normalize(axis + out * tilt), .Side = edge, .Length = spike.Length * length, .Radius = r * radius, .Flatten = 0.74f, .Belly = belly, .Neck = neck, .High = high, .Sides = 5u + uint32_t(random(salt) * 1.99f) }, seed + salt * 577u);
 			};
-			AppendIce(vertices, indices, rings, glm::vec3(shoot.X, 0.0f, shoot.Z), axis, shoot.Sides, shoot.Flatten, 0.0f, seed);
+			const float lead = 3.1416f * float(random(1) > 0.5f);
+			shard(lead, 0.1f, -0.02f, 1.0f, 0.74f, 0.16f, 0.42f, 1.0f, 1u);
+			shard(lead + 3.1416f, 0.16f, 0.03f + 0.03f * random(2), 0.62f + 0.1f * random(3), 1.0f, 0.14f, 0.44f, 0.84f, 2u);
+			if (spike.Steps > 1)
+				shard(lead + 0.5f * (random(4) - 0.5f), 0.5f, 0.07f + 0.05f * random(5), 0.7f + 0.12f * random(6), 0.5f, 0.2f, 0.42f, 0.86f, 3u);
+			if (spike.Steps > 2)
+				shard(lead + 3.1416f + 1.2f * (random(7) - 0.5f), 0.72f, 0.16f + 0.08f * random(8), 0.38f + 0.14f * random(9), 0.66f, 0.16f, 0.46f, 0.7f, 4u);
 		}
 
-		void AppendIceMound(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, float radius, float height, uint32_t seed)
+		void AppendIceRubble(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, float radius, float size, uint32_t count, uint32_t seed)
 		{
-			const IceRing rings[] = {
-				{ -0.05f, radius, 0.0f },
-				{ 0.4f * height, 0.8f * radius, 0.2f * height },
-				{ 0.8f * height, 0.45f * radius, 0.1f * height },
-				{ height, 0.0f, 0.0f },
-			};
-			AppendIce(vertices, indices, rings, glm::vec3(0.0f), Up, 7, 0.85f, 0.85f, seed);
+			for (uint32_t i = 0; i < count; i++)
+			{
+				const auto random = [&](uint32_t index) { return Unit(Mix(seed + 701u, i * 8u + index)); };
+				const float angle = (float(i) + 0.8f * random(0)) / float(count) * 6.2832f;
+				const float place = radius * (0.75f + 0.6f * random(1));
+				const float s = size * (0.55f + 0.75f * random(2));
+				AppendIceBlock(vertices, indices, { place * std::cos(angle), 0.15f * s, place * std::sin(angle) }, { s * (0.8f + 0.5f * random(3)), s * (0.45f + 0.35f * random(4)), s * (0.6f + 0.4f * random(5)) }, seed + i * 433u + 3u);
+			}
 		}
 
 		void BuildIceCluster(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, uint32_t variant)
 		{
-			std::vector<IceShoot> shoots;
-			float mound = 0.2f;
+			std::vector<IceSpike> spikes;
 			switch (variant)
 			{
 			case 0:
-				shoots = { { 0.0f, 0.0f, 0.0f, 0.08f, 1.0f, 0.12f, 0.85f, 0.3f, 6 }, { 0.05f, 0.03f, 2.2f, 0.55f, 0.5f, 0.07f, 0.9f, 0.35f, 6 }, { -0.04f, -0.05f, -2.0f, 0.7f, 0.36f, 0.06f, 1.0f, 0.4f, 5 } };
+				spikes = { { .Lean = 0.06f, .Radius = 0.15f, .Steps = 3 }, { .X = 0.1f, .Z = 0.05f, .Azimuth = 0.5f, .Lean = 0.5f, .Length = 0.52f, .Radius = 0.11f, .Steps = 1 } };
 				break;
 			case 1:
-				shoots = { { 0.0f, 0.0f, 0.3f, 0.12f, 1.0f, 0.15f, 0.45f, 0.42f, 5 }, { -0.06f, 0.02f, 3.0f, 0.5f, 0.42f, 0.07f, 0.75f, 0.35f, 6 } };
-				mound = 0.19f;
+				spikes = { { .Azimuth = 0.3f, .Lean = 0.1f, .Radius = 0.19f, .Steps = 3 } };
 				break;
 			case 2:
-				shoots = { { 0.02f, 0.0f, 0.2f, 0.18f, 0.95f, 0.1f, 0.9f, 0.3f, 6 }, { -0.04f, 0.05f, 2.4f, 0.32f, 0.8f, 0.09f, 0.85f, 0.32f, 6 }, { -0.03f, -0.05f, -2.3f, 0.42f, 0.62f, 0.08f, 0.9f, 0.35f, 6 }, { 0.07f, 0.04f, 1.0f, 0.75f, 0.32f, 0.05f, 1.0f, 0.4f, 5 } };
-				mound = 0.23f;
+				spikes = { { .X = 0.05f, .Azimuth = 0.2f, .Lean = 0.2f, .Length = 0.95f, .Radius = 0.14f, .Steps = 2 }, { .X = -0.08f, .Z = 0.03f, .Azimuth = 2.9f, .Lean = 0.36f, .Length = 0.72f, .Radius = 0.13f, .Steps = 2 } };
 				break;
 			case 3:
-				shoots = { { 0.0f, 0.0f, 0.0f, 0.1f, 0.72f, 0.09f, 0.9f, 0.32f, 6 } };
-				for (uint32_t i = 0; i < 5; i++)
-				{
-					const float azimuth = float(i) * 1.2566f + 0.4f + 0.3f * (Unit(Mix(97u, i)) - 0.5f);
-					shoots.push_back({ 0.08f * std::cos(azimuth), 0.08f * std::sin(azimuth), azimuth, 0.55f + 0.3f * Unit(Mix(97u, i + 9u)), 0.35f + 0.2f * Unit(Mix(97u, i + 17u)), 0.055f + 0.015f * Unit(Mix(97u, i + 23u)), 0.9f, 0.36f, 5u + i % 2u });
-				}
-				mound = 0.26f;
+				spikes = { { .X = 0.09f, .Azimuth = 0.2f, .Lean = 0.42f, .Length = 0.74f, .Radius = 0.13f, .Steps = 2 }, { .X = -0.06f, .Z = 0.09f, .Azimuth = 2.2f, .Lean = 0.5f, .Length = 0.62f, .Radius = 0.12f, .Steps = 2 }, { .X = -0.05f, .Z = -0.09f, .Azimuth = -2.1f, .Lean = 0.46f, .Length = 0.58f, .Radius = 0.12f, .Steps = 1 } };
 				break;
 			case 4:
-				shoots = { { 0.0f, 0.0f, 0.0f, 0.06f, 1.0f, 0.11f, 0.9f, 0.28f, 6 }, { 0.07f, -0.04f, 2.6f, 0.42f, 0.88f, 0.095f, 0.8f, 0.3f, 6 } };
-				mound = 0.18f;
+				spikes = { { .Lean = 0.05f, .Radius = 0.16f, .Steps = 2 }, { .X = 0.08f, .Z = -0.05f, .Azimuth = -0.6f, .Lean = 0.34f, .Length = 0.78f, .Radius = 0.13f, .Steps = 2 } };
 				break;
 			default:
-				shoots = { { 0.0f, 0.0f, 1.2f, 0.2f, 0.62f, 0.17f, 0.8f, 0.14f, 7 }, { 0.1f, -0.06f, -0.6f, 0.6f, 0.3f, 0.065f, 1.0f, 0.4f, 6 }, { -0.1f, 0.04f, 2.8f, 0.7f, 0.26f, 0.055f, 1.0f, 0.4f, 5 } };
-				mound = 0.24f;
+				spikes = { { .Azimuth = 1.2f, .Lean = 0.16f, .Length = 0.68f, .Radius = 0.2f, .Steps = 3 } };
 				break;
 			}
-			for (size_t i = 0; i < shoots.size(); i++)
-				AppendIceShoot(vertices, indices, shoots[i], variant * 7919u + uint32_t(i) * 977u + 5u);
-			AppendIceMound(vertices, indices, mound, mound * 0.32f, variant * 131u + 3u);
+			for (size_t i = 0; i < spikes.size(); i++)
+				AppendIceSpike(vertices, indices, spikes[i], variant * 7919u + uint32_t(i) * 977u + 5u);
+			AppendIceRubble(vertices, indices, 0.24f, 0.055f, 4, variant * 131u + 3u);
 		}
 
 		void BuildIceFang(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, uint32_t variant)
 		{
-			std::vector<IceShoot> shoots;
-			float mound = 0.16f;
-			switch (variant)
+			const uint32_t seed = variant * 6151u + 19u;
+			AppendIceSpike(vertices, indices, { .Radius = 0.15f + 0.015f * float(variant), .Steps = 3 }, seed);
+			AppendIceRubble(vertices, indices, 0.22f, 0.05f, 3, seed);
+		}
+
+		void BuildRiftSpike(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, uint32_t variant)
+		{
+			const uint32_t seed = 2203u + variant * 811u;
+			AppendIceSpike(vertices, indices, { .Radius = 0.155f + 0.02f * float(variant % 3u), .Steps = 2u + variant % 2u }, seed);
+			AppendIceRubble(vertices, indices, 0.25f, 0.06f, 4, seed);
+		}
+
+		void BuildIceSprout(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, uint32_t variant)
+		{
+			static const std::array<std::vector<IceSpike>, 4> Sprouts{ {
+				{ { .X = 0.04f, .Z = 0.06f, .Lean = 0.08f, .Radius = 0.152f, .Steps = 2 }, { .X = 0.1f, .Z = -0.42f, .Azimuth = -0.7f, .Lean = 0.3f, .Length = 0.62f, .Radius = 0.114f, .Steps = 1 } },
+				{ { .Z = -0.12f, .Azimuth = -0.5f, .Lean = 0.16f, .Radius = 0.144f, .Steps = 1 }, { .X = -0.08f, .Z = 0.4f, .Azimuth = 0.9f, .Lean = 0.26f, .Length = 0.74f, .Radius = 0.129f, .Steps = 2 }, { .X = 0.36f, .Z = 0.12f, .Azimuth = 0.2f, .Lean = 0.42f, .Length = 0.46f, .Radius = 0.099f, .Steps = 1 } },
+				{ { .Azimuth = 0.4f, .Lean = 0.12f, .Radius = 0.167f, .Steps = 2 } },
+				{ { .X = -0.14f, .Z = 0.26f, .Azimuth = 0.6f, .Lean = 0.2f, .Length = 0.9f, .Radius = 0.137f, .Steps = 2 }, { .X = 0.12f, .Z = -0.26f, .Azimuth = -0.5f, .Lean = 0.28f, .Length = 0.7f, .Radius = 0.129f, .Steps = 1 } },
+			} };
+			const std::vector<IceSpike>& spikes = Sprouts[variant % Sprouts.size()];
+			for (size_t i = 0; i < spikes.size(); i++)
+				AppendIceSpike(vertices, indices, spikes[i], 9311u + variant * 1277u + uint32_t(i) * 353u);
+		}
+
+		void BuildIceSliver(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, uint32_t variant)
+		{
+			constexpr glm::vec3 Halves[] = { { 0.3f, 0.26f, 0.22f }, { 0.34f, 0.4f, 0.12f }, { 0.22f, 0.36f, 0.2f }, { 0.36f, 0.24f, 0.15f }, { 0.2f, 0.46f, 0.14f } };
+			AppendIceBlock(vertices, indices, glm::vec3(0.0f), Halves[variant % std::size(Halves)], variant * 4099u + 61u);
+		}
+
+		void AppendSpearShard(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& from, const glm::vec3& to, float radius, float flatten, float belly, float low, float high, uint32_t seed)
+		{
+			AppendIceShard(vertices, indices, { .Base = from, .Axis = to - from, .Side = { 0.0f, 0.0f, 1.0f }, .Length = glm::distance(from, to), .Radius = radius, .Flatten = flatten, .Belly = belly, .Neck = 0.46f, .Root = -0.04f, .Foot = 0.6f, .Low = low, .High = high, .Chip = 1.2f, .Sides = 5 }, seed);
+		}
+
+		void BuildIceSpear(std::vector<ModelVertex>& vertices, std::vector<uint32_t>& indices)
+		{
+			struct Part
 			{
-			case 0:
-				shoots = { { 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.085f, 0.7f, 0.5f, 5 }, { 0.05f, 0.02f, 2.5f, 0.65f, 0.38f, 0.05f, 0.85f, 0.5f, 5 }, { -0.04f, -0.03f, -2.3f, 0.8f, 0.22f, 0.035f, 1.0f, 0.5f, 4 } };
-				break;
-			case 1:
-				shoots = { { 0.0f, 0.0f, 0.4f, 0.04f, 1.0f, 0.1f, 0.42f, 0.55f, 4 }, { -0.05f, 0.03f, 2.9f, 0.55f, 0.45f, 0.06f, 0.6f, 0.5f, 5 } };
-				mound = 0.15f;
-				break;
-			default:
-				shoots = { { 0.0f, 0.0f, 0.0f, 0.05f, 0.95f, 0.08f, 0.8f, 0.45f, 6 }, { 0.04f, -0.03f, 1.9f, 0.32f, 0.7f, 0.065f, 0.75f, 0.5f, 5 }, { -0.05f, 0.04f, -2.2f, 0.7f, 0.3f, 0.04f, 1.0f, 0.5f, 4 } };
-				mound = 0.17f;
-				break;
+				glm::vec3 From;
+				glm::vec3 To;
+				float Radius;
+				float Flatten;
+				float Belly;
+				float Low;
+				float High;
+			};
+			constexpr Part Parts[] = {
+				{ { 0.0f, 0.0f, 0.0f }, { 0.5f, 0.0f, 0.0f }, 0.08f, 0.55f, 0.24f, 0.4f, 0.95f },
+				{ { 0.02f, 0.012f, 0.026f }, { 0.33f, 0.006f, 0.052f }, 0.044f, 0.6f, 0.34f, 0.46f, 0.84f },
+				{ { -0.06f, -0.006f, -0.022f }, { 0.25f, 0.004f, -0.06f }, 0.044f, 0.6f, 0.4f, 0.46f, 0.82f },
+				{ { 0.26f, 0.0f, 0.0f }, { -0.38f, 0.0f, 0.004f }, 0.042f, 0.85f, 0.34f, 0.6f, 0.36f },
+				{ { 0.04f, 0.0f, 0.0f }, { -0.5f, 0.004f, -0.006f }, 0.036f, 0.85f, 0.5f, 0.5f, 0.78f },
+				{ { -0.14f, 0.0f, 0.012f }, { -0.44f, 0.0f, 0.042f }, 0.02f, 0.7f, 0.4f, 0.42f, 0.74f },
+				{ { -0.17f, 0.0f, -0.01f }, { -0.4f, 0.006f, -0.036f }, 0.018f, 0.7f, 0.4f, 0.42f, 0.74f },
+			};
+			for (size_t i = 0; i < std::size(Parts); i++)
+			{
+				const Part& part = Parts[i];
+				AppendIceShard(vertices, indices, { .Base = part.From, .Axis = part.To - part.From, .Side = { 0.0f, 0.0f, 1.0f }, .Length = glm::distance(part.From, part.To), .Radius = part.Radius, .Flatten = part.Flatten, .Belly = part.Belly, .Neck = 0.36f, .Root = -0.02f, .Foot = 0.4f, .Low = part.Low, .High = part.High, .Chip = 1.2f, .Sides = 6 }, 71u + uint32_t(i) * 97u);
 			}
-			for (size_t i = 0; i < shoots.size(); i++)
-				AppendIceShoot(vertices, indices, shoots[i], variant * 6151u + uint32_t(i) * 1031u + 19u);
-			AppendIceMound(vertices, indices, mound, mound * 0.25f, variant * 173u + 11u);
 		}
 
 		struct BladeShape
@@ -886,23 +926,26 @@ namespace Game
 
 	SpellMeshes RegisterSpellMeshes(WorldRenderer& renderer)
 	{
-		constexpr CrystalRing Spear[] = {
-			{ -0.4f, 0.0f, 0.0f },
-			{ -0.33f, 0.036f, 0.1f },
-			{ -0.24f, 0.054f, 0.24f },
-			{ -0.17f, 0.04f, 0.34f },
-			{ -0.06f, 0.07f, 0.44f },
-			{ 0.08f, 0.094f, 0.54f },
-			{ 0.24f, 0.078f, 0.62f },
-			{ 0.4f, 0.048f, 0.68f },
-			{ 0.6f, 0.0f, 0.7f },
-		};
-		const EffectMaterial ice{ .Color = { 0.86f, 0.95f, 1.0f }, .Roughness = 0.07f, .Metallic = 0.0f, .Translucency = 0.7f, .Transmission = 1.0f, .Ior = 1.31f, .Absorption = SpellIceAbsorption };
+		const EffectMaterial ice{ .Color = { 1.0f, 1.0f, 1.0f }, .Roughness = 0.07f, .Metallic = 0.0f, .Translucency = 0.8f, .Transmission = 1.0f, .Ior = 1.31f, .Absorption = SpellIceAbsorption, .Ice = true };
 		SpellMeshes meshes;
 		std::vector<ModelVertex> vertices;
 		std::vector<uint32_t> indices;
-		AppendCrystal(vertices, indices, Spear, 6, 0.62f, 17u, { 0.5f, 0.74f, 1.0f }, { 0.93f, 0.98f, 1.0f });
+		BuildIceSpear(vertices, indices);
 		meshes.Spear = renderer.AddEffectMesh("IceSpear", vertices, indices, ice, MeshVertexTint);
+		for (uint32_t variant = 0; variant < meshes.Sprouts.size(); variant++)
+		{
+			vertices.clear();
+			indices.clear();
+			BuildIceSprout(vertices, indices, variant);
+			meshes.Sprouts[variant] = renderer.AddEffectMesh("IceSprout" + std::to_string(variant), vertices, indices, ice, MeshVertexTint);
+		}
+		for (uint32_t variant = 0; variant < meshes.RiftSpikes.size(); variant++)
+		{
+			vertices.clear();
+			indices.clear();
+			BuildRiftSpike(vertices, indices, variant);
+			meshes.RiftSpikes[variant] = renderer.AddEffectMesh("RiftSpike" + std::to_string(variant), vertices, indices, ice, MeshVertexTint);
+		}
 		const std::optional<uint32_t> cliff = renderer.FindMaterialSlot("GroundCliff");
 		const EffectMaterial granite{ .Color = { 0.4f, 0.38f, 0.36f }, .Roughness = 0.85f, .Metallic = 0.0f };
 		for (uint32_t variant = 0; variant < meshes.Spike.size(); variant++)
@@ -940,20 +983,26 @@ namespace Game
 		for (size_t i = 0; i < meshes.SpikeFrags.size(); i++)
 			if (const std::optional<uint32_t> frag = models.FindMesh("EarthSpike/Frag" + std::to_string(i)))
 				meshes.SpikeFrags[i] = *frag;
-		const EffectMaterial clear{ .Color = { 0.9f, 0.96f, 1.0f }, .Roughness = 0.1f, .Metallic = 0.0f, .Translucency = 0.8f, .Transmission = 1.0f, .Ior = 1.31f, .Absorption = SpellIceAbsorption };
 		for (uint32_t variant = 0; variant < meshes.Ice.size(); variant++)
 		{
 			vertices.clear();
 			indices.clear();
 			BuildIceCluster(vertices, indices, variant);
-			meshes.Ice[variant] = renderer.AddEffectMesh("IceCluster" + std::to_string(variant), vertices, indices, clear, MeshVertexTint);
+			meshes.Ice[variant] = renderer.AddEffectMesh("IceCluster" + std::to_string(variant), vertices, indices, ice, MeshVertexTint);
 		}
 		for (uint32_t variant = 0; variant < meshes.Fang.size(); variant++)
 		{
 			vertices.clear();
 			indices.clear();
 			BuildIceFang(vertices, indices, variant);
-			meshes.Fang[variant] = renderer.AddEffectMesh("IceFang" + std::to_string(variant), vertices, indices, clear, MeshVertexTint);
+			meshes.Fang[variant] = renderer.AddEffectMesh("IceFang" + std::to_string(variant), vertices, indices, ice, MeshVertexTint);
+		}
+		for (uint32_t variant = 0; variant < meshes.IceSlivers.size(); variant++)
+		{
+			vertices.clear();
+			indices.clear();
+			BuildIceSliver(vertices, indices, variant);
+			meshes.IceSlivers[variant] = renderer.AddEffectMesh("IceSliver" + std::to_string(variant), vertices, indices, ice, MeshVertexTint);
 		}
 		const EffectMaterial glass{ .Color = { 1.0f, 1.0f, 1.0f }, .Roughness = 0.05f, .Metallic = 0.0f };
 		for (uint32_t variant = 0; variant < meshes.Obsidian.size(); variant++)
@@ -985,6 +1034,16 @@ namespace Game
 			meshes.SwordClusters[variant] = renderer.AddEffectMesh("QuartzCluster" + std::to_string(variant), vertices, indices, crystal, MeshVertexTint);
 		}
 		return meshes;
+	}
+
+	float SpearSpan(float power)
+	{
+		return glm::mix(SpearTapLength, SpearFullLength, std::clamp(power, 0.0f, 1.0f));
+	}
+
+	glm::vec3 SpearForward(float facing, float pitch)
+	{
+		return Heading(facing) * std::cos(pitch) + Up * std::sin(pitch);
 	}
 
 	float SpikeThrust(float age)
@@ -1048,7 +1107,7 @@ namespace Game
 
 	void DrawIceCluster(WorldRenderer& renderer, const SpellMeshes& meshes, const IceClusterLook& look)
 	{
-		const uint32_t mesh = look.Fang ? meshes.Fang[look.Variant % meshes.Fang.size()] : meshes.Ice[look.Variant % meshes.Ice.size()];
+		const uint32_t mesh = look.Sprout ? meshes.Sprouts[look.Variant % meshes.Sprouts.size()] : look.Fang ? meshes.Fang[look.Variant % meshes.Fang.size()] : meshes.Ice[look.Variant % meshes.Ice.size()];
 		if (mesh == UINT32_MAX || look.Scale < 0.01f)
 			return;
 		const glm::vec3 heading = Heading(look.Yaw);
@@ -1072,33 +1131,27 @@ namespace Game
 
 	void DrawIceSpear(WorldRenderer& renderer, const SpellMeshes& meshes, const IceSpearLook& look, float time, uint32_t seed)
 	{
-		const float length = SpearLength * look.Size * look.Grow;
+		const float length = SpearSpan(look.Power) * look.Size * look.Grow;
 		if (length < 0.02f || meshes.Spear == UINT32_MAX)
 			return;
-		const glm::vec3 forward = glm::normalize(Heading(look.Facing) * std::cos(look.Pitch) + Up * std::sin(look.Pitch));
+		const glm::vec3 forward = SpearForward(look.Facing, look.Pitch);
 		const glm::vec3 level = glm::normalize(Up - forward * glm::dot(Up, forward));
 		const glm::vec3 across = glm::cross(forward, level);
 		const glm::vec3 up = level * std::cos(look.Roll) + across * std::sin(look.Roll);
-		const glm::vec3 origin = look.Center - forward * (0.1f * length);
-		const float pulse = 0.5f + 0.5f * std::sin(time * 9.0f + float(seed & 255u));
+		const float pulse = 0.5f + 0.5f * std::sin(time * 5.0f + float(seed & 255u));
 		const float full = look.Power >= 0.999f ? 1.0f : 0.0f;
 		const float power = look.Power;
-		const float whiten = std::min(0.3f * look.Flash, 0.7f);
-		const float emission = look.Flying ? 0.16f : 0.06f + 0.1f * power + 0.05f * full * pulse + 0.15f * look.Flash;
-		const glm::vec4 rim(glm::vec3(0.08f, 0.3f, 0.7f) * (0.6f + 0.6f * power + 0.6f * look.Flash), 1.0f);
-		const glm::vec4 tint(1.0f, 1.0f, 1.0f, whiten);
-		renderer.DrawModel(meshes.Spear, Frame(origin, forward, up, length), NoPalette, tint, emission, look.Ground, rim);
-		const glm::vec3 tip = origin + forward * (0.6f * length);
-		const glm::vec3 tail = origin - forward * (0.4f * length);
-		ParticleSprite core = Stretched(ParticleShape::Beam, tail + forward * (0.12f * length), tip - forward * (0.08f * length), 0.03f * length, glm::vec3(0.1f, 0.26f, 0.55f) * (look.Flying ? 0.8f : 0.3f + 0.5f * power));
-		core.Emission = 0.6f;
-		renderer.DrawSprite(core);
-		DrawGlow(renderer, look.Center, 0.5f * length, glm::vec3(0.02f, 0.06f, 0.14f) * (0.6f + 0.8f * power + 1.0f * look.Flash), 0.3f);
-		DrawGlow(renderer, tip, (0.06f + 0.05f * power + 0.04f * full * pulse) * look.Size, glm::vec3(0.5f, 0.75f, 1.1f) * (0.4f + 0.4f * power), 0.1f);
-		if (!look.Flying)
-			DrawImplosion(renderer, look.Center, (0.7f + 0.5f * power) * look.Grow, 0.03f + 0.08f * power, time * (0.8f + 0.7f * power) + float(seed % 61u) * 0.37f);
+		const float rime = look.Fracture > 0.0f ? -look.Fracture : 0.42f * (1.0f - power) + 0.1f * look.Flash;
+		const float emission = 0.1f + 0.1f * power + 0.05f * full * pulse + 0.16f * look.Flash + 0.3f * look.Fracture;
+		const glm::vec4 rim(glm::vec3(0.05f, 0.26f, 0.7f) * (0.4f + 0.45f * power + 0.5f * look.Flash), 1.0f);
+		renderer.DrawModel(meshes.Spear, Frame(look.Center, forward, up, length), NoPalette, glm::vec4(1.0f, 1.0f, 1.0f, rime), emission, look.Ground, rim);
+		const glm::vec3 blade = look.Center + forward * (0.2f * length);
+		const glm::vec3 tip = look.Center + forward * (0.49f * length);
+		DrawGlow(renderer, blade, 0.3f * length, glm::vec3(0.02f, 0.09f, 0.2f) * (0.2f + 0.45f * power + 0.5f * look.Flash + 0.8f * look.Fracture), 0.3f);
+		if (!look.Flying && look.Fracture <= 0.0f)
+			DrawImplosion(renderer, look.Center, (0.7f + 0.5f * power) * look.Grow, 0.015f + 0.025f * power, time * (0.8f + 0.7f * power) + float(seed % 61u) * 0.37f);
 		if (look.Flash > 0.0f)
-			DrawStar(renderer, look.Center, 0.7f * length * look.Flash, glm::vec3(0.7f, 1.0f, 1.4f) * look.Flash, time * 0.7f);
+			DrawStar(renderer, tip, 0.2f * length * look.Flash, glm::vec3(0.2f, 0.4f, 0.65f) * look.Flash, time * 0.7f);
 	}
 
 	void DrawObsidianBlade(WorldRenderer& renderer, const SpellMeshes& meshes, const ObsidianLook& look, float time, uint32_t seed)
@@ -1196,6 +1249,185 @@ namespace Game
 		const ModelDissolve fade{ .Amount = look.Fade, .Edge = SwordCrystal * 2.2f, .Width = 0.14f, .Scale = 9.0f, .Seed = float(seed % 97u) };
 		const glm::vec4 rim(SwordCrystal * (0.35f + 0.8f * look.Glow), 1.0f);
 		renderer.DrawModel(mesh, Frame(look.Center, glm::normalize(look.Axis), look.Up, look.Size), NoPalette, glm::vec4(1.0f, 1.0f, 1.0f, 0.15f * look.Glow), 0.12f + 0.4f * look.Glow, look.Ground, rim, 0u, glm::vec4(0.0f), fade);
+	}
+
+	namespace
+	{
+		float EclipseCourseBend(const EclipseCourse& course, float gap)
+		{
+			return std::asin(std::clamp(gap * std::sin(EclipseBow) / course.Distance, 0.0f, 1.0f));
+		}
+
+		glm::vec2 Direction2(float angle)
+		{
+			return { std::cos(angle), std::sin(angle) };
+		}
+	}
+
+	EclipseCourse GetEclipseCourse(const glm::vec2& center, float axis, float span, float radius)
+	{
+		EclipseCourse course;
+		course.Center = center;
+		course.Axis = axis;
+		course.Distance = EclipseDistance(span);
+		course.Seconds = EclipseSeconds(course.Distance);
+		course.Close = EclipseClose(course.Distance);
+		course.Ring = radius * EclipseCore;
+		return course;
+	}
+
+	bool IsEclipseNear(const EclipseCourse& course)
+	{
+		return course.Distance < EclipseSwingReach * course.Ring;
+	}
+
+	float EclipseContact(const EclipseCourse& course)
+	{
+		const float flown = EclipseBow - EclipseCourseBend(course, course.Ring);
+		return glm::mix(1.5708f, flown, glm::smoothstep(course.Ring, EclipseSwingReach * course.Ring, course.Distance));
+	}
+
+	glm::vec2 EclipseCoursePoint(const EclipseCourse& course, bool sun, float gap)
+	{
+		return course.Center + Direction2(course.Axis + 3.14159f + (sun ? 1.0f : -1.0f) * (EclipseCourseBend(course, gap) - EclipseBow)) * gap;
+	}
+
+	glm::vec2 EclipseSwing(const EclipseCourse& course, bool sun, float t)
+	{
+		const float side = sun ? 1.0f : -1.0f;
+		const float contact = EclipseContact(course);
+		const glm::vec2 from = course.Center - Direction2(course.Axis) * course.Distance + Direction2(course.Axis + side * EclipseBow) * EclipseHandReach;
+		const glm::vec2 to = course.Center + Direction2(course.Axis + 3.14159f - side * contact) * course.Ring;
+		const glm::vec2 over = from + Direction2(course.Axis + side * (EclipseBow + 0.35f * contact)) * (0.55f * glm::length(to - from));
+		return glm::mix(glm::mix(from, over, t), glm::mix(over, to, t), t);
+	}
+
+	void DrawEnergyArc(WorldRenderer& renderer, const EnergyArc& arc, uint32_t seed)
+	{
+		const float shown = 1.0f - std::clamp(arc.Fade, 0.0f, 1.0f);
+		if (shown <= 0.0f || arc.Size <= 0.02f)
+			return;
+		TrailStyle style;
+		style.Look = TrailLook::Plasma;
+		style.Core = glm::vec4(arc.Glow, arc.Meld, arc.Rest, arc.Sun ? 1.0f : 0.0f);
+		style.Tiling = arc.Travel;
+		style.Scroll = arc.Surge;
+		style.Width = EnergyArcWidth * arc.Size;
+		style.WidthCurve = glm::vec4(1.0f);
+		style.AlphaCurve = glm::vec4(shown);
+		style.Emission = 0.15f;
+		style.Additive = 0.55f;
+		style.Soft = 0.12f;
+		style.Taper = 0.0f;
+		renderer.DrawRibbon(arc.Points, style, Mix(seed, arc.Sun ? 3u : 9u));
+		const glm::vec3 color = arc.Sun ? SunGold : MoonViolet;
+		const glm::vec3& head = arc.Points.front();
+		DrawGlow(renderer, head + Up * 0.04f, 0.34f * arc.Size, color * ((0.3f + 0.25f * arc.Glow) * (1.0f - arc.Meld) * shown), 0.2f);
+		if (arc.Flash > 0.01f)
+			DrawGlow(renderer, head + Up * 0.04f, 0.75f * arc.Size, color * (0.8f * arc.Flash), 0.5f);
+		renderer.DrawLight({ .Position = head + Up * 0.2f, .Radius = 3.0f, .Color = color * ((1.0f + 0.6f * arc.Glow + 2.0f * arc.Flash) * shown) });
+		renderer.DrawLight({ .Position = arc.Points[arc.Points.size() / 2] + Up * 0.2f, .Radius = 2.4f, .Color = color * (0.7f * shown) });
+	}
+
+	void DrawEclipseClose(WorldRenderer& renderer, const EclipseLook& look, float close, float fill, float fade)
+	{
+		if (fill <= 0.0f || fade <= 0.0f)
+			return;
+		const float core = look.Radius * EclipseCore;
+		const float sunward = look.Facing + 1.5708f;
+		ParticleSprite sky = Sprite(ParticleShape::Eclipse, look.Ground + Up * EclipseHeight, core * EclipseExtent, glm::vec3(1.0f));
+		sky.Align = ParticleAlign::Ground;
+		sky.Color.a = fade;
+		sky.Emission = 0.0f;
+		sky.Softness = 0.1f;
+		sky.Params = glm::vec4(close, sunward, fill, look.Contact);
+		sky.Seed = look.Seed;
+		renderer.DrawSprite(sky);
+		const float pull = std::max(std::min(close, 1.0f), 0.7f * fill) * fade;
+		renderer.DrawLight({ .Position = look.Ground + Heading(sunward) * core + Up * 0.5f, .Radius = 2.6f * look.Radius, .Color = SunGold * (1.5f * pull) });
+		renderer.DrawLight({ .Position = look.Ground - Heading(sunward) * core + Up * 0.5f, .Radius = 2.4f * look.Radius, .Color = MoonViolet * (1.2f * pull) });
+		DrawImplosion(renderer, look.Ground + Up * 0.4f, 1.1f * look.Radius, 0.05f * pull, close * 1.5f, 2);
+	}
+
+	void DrawEclipseBurst(WorldRenderer& renderer, const EclipseLook& look)
+	{
+		if (look.Age >= EclipseBurstSeconds)
+			return;
+		DrawEclipseClose(renderer, look, 1.0f + 0.4f * std::min(look.Age / 0.08f, 1.0f), 1.0f, 1.0f - glm::smoothstep(0.02f, 0.12f, look.Age));
+		ParticleSprite burst = Sprite(ParticleShape::EclipseBurst, look.Ground + Up * (EclipseHeight + 0.05f), look.Radius * BurstExtent, glm::vec3(1.0f));
+		burst.Align = ParticleAlign::Ground;
+		burst.Emission = 0.0f;
+		burst.Softness = 0.15f;
+		burst.Params = glm::vec4(look.Age, EclipseCore, look.Facing + 1.5708f, 0.0f);
+		burst.Seed = look.Seed;
+		renderer.DrawSprite(burst);
+		ParticleSprite flash = Sprite(ParticleShape::EclipseFlash, look.Ground + Up * 0.75f, 1.15f * look.Radius, glm::vec3(1.0f));
+		flash.Emission = 0.0f;
+		flash.Softness = 0.5f;
+		flash.Params = glm::vec4(look.Age, 0.0f, 0.0f, 0.0f);
+		flash.Seed = look.Seed;
+		renderer.DrawSprite(flash);
+		const float held = look.Age < 0.1f ? 1.0f : std::exp(-(look.Age - 0.1f) * 5.0f);
+		constexpr uint32_t Jets = 24;
+		for (uint32_t k = 0; k < Jets; k++)
+		{
+			const uint32_t key = Mix(look.Seed, 60u + k);
+			const bool outer = k % 3u == 2u;
+			const float age = look.Age - 0.09f * Unit(Mix(key, 5u));
+			if (age <= 0.0f)
+				continue;
+			const float life = age / (0.26f + 0.3f * Unit(Mix(key, 6u)));
+			if (life >= 1.0f)
+				continue;
+			const float angle = 6.2832f * (float(k) + 0.8f * Unit(key)) / float(Jets);
+			const glm::vec3 out = glm::normalize(Heading(angle) * (0.4f + 0.6f * Unit(Mix(key, 1u))) + Up);
+			const glm::vec3 from = look.Ground + Heading(angle) * (look.Radius * (outer ? 0.6f + 0.3f * Unit(Mix(key, 2u)) : EclipseCore * (0.2f + 0.75f * Unit(Mix(key, 2u))))) + Up * 0.1f;
+			const float reach = look.Radius * (outer ? 0.5f : 0.6f + 0.9f * Unit(Mix(key, 3u))) * (1.0f - std::exp(-age * 16.0f));
+			ParticleSprite jet = Stretched(ParticleShape::Glow, from + out * reach, from + out * (reach * 0.75f * life), 0.05f + 0.06f * Unit(Mix(key, 4u)), (outer ? MoonViolet : glm::mix(SunGold, SunCore, 0.4f)) * (1.5f * (1.0f - life) * (1.0f - life)));
+			jet.Softness = 0.15f;
+			jet.Emission = 0.5f;
+			renderer.DrawSprite(jet);
+		}
+		const float end = 1.0f - glm::smoothstep(0.8f, EclipseBurstSeconds, look.Age);
+		renderer.DrawLight({ .Position = look.Ground + Up * 0.8f, .Radius = 2.8f * look.Radius, .Color = glm::mix(SunGold, SunCore, 0.4f) * ((2.0f * held + 0.2f * std::exp(-look.Age * 2.5f)) * end) });
+		for (uint32_t k = 0; k < 3; k++)
+			renderer.DrawLight({ .Position = look.Ground + Heading(look.Facing + 2.0944f * float(k)) * (0.8f * look.Radius) + Up * 0.5f, .Radius = 1.4f * look.Radius, .Color = MoonViolet * (1.5f * std::exp(-look.Age * 2.6f) * (1.0f - std::exp(-look.Age * 20.0f)) * end) });
+	}
+
+	GroundDecal EclipseScarDecal(const glm::vec3& ground, float radius, uint32_t seed)
+	{
+		GroundDecal scar;
+		scar.Center = ground;
+		scar.Extent = glm::vec2(radius * BurstExtent);
+		scar.Depth = 0.75f;
+		scar.Shape = DecalShape::EclipseScar;
+		scar.Color = glm::vec4(0.8f, 0.8f, 0.8f, 1.0f);
+		scar.Tint = glm::vec4(0.02f, 0.014f, 0.022f, 1.0f);
+		scar.Roughness = 0.95f;
+		scar.Params = glm::vec4(1.0f, EclipseCore, 0.0f, 0.0f);
+		scar.Seed = seed;
+		return scar;
+	}
+
+	void DrawEclipsePath(WorldRenderer& renderer, const glm::vec3& from, const glm::vec3& to, float width, float core, float intensity)
+	{
+		constexpr float Margin = 0.5f;
+		const glm::vec3 span(to.x - from.x, 0.0f, to.z - from.z);
+		const float distance = glm::length(span);
+		const float shown = glm::smoothstep(core + 0.6f, core + 1.2f, distance);
+		if (shown <= 0.0f)
+			return;
+		const float bulge = 0.5f * distance * std::tan(0.5f * EclipseBow);
+		GroundDecal path;
+		path.Center = (from + to) * 0.5f;
+		path.Yaw = std::atan2(span.z, span.x);
+		path.Extent = glm::vec2(0.5f * distance + Margin, bulge + Margin);
+		path.Depth = 1.4f;
+		path.Shape = DecalShape::EclipsePath;
+		path.Color = glm::vec4(glm::vec3(intensity * shown), 1.0f);
+		path.Tint = glm::vec4(0.012f, 0.008f, 0.02f, 0.4f * shown);
+		path.Params = glm::vec4(0.5f * distance, EclipseBow, 0.5f * width, core);
+		renderer.DrawDecal(path);
 	}
 
 	void DrawSwordSlash(WorldRenderer& renderer, const SwordSlashLook& look)
@@ -1587,7 +1819,7 @@ namespace Game
 			.Radius = R,
 			.Fire = t,
 			.Smoke = smoke,
-			.SmokeAmount = 0.85f,
+			.SmokeAmount = 0.85f * look.Smoke,
 			.Power = 0.7f,
 			.Violet = 0.0f,
 			.Spin = 0.3f,
@@ -2275,8 +2507,8 @@ namespace Game
 
 	GroundDecal SpellMarkDecal(const SpellMark& mark)
 	{
-		static constexpr DecalShape Shapes[] = { DecalShape::CometMark, DecalShape::StormMark, DecalShape::VoidMark, DecalShape::FirebombMark, DecalShape::AftershockMark, DecalShape::ResonanceMark, DecalShape::RitualMark };
-		static constexpr glm::vec4 Shades[] = { { 0.03f, 0.016f, 0.01f, 1.0f }, { 0.012f, 0.016f, 0.04f, 0.85f }, { 0.018f, 0.005f, 0.04f, 1.0f }, { 0.035f, 0.02f, 0.012f, 1.0f }, { 0.035f, 0.014f, 0.008f, 1.0f }, { 0.03f, 0.024f, 0.012f, 0.9f }, { 0.01f, 0.014f, 0.035f, 0.95f } };
+		static constexpr DecalShape Shapes[] = { DecalShape::CometMark, DecalShape::StormMark, DecalShape::VoidMark, DecalShape::FirebombMark, DecalShape::AftershockMark, DecalShape::ResonanceMark, DecalShape::RitualMark, DecalShape::FrostMark, DecalShape::EclipseMark };
+		static constexpr glm::vec4 Shades[] = { { 0.03f, 0.016f, 0.01f, 1.0f }, { 0.012f, 0.016f, 0.04f, 0.85f }, { 0.018f, 0.005f, 0.04f, 1.0f }, { 0.035f, 0.02f, 0.012f, 1.0f }, { 0.035f, 0.014f, 0.008f, 1.0f }, { 0.03f, 0.024f, 0.012f, 0.9f }, { 0.01f, 0.014f, 0.035f, 0.95f }, { 0.012f, 0.02f, 0.035f, 0.9f }, { 0.012f, 0.008f, 0.01f, 1.0f } };
 		const float extent = mark.Radius + 0.4f;
 		GroundDecal decal;
 		decal.Center = mark.Center;
@@ -2435,11 +2667,13 @@ namespace Game
 		switch (ability)
 		{
 		case AbilityId::EmberBolt:
+		case AbilityId::EmberFlare:
 		{
-			DrawGlow(renderer, center + forward * 0.22f, 0.55f, { 0.2f, 0.065f, 0.015f });
-			DrawFlame(renderer, { .Base = center + forward * 0.14f, .Axis = -forward, .Width = 0.26f, .Height = 1.05f, .Wild = 1.0f, .Speed = 6.0f, .Comet = 1.0f, .Additive = 0.3f, .Emission = 0.35f, .Seed = seed });
-			DrawFlame(renderer, { .Base = center + forward * 0.1f, .Axis = -forward, .Width = 0.17f, .Height = 0.78f, .Color = { 1.2f, 0.48f, 0.1f }, .Wild = 1.0f, .Speed = 8.0f, .Comet = 0.6f, .Additive = 0.3f, .Emission = 0.35f, .Seed = seed * 13u + 7u });
-			DrawGlow(renderer, center + forward * 0.17f, 0.07f, { 1.2f, 0.95f, 0.6f });
+			const float size = ability == AbilityId::EmberFlare ? EmberFlareSize : 1.0f;
+			DrawGlow(renderer, center + forward * 0.22f, 0.55f * size, { 0.2f, 0.065f, 0.015f });
+			DrawFlame(renderer, { .Base = center + forward * (0.14f * size), .Axis = -forward, .Width = 0.26f * size, .Height = 1.05f * size, .Wild = 1.0f, .Speed = 6.0f, .Comet = 1.0f, .Additive = 0.3f, .Emission = 0.35f, .Seed = seed });
+			DrawFlame(renderer, { .Base = center + forward * (0.1f * size), .Axis = -forward, .Width = 0.17f * size, .Height = 0.78f * size, .Color = { 1.2f, 0.48f, 0.1f }, .Wild = 1.0f, .Speed = 8.0f, .Comet = 0.6f, .Additive = 0.3f, .Emission = 0.35f, .Seed = seed * 13u + 7u });
+			DrawGlow(renderer, center + forward * (0.17f * size), 0.07f * size, { 1.2f, 0.95f, 0.6f });
 			if (marked)
 				DrawGlow(renderer, center, 0.13f, heart);
 			break;
@@ -2526,11 +2760,12 @@ namespace Game
 		switch (ability)
 		{
 		case AbilityId::EmberBolt:
+		case AbilityId::EmberFlare:
 			style.Look = TrailLook::Blaze;
 			style.Head = { 1.2f, 0.52f, 0.13f };
 			style.Tail = { 0.8f, 0.26f, 0.05f };
 			style.Additive = 0.35f;
-			style.Width = 0.34f;
+			style.Width = ability == AbilityId::EmberFlare ? 0.34f * EmberFlareSize : 0.34f;
 			style.WidthCurve = { 1.0f, 0.7f, 0.4f, 0.08f };
 			style.AlphaCurve = { 1.0f, 0.8f, 0.45f, 0.0f };
 			style.Life = 0.3f;
@@ -2575,9 +2810,9 @@ namespace Game
 		}
 		case AbilityId::FrostSpear:
 			style.Look = TrailLook::Frost;
-			style.Head = { 0.55f, 0.85f, 1.25f };
-			style.Tail = { 0.15f, 0.35f, 0.8f };
-			style.Core = { 1.1f, 1.3f, 1.6f, 1.0f };
+			style.Head = { 0.2f, 0.42f, 0.8f };
+			style.Tail = { 0.06f, 0.16f, 0.45f };
+			style.Core = { 0.3f, 0.5f, 0.8f, 1.0f };
 			style.Width = 0.2f * std::pow(size, 0.7f);
 			style.WidthCurve = { 1.0f, 0.8f, 0.55f, 0.3f };
 			style.AlphaCurve = { 0.85f, 0.6f, 0.3f, 0.0f };
@@ -2607,25 +2842,6 @@ namespace Game
 			style.Life = 0.0f;
 			break;
 		}
-		return style;
-	}
-
-	TrailStyle LobTrail()
-	{
-		TrailStyle style;
-		style.Look = TrailLook::Smoke;
-		style.Head = { 0.22f, 0.17f, 0.14f };
-		style.Tail = { 0.12f, 0.11f, 0.11f };
-		style.Core = { 1.6f, 0.7f, 0.2f, 1.0f };
-		style.Width = 0.28f;
-		style.WidthCurve = { 0.5f, 0.85f, 1.0f, 1.1f };
-		style.AlphaCurve = { 0.8f, 0.6f, 0.3f, 0.0f };
-		style.Life = 0.45f;
-		style.Emission = 0.4f;
-		style.Additive = 0.2f;
-		style.Tiling = 0.9f;
-		style.Scroll = -0.6f;
-		style.Taper = 0.25f;
 		return style;
 	}
 

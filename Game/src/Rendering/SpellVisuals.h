@@ -13,8 +13,9 @@ namespace Game
 {
 	class WorldRenderer;
 
-	inline constexpr float SpearLength = 0.6f;
-	inline constexpr float SpearHoldHeight = 1.65f;
+	inline constexpr float SpearTapLength = 0.9f;
+	inline constexpr float SpearFullLength = 2.1f;
+	inline constexpr float SpearHoldHeight = 1.4f;
 	inline constexpr float SpearHoldSide = 0.3f;
 	inline constexpr float SpearCrownSteps[] = { 0.15f, 0.4f, 0.65f, 0.9f };
 	inline constexpr float SpikeLength = 3.5f;
@@ -39,6 +40,7 @@ namespace Game
 	inline constexpr float NovaDecalBox = 1.35f;
 	inline constexpr float FireballHoldHeight = 1.2f;
 	inline constexpr float EmberFlightHeight = 0.9f;
+	inline constexpr float EmberFlareSize = 1.7f;
 	inline constexpr float FireballHoldReach = 0.45f;
 	inline constexpr float FireballBallRadius = 0.2f;
 	inline constexpr float FireballBlastHeight = 0.75f;
@@ -111,6 +113,20 @@ namespace Game
 	inline constexpr uint32_t SwordGlints = 4;
 	inline constexpr glm::vec3 SwordCrystal{ 0.42f, 1.0f, 0.86f };
 	inline constexpr glm::vec3 SwordCore{ 0.86f, 1.0f, 0.97f };
+	inline constexpr float EclipseArcHeight = 0.8f;
+	inline constexpr float EnergyArcWidth = 1.1f;
+	inline constexpr float EnergyArcLength = 3.0f;
+	inline constexpr float EclipseFillSeconds = 0.22f;
+	inline constexpr float EclipseSwingReach = 2.4f;
+	inline constexpr float EclipseSwingContact = 0.78f;
+	inline constexpr float EclipseHandReach = 0.62f;
+	inline constexpr float EclipseExtent = 2.6f;
+	inline constexpr float BurstExtent = 1.3f;
+	inline constexpr float EclipseHeight = 0.3f;
+	inline constexpr float EclipseBurstSeconds = 1.35f;
+	inline constexpr glm::vec3 SunGold{ 1.0f, 0.62f, 0.16f };
+	inline constexpr glm::vec3 SunCore{ 1.0f, 0.9f, 0.62f };
+	inline constexpr glm::vec3 MoonViolet{ 0.42f, 0.34f, 1.0f };
 
 	struct SpellMeshes
 	{
@@ -126,6 +142,9 @@ namespace Game
 		std::array<uint32_t, 6> Ice{ UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX };
 		std::array<uint32_t, 4> Obsidian{ UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX };
 		std::array<uint32_t, 3> Fang{ UINT32_MAX, UINT32_MAX, UINT32_MAX };
+		std::array<uint32_t, 5> IceSlivers{ UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX };
+		std::array<uint32_t, 4> RiftSpikes{ UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX };
+		std::array<uint32_t, 4> Sprouts{ UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX };
 		uint32_t Sword = UINT32_MAX;
 		std::array<uint32_t, 4> SwordShards{ UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX };
 		std::array<uint32_t, 3> SwordClusters{ UINT32_MAX, UINT32_MAX, UINT32_MAX };
@@ -158,6 +177,7 @@ namespace Game
 		float Melt = 0.0f;
 		uint32_t Variant = 0;
 		bool Fang = false;
+		bool Sprout = false;
 	};
 
 	struct IceSpearLook
@@ -170,6 +190,7 @@ namespace Game
 		float Grow = 1.0f;
 		float Power = 0.0f;
 		float Flash = 0.0f;
+		float Fracture = 0.0f;
 		float Ground = 0.0f;
 		bool Flying = false;
 	};
@@ -197,6 +218,40 @@ namespace Game
 		float Ground = 0.0f;
 		uint32_t Variant = 0;
 		bool Cluster = false;
+	};
+
+	struct EnergyArc
+	{
+		std::array<glm::vec3, 26> Points{};
+		float Size = 1.0f;
+		float Glow = 0.0f;
+		float Meld = 0.0f;
+		float Fade = 0.0f;
+		float Rest = 1.0f;
+		float Travel = 0.0f;
+		float Surge = 0.0f;
+		float Flash = 0.0f;
+		bool Sun = true;
+	};
+
+	struct EclipseCourse
+	{
+		glm::vec2 Center{ 0.0f };
+		float Axis = 0.0f;
+		float Distance = 1.0f;
+		float Seconds = 1.0f;
+		float Close = 0.2f;
+		float Ring = 1.0f;
+	};
+
+	struct EclipseLook
+	{
+		glm::vec3 Ground{ 0.0f };
+		float Facing = 0.0f;
+		float Radius = 2.0f;
+		float Age = 0.0f;
+		float Contact = 1.2f;
+		uint32_t Seed = 0;
 	};
 
 	struct SwordSlashLook
@@ -296,6 +351,7 @@ namespace Game
 		glm::vec3 Ground{ 0.0f };
 		float Radius = 1.0f;
 		float Age = 0.0f;
+		float Smoke = 1.0f;
 	};
 
 	inline constexpr float AshlingBodyScale = 1.05f;
@@ -441,6 +497,8 @@ namespace Game
 		Aftershock,
 		Resonance,
 		Ritual,
+		Frost,
+		Eclipse,
 	};
 
 	struct SpellMark
@@ -469,6 +527,8 @@ namespace Game
 	SpellMeshes RegisterSpellMeshes(WorldRenderer& renderer);
 	void DrawIceSpear(WorldRenderer& renderer, const SpellMeshes& meshes, const IceSpearLook& look, float time, uint32_t seed);
 	float SpikeThrust(float age);
+	float SpearSpan(float power);
+	glm::vec3 SpearForward(float facing, float pitch);
 	void DrawEarthSpike(WorldRenderer& renderer, const SpellMeshes& meshes, const EarthSpikeLook& look);
 	glm::mat4 EarthSpikeFrame(const EarthSpikeLook& look);
 	void DrawSpikeShard(WorldRenderer& renderer, uint32_t mesh, const glm::mat4& transform, float dissolve, float ground, uint32_t seed);
@@ -480,6 +540,16 @@ namespace Game
 	glm::vec3 SwordTip(const CrystalSwordLook& look);
 	void DrawCrystalSword(WorldRenderer& renderer, const SpellMeshes& meshes, const CrystalSwordLook& look, float time, uint32_t seed);
 	void DrawCrystalShard(WorldRenderer& renderer, const SpellMeshes& meshes, const CrystalShardLook& look, uint32_t seed);
+	EclipseCourse GetEclipseCourse(const glm::vec2& center, float axis, float span, float radius);
+	float EclipseContact(const EclipseCourse& course);
+	bool IsEclipseNear(const EclipseCourse& course);
+	glm::vec2 EclipseSwing(const EclipseCourse& course, bool sun, float t);
+	glm::vec2 EclipseCoursePoint(const EclipseCourse& course, bool sun, float gap);
+	void DrawEnergyArc(WorldRenderer& renderer, const EnergyArc& arc, uint32_t seed);
+	void DrawEclipseClose(WorldRenderer& renderer, const EclipseLook& look, float close, float fill, float fade);
+	void DrawEclipseBurst(WorldRenderer& renderer, const EclipseLook& look);
+	GroundDecal EclipseScarDecal(const glm::vec3& ground, float radius, uint32_t seed);
+	void DrawEclipsePath(WorldRenderer& renderer, const glm::vec3& from, const glm::vec3& to, float width, float core, float intensity);
 	void DrawSwordSlash(WorldRenderer& renderer, const SwordSlashLook& look);
 	void DrawSwordCleave(WorldRenderer& renderer, const SwordCleaveLook& look);
 	TrailStyle SwordTrail();
@@ -539,7 +609,6 @@ namespace Game
 	void DrawSlash(WorldRenderer& renderer, const glm::vec3& center, float facing, float reach, float halfArc, float sweep, const glm::vec3& color, bool mirrored, float inner = 0.45f);
 	void DrawProjectileVisual(WorldRenderer& renderer, AbilityId ability, const glm::vec3& center, float facing, const glm::vec3& color, float time, uint32_t seed, const glm::vec3& owner = glm::vec3(0.0f));
 	TrailStyle ProjectileTrail(AbilityId ability, float power = 0.0f, float size = 1.0f);
-	TrailStyle LobTrail();
 	TrailStyle DashTrail(const glm::vec3& color);
 	TrailStyle WandTrail(const glm::vec3& color);
 

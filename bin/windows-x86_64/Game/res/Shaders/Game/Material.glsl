@@ -48,6 +48,7 @@ const uint MeshDeep = 268435456u;
 const uint MeshHeartbeat = 536870912u;
 const uint MeshWorn = 1073741824u;
 const uint MaterialTranslucent = 256u;
+const uint MaterialIce = 512u;
 
 vec4 SampleAlbedo(Material m, vec2 uv)
 {

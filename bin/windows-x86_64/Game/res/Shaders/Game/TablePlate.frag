@@ -20,8 +20,14 @@ void main()
 	if (rd.y > -1e-4) { outColor = vec4(studio(rd) * 0.2, uFar); gl_FragDepth = 1.0; return; }
 	float t0 = (uHMax - ro.y) / rd.y, t1 = -ro.y / rd.y;
 	float t = t0, tp = t0; bool hit = false;
-	const int N = 48; float stepT = (t1 - t0) / float(N);
-	for (int i = 0; i <= N; i++) { vec3 Q = ro + rd * t; if (Q.y <= pile0(puv(Q))) { hit = true; break; } tp = t; t += stepT; }
+	float minStep = (t1 - t0) / 24.0, slopeK = -rd.y + 1.5 * length(rd.xz);
+	for (int i = 0; i < 40; i++)
+	{
+		vec3 Q = ro + rd * t; float gap = Q.y - pile0(puv(Q));
+		if (gap <= 0.0) { hit = true; break; }
+		if (t >= t1) break;
+		tp = t; t = min(t + max(gap / slopeK, minStep), t1 + minStep * 0.5);
+	}
 	if (hit) { for (int i = 0; i < 6; i++) { float tm = 0.5 * (tp + t); vec3 Q = ro + rd * tm; if (Q.y <= pile0(puv(Q))) t = tm; else tp = tm; } }
 	else t = t1;
 	vec3 P = ro + rd * t; vec2 uv = puv(P);

@@ -1,8 +1,10 @@
 #pragma once
 #include "GameShared/Content/Definitions.h"
+#include "GameShared/Content/Rift.h"
 #include "GameShared/Entity/Components.h"
 #include "GameShared/Simulation/Abilities.h"
 #include <span>
+#include <vector>
 
 namespace Game
 {
@@ -43,6 +45,19 @@ namespace Game
 		bool AtWard = false;
 		uint32_t Runes = 0;
 		uint8_t Depth = 0;
+		float Rime = 0.0f;
+	};
+
+	struct RiftWave
+	{
+		RiftShape Shape;
+		HitInfo Hit;
+		Team Side = Team::Players;
+		float Rewind = 0.0f;
+		float Front = 0.0f;
+		uint8_t Footing = 0;
+		std::vector<Entity> Struck;
+		std::vector<Entity> Burst;
 	};
 
 	struct DamageEvent
@@ -62,9 +77,11 @@ namespace Game
 	bool DealDamage(World& world, Entity target, const HitInfo& hit);
 	void StrikeArea(World& world, const AbilityDef& ability, int32_t damage, const AbilityContext& context);
 	void StrikeCircle(World& world, Vec2 center, float radius, const HitInfo& hit, Team side, float rewind, std::span<const Entity> spared = {});
+	void LaunchRift(World& world, int32_t damage, const AbilityContext& context);
 	void CancelRecast(World& world, Entity caster, AbilityId ability);
 	void UpdateProjectiles(World& world, float dt);
 	void UpdateStrikes(World& world, float dt);
+	void UpdateRifts(World& world, float dt);
 	void UpdateEffects(World& world, float dt);
 	void UpdateLoot(World& world, float dt);
 	void UpdateRespawns(World& world, float dt);

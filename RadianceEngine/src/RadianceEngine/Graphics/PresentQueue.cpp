@@ -220,7 +220,7 @@ namespace Rdn
 		m_Period = refreshRate > 0.0 ? 1.0 / refreshRate : 0.0;
 		m_Blocked = 0.0;
 		const bool fifo = m_PresentMode == PresentMode::Fifo || m_PresentMode == PresentMode::FifoRelaxed;
-		if (!m_PresentWaitSupported || m_LatencyMode == LatencyMode::Off || !m_Swapchain || !fifo)
+		if (!m_PresentWaitSupported || m_LatencyMode == LatencyMode::Off || !m_Swapchain || !fifo || Now() < m_WaitSuspendedUntil)
 		{
 			m_Latency = 0;
 			m_LastWake = 0.0;
@@ -235,13 +235,26 @@ namespace Rdn
 		const uint64_t target = m_PresentId + 1 > m_Latency ? m_PresentId + 1 - m_Latency : 0;
 		if (target > m_DisplayedId)
 		{
-			const VkResult result = vkWaitForPresentKHR(toVk(m_LogicalDevice), toVk(m_Swapchain), target, 100'000'000);
+			const double timeout = m_Period > 0.0 ? std::clamp(m_Period * 2.0, 0.008, 0.05) : 0.05;
+			const VkResult result = vkWaitForPresentKHR(toVk(m_LogicalDevice), toVk(m_Swapchain), target, uint64_t(timeout * 1e9));
 			if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)
 			{
 				const float latency = float((Now() - m_SampleTimes[target % SampleHistory]) * 1000.0);
 				m_DisplayLatency = m_DisplayLatency > 0.0f ? m_DisplayLatency + (latency - m_DisplayLatency) * 0.05f : latency;
+				m_WaitTimeouts = 0;
 			}
-			else if (result != VK_TIMEOUT)
+			else if (result == VK_TIMEOUT)
+			{
+				if (++m_WaitTimeouts >= 3)
+				{
+					RDN_LOG_WARNING("Presents aren't being reported as shown, pausing latency control for {:.0f} s", m_WaitSuspendSeconds);
+					m_WaitSuspendedUntil = Now() + m_WaitSuspendSeconds;
+					m_WaitSuspendSeconds = std::min(m_WaitSuspendSeconds * 2.0, 120.0);
+					m_WaitTimeouts = 0;
+					m_Latency = 0;
+				}
+			}
+			else
 				m_NeedsRecreate = true;
 			m_DisplayedId = target;
 		}

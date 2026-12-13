@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace Game
@@ -21,6 +22,7 @@ namespace Game
 		Swipe,
 		Blaze,
 		Shade,
+		Plasma,
 	};
 
 	struct TrailStyle
@@ -58,6 +60,7 @@ namespace Game
 
 		void BeginFrame(float time);
 		void Emit(uint64_t key, const glm::vec3& position, const TrailStyle& style, float strength = 1.0f);
+		void Weave(std::span<const glm::vec3> points, const TrailStyle& style, uint32_t seed, float strength = 1.0f);
 		void Clear();
 		void Render(Rdn::RenderGraph& graph, Rdn::RGImage scene, Rdn::RGImage emission, Rdn::RGImage depth, Rdn::Extent2D extent, uint32_t frameIndex, const WorldCamera& camera);
 		uint32_t GetTrailCount() const { return uint32_t(m_Trails.size()); }
@@ -111,9 +114,27 @@ namespace Game
 			glm::vec4 Right;
 		};
 
+		struct Node
+		{
+			glm::vec3 Position{ 0.0f };
+			float Age = 0.0f;
+			float Distance = 0.0f;
+			float Strength = 1.0f;
+		};
+
+		struct Ribbon
+		{
+			TrailStyle Style;
+			std::array<Node, MaxPoints> Nodes{};
+			uint32_t Count = 0;
+			uint32_t Seed = 0;
+		};
+
 		const Point& At(const Trail& trail, uint32_t age) const { return trail.Points[(trail.Newest + MaxPoints - age) % MaxPoints]; }
 		void Commit(Trail& trail, const Point& point);
 		uint32_t Build(const Trail& trail, uint32_t index, uint32_t budget);
+		uint32_t Build(std::span<const Node> nodes, const TrailStyle& style, uint32_t index, uint32_t budget);
+		void AddStyle(const TrailStyle& style, uint32_t seed);
 
 		Rdn::Device& m_Device;
 		Rdn::ResourceAllocator& m_Allocator;
@@ -123,6 +144,7 @@ namespace Game
 		std::unique_ptr<Rdn::GpuRingBuffer> m_StyleBuffer;
 		std::unique_ptr<Rdn::Sampler> m_DepthSampler;
 		std::vector<Trail> m_Trails;
+		std::vector<Ribbon> m_Ribbons;
 		std::vector<PointGpu> m_Vertices;
 		std::vector<StyleGpu> m_Styles;
 		std::vector<uint32_t> m_Order;

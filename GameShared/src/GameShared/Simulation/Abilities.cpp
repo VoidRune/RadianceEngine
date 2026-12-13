@@ -4,6 +4,7 @@
 #include "GameShared/Simulation/World.h"
 #include "GameShared/World/Collision.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -18,8 +19,9 @@ namespace Game
 			if (HasRune(context.Runes, RuneId::Linger))
 			{
 				const bool line = ability.Shape == StrikeShape::Line;
-				const Vec2 center = line ? context.Target + Normalize(context.Direction) * (ability.Reach * context.AreaScale * 0.5f) : context.Target;
-				const float radius = (line ? ability.Reach * 0.55f : ability.ImpactRadius) * context.AreaScale * LingerRadius;
+				const bool rift = id == AbilityId::FrostRift;
+				const Vec2 center = rift ? context.Origin + Normalize(context.Direction) * (RiftTip * RiftReach * context.AreaScale) : line ? context.Target + Normalize(context.Direction) * (ability.Reach * context.AreaScale * 0.5f) : context.Target;
+				const float radius = (rift ? RiftWide : line ? ability.Reach * 0.55f : ability.ImpactRadius) * context.AreaScale * LingerRadius;
 				world.SpawnLinger(center, ability.ImpactDelay, radius, damage, ability.Damages, context.Owner, context.Source, context.Side, context.Runes, context.Depth);
 			}
 			if (HasRune(context.Runes, RuneId::Encore))
@@ -32,7 +34,113 @@ namespace Game
 				again.AreaScale *= EncoreArea;
 				again.Tag = 0;
 				again.Rewind = 0.0f;
+				again.ExtraProjectiles = 0;
 				world.QueueCast(context.Source, id, again, EncoreDelay);
+			}
+			if (HasRune(context.Runes, RuneId::Starfall) && context.Depth <= 1)
+			{
+				AbilityContext star = context;
+				star.Runes &= ~(RuneBit(RuneId::Starfall) | RuneBit(RuneId::Encore) | RuneBit(RuneId::Echo));
+				star.Depth = uint8_t(context.Depth + 1);
+				star.DamageScale *= StarfallShare;
+				star.PushScale *= StarfallShare;
+				star.Tag = 0;
+				star.Rewind = 0.0f;
+				star.ExtraProjectiles = 0;
+				const float radius = StarfallRadius * context.AreaScale;
+				const float start = AngleOf(context.Direction);
+				for (uint32_t i = 0; i < StarfallCount; i++)
+				{
+					star.Target = context.Target + FromAngle(start + 2.0f * Pi * float(i) / float(StarfallCount)) * radius;
+					world.QueueCast(context.Source, id, star, StarfallDelay + StarfallStep * float(i));
+				}
+			}
+		}
+
+		void LaunchEclipse(World& world, const AbilityDef& ability, int32_t damage, const AbilityContext& context)
+		{
+			const Vec2 target = EclipseTarget(context.Origin, context.Target, context.Direction);
+			const float delay = EclipseSeconds(Length(target - context.Origin));
+			const Entity slam = world.SpawnPendingStrike(ability, target, damage, context);
+			AbilityContext flight = context;
+			flight.Runes &= TriggerRunes;
+			flight.RangeScale = 1.0f;
+			std::array<Entity, 2> blades{};
+			for (uint32_t i = 0; i < blades.size(); i++)
+			{
+				const AbilityDef& blade = GetAbility(EclipseBlades[i]);
+				const EclipseArc arc = GetEclipseArc(context.Origin, target, i == 0, blade.SpawnOffset);
+				if (CastSegment(world.GetLevel(), context.Origin, arc.Start, Block::Projectiles) < 1.0f)
+					continue;
+				const int32_t cut = std::max(1, int32_t(std::lround(float(damage) * float(blade.BrawlDamage) / float(ability.BrawlDamage))));
+				blades[i] = world.SpawnProjectile(blade, { .Speed = Length(arc.Velocity), .Pierce = blade.Pierce }, arc.Start, Normalize(arc.Velocity), cut, flight);
+				if (Projectile* projectile = world.GetEntities().TryGet<Projectile>(blades[i]))
+				{
+					projectile->Turn = arc.Turn;
+					projectile->Lifetime = projectile->Span = delay + EclipseOvershoot;
+				}
+			}
+			if (PendingStrike* strike = world.GetEntities().TryGet<PendingStrike>(slam))
+			{
+				strike->Close = EclipseClose(Length(target - context.Origin));
+				strike->Remaining = delay + strike->Close;
+				strike->Lead = std::max(strike->Remaining - ability.ImpactDelay, 0.0f);
+				strike->Blades = blades;
+			}
+		}
+
+		AbilityContext CopyOf(const AbilityContext& context, RuneMask strip, float share)
+		{
+			AbilityContext copy = context;
+			copy.Runes &= ~(strip | RuneBit(RuneId::Echo));
+			copy.DamageScale *= share;
+			copy.PushScale *= share;
+			copy.Tag = 0;
+			copy.Rewind = 0.0f;
+			return copy;
+		}
+
+		void RuneShots(World& world, AbilityId id, const AbilityContext& context)
+		{
+			if (context.Side != Team::Players || context.Runes == 0)
+				return;
+			if (HasRune(context.Runes, RuneId::Volley))
+			{
+				const AbilityContext shot = CopyOf(context, RuneBit(RuneId::Volley) | RuneBit(RuneId::Halo), VolleyShare);
+				for (uint32_t i = 1; i <= VolleyShots; i++)
+					world.QueueCast(context.Source, id, shot, VolleyStep * float(i), false, true);
+			}
+			if (HasRune(context.Runes, RuneId::Halo))
+			{
+				AbilityContext ray = CopyOf(context, RuneBit(RuneId::Volley) | RuneBit(RuneId::Halo), HaloShare);
+				const float facing = AngleOf(context.Direction);
+				const float reach = Length(context.Target - context.Origin);
+				for (uint32_t i = 1; i <= HaloRays; i++)
+				{
+					ray.Direction = FromAngle(facing + 2.0f * Pi * float(i) / float(HaloRays + 1));
+					ray.Target = context.Origin + ray.Direction * reach;
+					ExecuteAbility(world, id, ray);
+				}
+			}
+		}
+
+		void ExtraStrikes(World& world, AbilityId id, const AbilityDef& ability, const AbilityContext& context)
+		{
+			if (context.ExtraProjectiles == 0 || context.Side != Team::Players || !world.IsShardfall())
+				return;
+			AbilityContext extra = CopyOf(context, RuneBit(RuneId::Starfall) | RuneBit(RuneId::Encore), ExtraStrikeShare);
+			extra.ExtraProjectiles = 0;
+			const uint32_t count = std::min<uint32_t>(context.ExtraProjectiles, ExtraStrikeCap);
+			const float facing = AngleOf(context.Direction);
+			const bool line = ability.Shape == StrikeShape::Line;
+			const float reach = (line ? ability.Width * 1.4f : std::max(ability.ImpactRadius, 0.8f) * ExtraStrikeSpread) * context.AreaScale;
+			for (uint32_t i = 0; i < count; i++)
+			{
+				if (line)
+					extra.Target = context.Target + FromAngle(facing + Pi * 0.5f) * (reach * float(i / 2 + 1) * (i % 2 == 0 ? 1.0f : -1.0f));
+				else
+					extra.Target = context.Target + FromAngle(facing + Pi / float(count) + 2.0f * Pi * float(i) / float(count)) * reach;
+				world.QueueCast(context.Source, id, extra, ExtraStrikeStep * float(i + 1));
 			}
 		}
 	}
@@ -54,6 +162,7 @@ namespace Game
 				if (CastSegment(world.GetLevel(), context.Origin, start, Block::Projectiles) >= 1.0f)
 					world.SpawnProjectile(ability, pattern, start, direction, damage, context);
 			}
+			RuneShots(world, id, context);
 			break;
 		}
 		case AbilityKind::Melee:
@@ -96,31 +205,32 @@ namespace Game
 					world.SpawnCardStrike(AbilityId::EarthSpike, center, facing, seconds, SpikeShrapnelRadius * context.AreaScale, ability.Push * SpikeShrapnelScale * context.PushScale, 0, false, shards);
 				}
 				RuneStrike(world, id, ability, damage, context);
+				ExtraStrikes(world, id, ability, context);
 				if (HasCard(context.Cards, CardId::SpikeBloom))
 					world.SpawnBloom(context, facing);
 				break;
 			}
-			world.SpawnPendingStrike(ability, context.Target, damage, context);
-			RuneStrike(world, id, ability, damage, context);
-			if (id == AbilityId::Firebomb)
+			if (id == AbilityId::FrostRift)
 			{
-				const Vec2 axis = Normalize(context.Direction);
-				const uint32_t skips = HasCard(context.Cards, CardId::ClusterBomb) ? ClusterSkips : 1u;
-				Vec2 landing = context.Target;
-				for (uint32_t skip = 0; skip <= skips; skip++)
+				LaunchRift(world, damage, context);
+				const uint32_t extra = context.Side == Team::Players && world.IsShardfall() ? std::min<uint32_t>(context.ExtraProjectiles, ExtraStrikeCap) : 0u;
+				for (uint32_t i = 0; i < extra; i++)
 				{
-					const AbilityDef& bounce = GetAbility(skip == 0 ? AbilityId::Firebomb : skip == 1 ? AbilityId::FirebombSkip : AbilityId::FirebombSkip2);
-					if (skip > 0)
-					{
-						const Vec2 next = context.Target + axis * (FirebombSkipDistance * float(skip));
-						landing = Lerp(landing, next, std::max(CastSegment(world.GetLevel(), landing, next, Block::Projectiles) - 0.02f, 0.0f));
-						world.SpawnPendingStrike(bounce, landing, brawlDamage ? ScaleDamage(bounce.BrawlDamage, context.DamageScale) : damage, context);
-					}
-					if (HasCard(context.Cards, CardId::StickyFire))
-						for (uint32_t pulse = 0; pulse < StickyPulses; pulse++)
-							world.SpawnCardStrike(AbilityId::FirebombFlame, landing, AngleOf(axis), bounce.ImpactDelay + StickyFirstDelay + StickyInterval * float(pulse), StickyRadius * context.AreaScale, StickyPush * context.PushScale, 0, false, context);
+					AbilityContext side = context;
+					side.Tag = 0;
+					side.PushScale *= ExtraStrikeShare;
+					side.Direction = FromAngle(AngleOf(context.Direction) + RiftFan * float(i / 2 + 1) * (i % 2 == 0 ? 1.0f : -1.0f));
+					LaunchRift(world, ScaleDamage(damage, ExtraStrikeShare), side);
 				}
+				RuneStrike(world, id, ability, damage, context);
+				break;
 			}
+			if (id == AbilityId::Eclipse)
+				LaunchEclipse(world, ability, damage, context);
+			else
+				world.SpawnPendingStrike(ability, context.Target, damage, context);
+			RuneStrike(world, id, ability, damage, context);
+			ExtraStrikes(world, id, ability, context);
 			if (id == AbilityId::Comet && HasCard(context.Cards, CardId::TwinComets))
 			{
 				AbilityContext twin = context;

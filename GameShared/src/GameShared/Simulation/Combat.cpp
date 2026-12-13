@@ -6,7 +6,10 @@
 #include "GameShared/Simulation/World.h"
 #include "GameShared/World/Collision.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <optional>
+#include <span>
 #include <vector>
 
 namespace Game
@@ -236,6 +239,54 @@ namespace Game
 			world.SpawnEffect(ability.Id, position, AngleOf(projectile.Velocity), owner, tag, ability.ImpactRadius > 0.0f ? projectile.ImpactRadius / ability.ImpactRadius : 1.0f, projectile.Charge);
 			if (HasRune(projectile.Runes, RuneId::Linger))
 				world.SpawnLinger(position, 0.0f, projectile.ImpactRadius * LingerRadius, projectile.Damage, projectile.Damages, owner, projectile.Source, projectile.Side, projectile.Runes, projectile.Depth);
+			if (projectile.Side == Team::Players)
+				world.NoteRunImpact(AbilityId(projectile.Ability), position, projectile.ImpactRadius, projectile.Damage, owner, projectile.Source, projectile.Depth);
+		}
+
+		std::optional<Vec2> PinTarget(World& world, Entity target, const Projectile& projectile, HitInfo& hit)
+		{
+			EntityRegistry& entities = world.GetEntities();
+			const Transform* transform = entities.TryGet<Transform>(target);
+			const Replicated* replicated = entities.TryGet<Replicated>(target);
+			if ((projectile.Perks & PerkBurst) == 0 || !transform || !replicated || !IsPinnable(replicated->Kind))
+				return std::nullopt;
+			const Collider* collider = entities.TryGet<Collider>(target);
+			if (const Enemy* enemy = entities.TryGet<Enemy>(target); enemy && (entities.Has<Boss>(target) || enemy->Champion || enemy->Heart > 0.0f || enemy->Sprout > 0.0f))
+				return std::nullopt;
+			const std::optional<Vec2> spot = PinSpot(world.GetLevel(), world.GetArena(), transform->Position, collider ? collider->Radius : PlayerRadius, Normalize(projectile.Velocity));
+			if (spot)
+				hit.Stun = std::max(hit.Stun, entities.Has<Enemy>(target) ? SpearPinEnemySeconds : SpearPinSeconds / PvpStunScale);
+			return spot;
+		}
+
+		bool Pin(World& world, Entity target, const Projectile& projectile, Vec2 spot, uint32_t owner, uint16_t tag)
+		{
+			EntityRegistry& entities = world.GetEntities();
+			const Transform* transform = entities.TryGet<Transform>(target);
+			if (const Health* health = entities.TryGet<Health>(target); !transform || (health && health->IsDead()))
+				return false;
+			const Vec2 drive = spot - transform->Position;
+			const Vec2 shove = ClampLength(drive * (1.25f / SpearPinCarry), MaxPush);
+			if (PlayerController* controller = entities.TryGet<PlayerController>(target))
+			{
+				if (!controller->State.Alive || controller->State.Stun <= 0.0f || controller->State.IsFalling())
+					return false;
+				controller->State.Push = shove;
+			}
+			else if (Enemy* enemy = entities.TryGet<Enemy>(target))
+			{
+				if (enemy->Stun <= 0.0f)
+					return false;
+				enemy->Push = shove;
+			}
+			else if (Dummy* dummy = entities.TryGet<Dummy>(target))
+			{
+				if (dummy->Kind == DummyKind::Balloon || dummy->Fall > 0.0f)
+					return false;
+				dummy->Push = shove;
+			}
+			world.SpawnEffect(AbilityId::SpearPin, spot, AngleOf(projectile.Velocity), owner, tag, 1.0f, PackPin(Length(drive)));
+			return true;
 		}
 
 		void SpearBurst(World& world, const Projectile& projectile, Vec2 position, uint32_t owner)
@@ -248,6 +299,24 @@ namespace Game
 			hit.PushOrigin = position;
 			hit.PushReach = SpearBurstRadius;
 			StrikeCircle(world, position, SpearBurstRadius, hit, projectile.Side, projectile.Rewind, { projectile.Hits.data(), projectile.HitCount });
+		}
+
+		void Grind(World& world, Projectile& projectile, Vec2 position, uint32_t owner, float dt)
+		{
+			projectile.FieldTimer -= dt;
+			if (projectile.FieldTimer > 0.0f)
+				return;
+			projectile.FieldTimer += DarkFieldStep;
+			HitInfo hit = MakeHit(projectile, owner);
+			hit.Damage = projectile.FieldDamage;
+			hit.Ability = uint8_t(AbilityId::DarkField);
+			hit.Push = 0.0f;
+			hit.Mode = PushMode::Radial;
+			hit.PushOrigin = position;
+			hit.PushReach = projectile.Field;
+			hit.Rime = DarkFieldRime;
+			hit.Runes = 0;
+			StrikeCircle(world, position, projectile.Field, hit, projectile.Side, projectile.Rewind);
 		}
 
 		Vec2 PushImpulse(const HitInfo& hit, Vec2 position)
@@ -517,6 +586,7 @@ namespace Game
 			if (const PlayerController* sender = entities.TryGet<PlayerController>(projectile.Source); sender && projectile.Source != target)
 				projectile.Returned = sender->PlayerId;
 			projectile.Velocity = heading * speed;
+			projectile.Turn = 0.0f;
 			projectile.Lifetime = projectile.Span > 0.0f ? projectile.Span : GetProjectileLifetime(GetAbility(AbilityId(projectile.Ability)), speed);
 			projectile.Source = target;
 			if (HasCard(world.GetCards(controller->PlayerId), CardId::ThornedMirror))
@@ -557,6 +627,7 @@ namespace Game
 			const Enemy* mirror = entities.TryGet<Enemy>(target);
 			projectile.Damage = std::clamp(ScaleDamage(projectile.Damage, MirrorDamage), 1, std::max(1, ScaleDamage(MirrorMaxDamage, mirror ? mirror->DamageScale : 1.0f)));
 			projectile.Velocity = heading * speed;
+			projectile.Turn = 0.0f;
 			projectile.Lifetime = projectile.Span > 0.0f ? projectile.Span : GetProjectileLifetime(GetAbility(AbilityId(projectile.Ability)), speed);
 			projectile.Source = target;
 			projectile.CritChance = 0.0f;
@@ -671,6 +742,35 @@ namespace Game
 			projectile.Velocity = FromAngle(current + turn) * speed;
 		}
 
+		template <typename AlreadyHit>
+		void Hunt(const World& world, const std::vector<Target>& targets, Projectile& projectile, Vec2 position, uint32_t owner, const AlreadyHit& alreadyHit, float dt)
+		{
+			projectile.Arming -= dt;
+			if (projectile.Arming <= 0.0f && projectile.HitCount > 0)
+			{
+				projectile.Hits = {};
+				projectile.HitCount = 0;
+			}
+			const float speed = Length(projectile.Velocity);
+			if (speed <= 0.0f)
+				return;
+			const Target* best = nullptr;
+			float bestDistance = HuntRange * HuntRange;
+			for (const Target& target : targets)
+			{
+				const float distance = LengthSquared(target.Position - position);
+				if (distance >= bestDistance || !IsHostile(world, projectile.Side, owner, target) || alreadyHit(target.Handle))
+					continue;
+				best = &target;
+				bestDistance = distance;
+			}
+			if (!best)
+				return;
+			const float current = AngleOf(projectile.Velocity);
+			const float turn = std::clamp(AngleBetween(current, AngleOf(best->Position - position)), -HuntTurnRate * dt, HuntTurnRate * dt);
+			projectile.Velocity = FromAngle(current + turn) * speed;
+		}
+
 		void Split(World& world, const Projectile& projectile, Vec2 position, uint32_t owner)
 		{
 			const float speed = Length(projectile.Velocity);
@@ -703,14 +803,16 @@ namespace Game
 			for (uint32_t i = 0; i < SplitShards; i++)
 			{
 				Projectile shard = projectile;
-				shard.Velocity = FromAngle(heading + RuneSplitSpread * (float(i) - float(SplitShards - 1) * 0.5f)) * speed;
-				shard.Lifetime = RuneSplitRange / speed;
+				shard.Velocity = FromAngle(heading + HuntSpread * (float(i) - float(SplitShards - 1) * 0.5f)) * speed;
+				shard.Lifetime = HuntSeconds;
 				shard.Span = shard.Lifetime;
 				shard.Push = projectile.Push * RuneSplitShare;
 				shard.Damage = std::max(1, ScaleDamage(projectile.Damage, RuneSplitShare));
 				shard.Radius = projectile.Radius * SplitRadiusScale;
 				shard.ImpactRadius = projectile.ImpactRadius * 0.6f;
-				shard.Perks = uint8_t(projectile.Perks & PerkSeek);
+				shard.Perks = 0;
+				shard.Hunts = true;
+				shard.Arming = HuntArming;
 				shard.Runes = projectile.Runes & (TriggerRunes | RuneBit(RuneId::Homing));
 				shard.Pierce = 0;
 				shard.Chain = 0;
@@ -871,7 +973,7 @@ namespace Game
 			amount = std::min(amount, std::max(1, int32_t(float(controller->Traits.MaxHealth) * PvpMaxHitFraction)));
 		if (controller && world.IsPvp())
 		{
-			amount = world.ShapeBrawlDamage(controller->State, controller->PlayerId, damage.Attacker, damage.Ability, damage.Unmitigated, controller->State.Chill > 0.0f, amount);
+			amount = world.ShapeBrawlDamage(controller->State, controller->PlayerId, damage.Attacker, damage.Ability, damage.Unmitigated, controller->State.Chill > 0.0f || controller->State.Rime > 0.0f, amount);
 			if (amount <= 0)
 			{
 				const Transform* body = entities.TryGet<Transform>(target);
@@ -961,10 +1063,7 @@ namespace Game
 			return HurtAshling(world, target, *ashling, struck.Damage, struck.Area, struck.Attacker, struck.Ability);
 		RouseAshlings(world, target, struck);
 		if (const PlayerController* dodger = entities.TryGet<PlayerController>(target); dodger && dodger->State.Invulnerable > 0.0f && world.IsShardfall())
-		{
-			world.NotePerfectDodge(target, dodger->PlayerId);
 			return false;
-		}
 		const bool pvp = struck.Attacker != NoPlayer && world.IsPvp() && entities.Has<PlayerController>(target);
 		const bool critical = struck.CritChance > 0.0f && world.GetRandom().Float() < struck.CritChance;
 		const float crit = critical ? struck.CritMultiplier : 1.0f;
@@ -992,7 +1091,8 @@ namespace Game
 		{
 			const bool boss = entities.Has<Boss>(target);
 			enemy->Chill = std::max(enemy->Chill, hit.Chill * (boss ? BossChillScale : 1.0f) * world.RunChillScale(hit.Attacker));
-			if (hit.Stun > 0.0f && !boss)
+			enemy->Rime = std::max(enemy->Rime, hit.Rime);
+			if (hit.Stun > 0.0f && !boss && enemy->Heart <= 0.0f)
 			{
 				enemy->Stun = std::max(enemy->Stun, hit.Stun);
 				enemy->Windup = 0.0f;
@@ -1002,15 +1102,13 @@ namespace Game
 		else if (PlayerController* controller = entities.TryGet<PlayerController>(target); controller && controller->State.Alive)
 		{
 			PlayerState& state = controller->State;
+			state.Rime = std::max(state.Rime, hit.Rime);
 			if (hit.Chill > 0.0f)
 				state.Chill = std::max(state.Chill, PvpChillDuration(hit.Chill) * (world.IsPvp() && world.GetMatch().HasPlayerCard(hit.Attacker, CardId::Brittle) ? BrittleChill : 1.0f));
 			if (hit.Attacker != NoPlayer && hit.Attacker != controller->PlayerId)
 				world.NoteSpellHit(hit.Attacker, hit.Ability);
 			if (damage > 0 && world.IsShardfall())
-			{
 				FeedVampire(world, hit.Source);
-				world.NoteRunHurt(controller->PlayerId, hit.Source);
-			}
 			if (hit.Slick)
 				state.Slick = std::max(state.Slick, BlackIceSeconds);
 			if (hit.Static)
@@ -1176,10 +1274,16 @@ namespace Game
 			{
 				return std::find(projectile.Hits.begin(), projectile.Hits.begin() + projectile.HitCount, target) != projectile.Hits.begin() + projectile.HitCount;
 			};
-			if (projectile.Perks & PerkSeek)
+			if (projectile.Hunts)
+				Hunt(world, sweep.Pick(targets, transform->Position, HuntRange), projectile, transform->Position, owner, alreadyHit, dt);
+			else if (projectile.Perks & PerkSeek)
 				Seek(world, sweep.Pick(targets, transform->Position, SeekRange), projectile, transform->Position, owner, alreadyHit, dt);
+			if (projectile.Turn != 0.0f)
+				projectile.Velocity = Rotate(projectile.Velocity, FromAngle(projectile.Turn * dt * 0.5f));
 			const Vec2 start = transform->Position;
 			const Vec2 end = start + projectile.Velocity * dt;
+			if (projectile.Turn != 0.0f)
+				projectile.Velocity = Rotate(projectile.Velocity, FromAngle(projectile.Turn * dt * 0.5f));
 			float travel = CastSegment(world.GetLevel(), start, end, Block::Projectiles, &projectile.Floor);
 			const float barrier = walls.empty() ? 1.0f : CastBodies(start, end, projectile.Radius, walls);
 			const bool barred = barrier < travel;
@@ -1206,6 +1310,8 @@ namespace Game
 			}
 			if (parried)
 				return;
+			if (projectile.Field > 0.0f)
+				Grind(world, projectile, reached, owner, dt);
 
 			contacts.clear();
 			const Vec2 low = { std::min(start.x, reached.x) - projectile.Radius, std::min(start.y, reached.y) - projectile.Radius };
@@ -1258,6 +1364,7 @@ namespace Game
 					victim = contact.Handle;
 					break;
 				}
+				const std::optional<Vec2> spot = contact.Guarded || contact.Warded ? std::nullopt : PinTarget(world, contact.Handle, projectile, struck);
 				if (!DealDamage(world, contact.Handle, struck))
 					continue;
 				if (projectile.Side == Team::Players)
@@ -1277,10 +1384,11 @@ namespace Game
 				}
 				if (projectile.HitCount < projectile.Hits.size())
 					projectile.Hits[projectile.HitCount++] = contact.Handle;
-				if (projectile.Pierce == 0)
+				const bool pinned = spot && Pin(world, contact.Handle, projectile, *spot, owner, tag);
+				if (pinned || projectile.Pierce == 0)
 				{
 					spent = true;
-					last = point;
+					last = pinned ? *spot : point;
 					victim = contact.Handle;
 					break;
 				}
@@ -1288,17 +1396,6 @@ namespace Game
 			}
 			if (reflected)
 				return;
-			if (!spent && (!clear || projectile.Lifetime <= 0.0f) && projectile.Side == Team::Players && projectile.ImpactRadius <= 0.0f && (projectile.Perks & (PerkDebt | PerkBurst | PerkSplit)) == 0)
-				if (const float debt = world.RunSigilPower(owner, SigilId::MirrorDebt); debt > 0.0f)
-				{
-					projectile.Perks |= PerkDebt;
-					projectile.Velocity = projectile.Velocity * -1.0f;
-					projectile.Lifetime = std::max(projectile.Span, 0.5f);
-					projectile.HitCount = 0;
-					if (debt > 1.0f)
-						projectile.Damage *= 2;
-					return;
-				}
 			if ((projectile.Perks & PerkBurst) && (spent || !clear || projectile.Lifetime <= 0.0f))
 				SpearBurst(world, projectile, last, owner);
 			if (!spent && projectile.ImpactRadius > 0.0f && (!clear || projectile.Lifetime <= 0.0f))
@@ -1321,6 +1418,113 @@ namespace Game
 				Split(world, burst.Source, burst.Position, burst.Owner);
 	}
 
+	void LaunchRift(World& world, int32_t damage, const AbilityContext& context)
+	{
+		const AbilityDef& ability = GetAbility(AbilityId::FrostRift);
+		RiftWave wave;
+		wave.Shape = { context.Origin, Normalize(context.Direction), context.AreaScale };
+		wave.Hit = MakeHit(damage, ability, context);
+		wave.Hit.Mode = PushMode::Along;
+		wave.Hit.PushDirection = wave.Shape.Axis;
+		wave.Hit.Area = true;
+		wave.Hit.Rime = RiftRime;
+		wave.Side = context.Side;
+		wave.Rewind = context.Rewind;
+		wave.Footing = RiftFooting(world.GetLevel(), world.GetArena(), wave.Shape);
+		const Entity entity = world.SpawnEffect(ability.Id, context.Origin, AngleOf(wave.Shape.Axis), context.Owner, context.Tag, context.AreaScale, wave.Footing);
+		EntityRegistry& entities = world.GetEntities();
+		if (Effect* effect = entities.TryGet<Effect>(entity))
+			effect->Remaining = RiftSeconds(context.AreaScale);
+		entities.Add<RiftWave>(entity, std::move(wave));
+	}
+
+	namespace
+	{
+		void ShatterRow(World& world, RiftWave& wave, const RiftShape& standing, uint32_t row)
+		{
+			const AbilityDef& source = GetAbility(AbilityId::FrostRift);
+			const AbilityDef& shatter = GetAbility(AbilityId::RiftShatter);
+			const Vec2 center = standing.GetPoint(row);
+			const float radius = standing.GetHalfWidth(standing.GetRow(row)) + RiftSplash * standing.Area;
+			HitInfo hit = wave.Hit;
+			hit.Damage = std::max(1, ScaleDamage(wave.Hit.Damage, float(shatter.BrawlDamage) / float(source.BrawlDamage)));
+			hit.Ability = uint8_t(AbilityId::RiftShatter);
+			hit.Push = wave.Hit.Push * shatter.Push / source.Push;
+			hit.Mode = PushMode::Radial;
+			hit.PushOrigin = center;
+			hit.PushReach = radius;
+			for (const Target& target : CollectTargets(world, center, radius))
+			{
+				Vec2 position;
+				if (!IsHostile(world, wave.Side, hit.Attacker, target) || std::find(wave.Burst.begin(), wave.Burst.end(), target.Handle) != wave.Burst.end() || !TargetPosition(world, target, wave.Rewind, position))
+					continue;
+				if (LengthSquared(position - center) > (radius + target.Radius) * (radius + target.Radius) || !HasLineOfFire(world.GetLevel(), center, position))
+					continue;
+				if (DealDamage(world, target.Handle, hit))
+					wave.Burst.push_back(target.Handle);
+			}
+		}
+
+		void SweepRift(World& world, RiftWave& wave, float before)
+		{
+			const RiftShape& shape = wave.Shape;
+			const float front = std::min(wave.Front, shape.GetReach());
+			for (const Target& target : CollectTargets(world, shape.Origin + shape.Axis * front, shape.GetHalfWidth(front) + 1.0f))
+			{
+				Vec2 position;
+				if (!IsHostile(world, wave.Side, wave.Hit.Attacker, target) || std::find(wave.Struck.begin(), wave.Struck.end(), target.Handle) != wave.Struck.end() || !TargetPosition(world, target, wave.Rewind, position))
+					continue;
+				const Vec2 offset = position - shape.Origin;
+				const float along = Dot(offset, shape.Axis);
+				if (along < before - target.Radius || along > front + target.Radius || along < 0.0f || std::abs(Dot(offset, Perpendicular(shape.Axis))) > shape.GetHalfWidth(along) + target.Radius)
+					continue;
+				const uint32_t row = shape.RowNear(along);
+				if ((wave.Footing & (1u << row)) == 0 || !HasLineOfFire(world.GetLevel(), shape.Origin + shape.Axis * std::min(along, front), position))
+					continue;
+				HitInfo hit = wave.Hit;
+				hit.PushOrigin = shape.Origin;
+				if (along >= RiftTip * shape.GetReach())
+					hit.Damage = ScaleDamage(hit.Damage, RiftTipScale);
+				if (DealDamage(world, target.Handle, hit))
+					wave.Struck.push_back(target.Handle);
+			}
+		}
+	}
+
+	void UpdateRifts(World& world, float dt)
+	{
+		EntityRegistry& entities = world.GetEntities();
+		std::vector<Entity> waves;
+		entities.Each<RiftWave>([&](Entity entity, RiftWave&) { waves.push_back(entity); });
+		for (const Entity entity : waves)
+		{
+			RiftWave* found = entities.TryGet<RiftWave>(entity);
+			if (!found)
+				continue;
+			const float before = found->Front;
+			found->Front += RiftSpeed * dt * world.GetChrono().ShotScale(found->Hit.Attacker);
+			if (found->Front <= before || before >= found->Shape.GetReach())
+				continue;
+			RiftWave wave = *found;
+			SweepRift(world, wave, before);
+			for (const Entity other : waves)
+			{
+				const RiftWave* standing = other != entity ? entities.TryGet<RiftWave>(other) : nullptr;
+				Replicated* replicated = standing ? entities.TryGet<Replicated>(other) : nullptr;
+				if (!replicated || standing->Hit.Attacker != wave.Hit.Attacker || standing->Side != wave.Side)
+					continue;
+				const RiftShape shape = standing->Shape;
+				const uint8_t crossed = CrossedRows(wave.Shape, before, wave.Front, shape, standing->Front, replicated->Charge);
+				replicated->Charge &= uint8_t(~crossed);
+				for (uint32_t row = 0; row < RiftRows; row++)
+					if (crossed & (1u << row))
+						ShatterRow(world, wave, shape, row);
+			}
+			if (RiftWave* live = entities.TryGet<RiftWave>(entity))
+				*live = std::move(wave);
+		}
+	}
+
 	void CancelRecast(World& world, Entity caster, AbilityId ability)
 	{
 		PlayerController* controller = world.GetEntities().TryGet<PlayerController>(caster);
@@ -1330,12 +1534,74 @@ namespace Game
 		controller->State.RecastSlot = -1;
 	}
 
+	namespace
+	{
+		bool BladesMeet(World& world, const PendingStrike& strike, Vec2 center)
+		{
+			EntityRegistry& entities = world.GetEntities();
+			return std::all_of(strike.Blades.begin(), strike.Blades.end(), [&](Entity blade)
+			{
+				const Projectile* projectile = entities.TryGet<Projectile>(blade);
+				const Transform* place = entities.TryGet<Transform>(blade);
+				return projectile && place && projectile->Reflections == 0 && projectile->Turn != 0.0f && LengthSquared(place->Position - center) <= EclipseMeet * EclipseMeet;
+			});
+		}
+
+		bool LockEclipse(World& world, PendingStrike& strike, Vec2 center)
+		{
+			if (!BladesMeet(world, strike, center))
+				return false;
+			for (size_t i = 0; i < strike.Blades.size(); i++)
+			{
+				strike.Returning[i] = *world.GetEntities().TryGet<Projectile>(strike.Blades[i]);
+				world.QueueDestroy(strike.Blades[i]);
+			}
+			strike.Locked = true;
+			return true;
+		}
+
+		void FinishEclipse(World& world, const PendingStrike& strike, Vec2 center, float scale, std::span<const Entity> struck)
+		{
+			EntityRegistry& entities = world.GetEntities();
+			const CardMask cards = strike.Owner != NoPlayer ? world.GetCards(strike.Owner) : CardMask{};
+			PlayerController* caster = entities.TryGet<PlayerController>(strike.Source);
+			const Transform* home = entities.TryGet<Transform>(strike.Source);
+			if (HasCard(cards, CardId::HarvestMoon) && caster && !struck.empty())
+				for (uint32_t slot = 0; slot < AbilitySlots; slot++)
+					if (caster->Traits.Skills[slot].Ability == AbilityId::Eclipse)
+						caster->State.Cooldowns[slot] *= 1.0f - HarvestRefund;
+			if (!HasCard(cards, CardId::ReturnOrbit) || !caster || !caster->State.Alive || !home || LengthSquared(home->Position - center) <= 1.0f)
+				return;
+			for (size_t i = 0; i < strike.Returning.size(); i++)
+			{
+				const EclipseArc arc = GetEclipseArc(center, home->Position, i == 1, 0.0f);
+				Projectile blade = strike.Returning[i];
+				blade.Velocity = arc.Velocity;
+				blade.Turn = arc.Turn;
+				blade.Lifetime = blade.Span = arc.Seconds;
+				blade.Rewind = 0.0f;
+				blade.Pierce = GetAbility(AbilityId::EclipseSun).Pierce;
+				blade.Hits = {};
+				blade.HitCount = uint8_t(std::min(struck.size(), blade.Hits.size()));
+				std::copy_n(struck.begin(), blade.HitCount, blade.Hits.begin());
+				world.SpawnProjectileCopy(blade, center, strike.Owner, scale, 0);
+			}
+		}
+	}
+
 	void UpdateStrikes(World& world, float dt)
 	{
 		EntityRegistry& entities = world.GetEntities();
 		entities.Each<PendingStrike>([&](Entity entity, PendingStrike& strike)
 		{
 			strike.Remaining -= dt * world.GetChrono().ShotScale(strike.Owner);
+			const bool eclipse = strike.Ability == uint8_t(AbilityId::Eclipse);
+			if (eclipse && !strike.Locked && strike.Remaining <= strike.Close)
+				if (const Transform* transform = entities.TryGet<Transform>(entity); !transform || !LockEclipse(world, strike, transform->Position))
+				{
+					world.QueueDestroy(entity);
+					return;
+				}
 			if (strike.Remaining > 0.0f)
 				return;
 			if (const Transform* transform = entities.TryGet<Transform>(entity))
@@ -1343,6 +1609,15 @@ namespace Game
 				const Vec2 center = transform->Position;
 				const float facing = transform->Facing;
 				const PendingStrike landed = strike;
+				if (landed.Ability == uint8_t(AbilityId::RuneZone) && (landed.Perks & PerkZone))
+				{
+					const uint16_t look = uint16_t(uint8_t(landed.Damages) | (landed.Inner > landed.Radius + 1e-3f ? 0x10u : 0u));
+					const Entity zone = world.SpawnEffect(AbilityId::RuneZone, center, 0.0f, landed.Owner, look, landed.Radius, uint8_t(std::clamp(landed.Length / 0.05f, 1.0f, 255.0f)));
+					if (Effect* effect = entities.TryGet<Effect>(zone))
+						effect->Remaining = landed.Length;
+					world.QueueDestroy(entity);
+					return;
+				}
 				if (landed.Ability == uint8_t(AbilityId::RubyBurst))
 				{
 					BurstRuby(world, center, facing, landed);
@@ -1365,16 +1640,30 @@ namespace Game
 				for (const Target& target : targets)
 				{
 					Vec2 from;
-					if (IsHostile(world, landed.Side, landed.Owner, target) && StrikeTouches(landed, center, facing, target.Position, target.Radius, from) && HasLineOfFire(world.GetLevel(), from, target.Position))
-						if (DealDamage(world, target.Handle, hit))
-							struck.push_back(target.Handle);
+					if (!IsHostile(world, landed.Side, landed.Owner, target) || !StrikeTouches(landed, center, facing, target.Position, target.Radius, from) || !HasLineOfFire(world.GetLevel(), from, target.Position))
+						continue;
+					if (eclipse)
+					{
+						const float core = landed.Radius * EclipseCore + target.Radius;
+						const bool inside = LengthSquared(target.Position - center) <= core * core;
+						hit.Damage = inside ? landed.Damage : std::max(1, int32_t(std::lround(float(landed.Damage) * EclipseOuterDamage)));
+						hit.Push = landed.Push * (inside ? 1.0f : EclipseOuterPush);
+						hit.Stun = !inside ? 0.0f : entities.Has<Enemy>(target.Handle) ? EclipseEnemyStun : landed.Stun;
+					}
+					if (DealDamage(world, target.Handle, hit))
+						struck.push_back(target.Handle);
 				}
+				if (eclipse)
+					FinishEclipse(world, landed, center, 1.0f, struck);
 				FeedAshlings(world, hit, center, StrikeExtent(landed));
 				if (landed.Ability == uint8_t(AbilityId::StormStrike))
 					StormJumps(world, targets, landed, center, hit, struck);
 				const AbilityDef& ability = GetAbility(AbilityId(landed.Ability));
 				const Replicated* replicated = entities.TryGet<Replicated>(entity);
-				world.SpawnEffect(ability.Id, center, facing, landed.Owner, replicated ? replicated->Tag : 0, StrikeScale(ability, landed));
+				if (ability.Id != AbilityId::RuneZone)
+					world.SpawnEffect(ability.Id, center, facing, landed.Owner, replicated ? replicated->Tag : 0, StrikeScale(ability, landed));
+				if (landed.Side == Team::Players && landed.Ability != uint8_t(AbilityId::RuneZone))
+					world.NoteRunImpact(AbilityId(landed.Ability), center, landed.Radius, landed.Damage, landed.Owner, landed.Source, landed.Depth);
 			}
 			world.QueueDestroy(entity);
 		});

@@ -13,6 +13,10 @@ namespace Game
 {
 	class EffectSystem;
 
+	inline constexpr float GateHalfWidth = 1.05f;
+	inline constexpr float GateSpring = 2.1f;
+	inline constexpr float GateRiseSeconds = 1.8f;
+
 	inline constexpr uint32_t CrawlerLegs = 6;
 	inline constexpr uint32_t CrawlerBuds = 3;
 
@@ -71,6 +75,7 @@ namespace Game
 		void DrawOrbs(WorldRenderer& renderer, float time) const;
 		void DrawShard(WorldRenderer& renderer, const glm::vec3& position, float facing, const glm::vec3& tone, float time) const;
 		void DrawRift(WorldRenderer& renderer, const glm::vec3& base, float time, bool open) const;
+		void DrawGate(WorldRenderer& renderer, const glm::vec3& base, float rise, float near, float entering, float time, uint32_t seed) const;
 		std::optional<glm::vec3> CrystalTip(uint32_t netId) const;
 
 	private:
@@ -121,6 +126,9 @@ namespace Game
 		uint32_t m_EggShell = 0;
 		uint32_t m_EggGem = 0;
 		uint32_t m_ShardMesh = 0;
+		uint32_t m_GateFrame = 0;
+		uint32_t m_GateShards = 0;
+		bool m_GateReady = false;
 		std::array<uint32_t, CrawlerBuds> m_Buds{};
 		std::vector<uint32_t> m_Chunks;
 		std::vector<glm::vec3> m_ChunkCentres;

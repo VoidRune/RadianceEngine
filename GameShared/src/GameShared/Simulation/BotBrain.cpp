@@ -1,4 +1,5 @@
 #include "BotBrain.h"
+#include "GameShared/Simulation/Combat.h"
 #include "GameShared/Simulation/PlayerSimulation.h"
 #include "GameShared/Simulation/World.h"
 #include "GameShared/World/Collision.h"
@@ -37,6 +38,8 @@ namespace Game
 		constexpr float ComboOffset = 1.0f;
 		constexpr float ComboLate = 0.3f;
 		constexpr float SwordComboWorth = 1.8f;
+		constexpr float BoltComboWorth = 1.6f;
+		constexpr float ComboMinChance = 0.3f;
 		constexpr float SwordFooting = 0.6f;
 		constexpr float BotDiveReach = 6.0f;
 		constexpr float BotDiveRest = 2.7f;
@@ -110,7 +113,7 @@ namespace Game
 			{ AbilityId::FrostSpear, AbilityId::GlacialNova, AbilityId::Warp },
 			{ AbilityId::ArcLightning, AbilityId::Comet, AbilityId::DiamondWard },
 			{ AbilityId::GlacialNova, AbilityId::GravityWell, AbilityId::Warp },
-			{ AbilityId::Firebomb, AbilityId::StormStrike, AbilityId::Warp },
+			{ AbilityId::Eclipse, AbilityId::StormStrike, AbilityId::Warp },
 			{ AbilityId::ObsidianBlades, AbilityId::Comet, AbilityId::DiamondWard },
 			{ AbilityId::EarthSpike, AbilityId::Comet, AbilityId::Warp },
 			{ AbilityId::PurpleFireball, AbilityId::GlacialNova, AbilityId::Warp },
@@ -120,11 +123,11 @@ namespace Game
 		constexpr BrawlSpells BruiserSets[] = {
 			{ AbilityId::ObsidianBlades, AbilityId::GlacialNova, AbilityId::Warp },
 			{ AbilityId::EarthSpike, AbilityId::GlacialNova, AbilityId::DiamondWard },
-			{ AbilityId::CrystalSword, AbilityId::ObsidianBlades, AbilityId::Warp },
-			{ AbilityId::CrystalSword, AbilityId::EarthSpike, AbilityId::GlacialNova },
-			{ AbilityId::CrystalSword, AbilityId::Firebomb, AbilityId::Warp },
+			{ AbilityId::ArcLightning, AbilityId::ObsidianBlades, AbilityId::Warp },
+			{ AbilityId::Eclipse, AbilityId::EarthSpike, AbilityId::GlacialNova },
+			{ AbilityId::ObsidianBlades, AbilityId::Eclipse, AbilityId::Warp },
 			{ AbilityId::EarthSpike, AbilityId::GlacialNova, AbilityId::Warp },
-			{ AbilityId::PurpleFireball, AbilityId::CrystalSword, AbilityId::GlacialNova },
+			{ AbilityId::PurpleFireball, AbilityId::ObsidianBlades, AbilityId::GlacialNova },
 			{ AbilityId::HexShield, AbilityId::ObsidianBlades, AbilityId::GlacialNova },
 		};
 		constexpr BrawlSpells SniperSets[] = {
@@ -132,16 +135,16 @@ namespace Game
 			{ AbilityId::ArcLightning, AbilityId::Comet, AbilityId::Warp },
 			{ AbilityId::FrostSpear, AbilityId::ArcLightning, AbilityId::DiamondWard },
 			{ AbilityId::StormStrike, AbilityId::Comet, AbilityId::Warp },
-			{ AbilityId::Firebomb, AbilityId::ArcLightning, AbilityId::Warp },
+			{ AbilityId::Eclipse, AbilityId::ArcLightning, AbilityId::Warp },
 			{ AbilityId::PurpleFireball, AbilityId::StormStrike, AbilityId::DiamondWard },
 			{ AbilityId::HexShield, AbilityId::ArcLightning, AbilityId::Comet },
 		};
 		constexpr BrawlSpells TricksterSets[] = {
-			{ AbilityId::CrystalSword, AbilityId::GravityWell, AbilityId::Warp },
+			{ AbilityId::StormStrike, AbilityId::GravityWell, AbilityId::Warp },
 			{ AbilityId::GravityWell, AbilityId::Comet, AbilityId::DiamondWard },
-			{ AbilityId::GravityWell, AbilityId::FrostSpear, AbilityId::Firebomb },
-			{ AbilityId::FrostSpear, AbilityId::Firebomb, AbilityId::Warp },
-			{ AbilityId::ObsidianBlades, AbilityId::GravityWell, AbilityId::Firebomb },
+			{ AbilityId::GravityWell, AbilityId::FrostSpear, AbilityId::Eclipse },
+			{ AbilityId::FrostSpear, AbilityId::Eclipse, AbilityId::Warp },
+			{ AbilityId::ObsidianBlades, AbilityId::GravityWell, AbilityId::Eclipse },
 			{ AbilityId::Ashlings, AbilityId::GravityWell, AbilityId::Warp },
 		};
 
@@ -155,6 +158,8 @@ namespace Game
 			switch (spell)
 			{
 			case AbilityId::EmberBolt:
+			case AbilityId::FrostRift:
+			case AbilityId::DarkBolt:
 				return 0.05f;
 			case AbilityId::FrostSpear:
 				return 0.09f;
@@ -167,8 +172,8 @@ namespace Game
 			case AbilityId::GravityWell:
 				return 0.22f;
 			case AbilityId::CrystalSword:
-				return 0.1f;
-			case AbilityId::Firebomb:
+				return 0.06f;
+			case AbilityId::Eclipse:
 				return 0.14f;
 			case AbilityId::ObsidianBlades:
 				return 0.1f;
@@ -189,11 +194,11 @@ namespace Game
 			switch (style)
 			{
 			case BotStyle::Bruiser:
-				return spell == AbilityId::GlacialNova || spell == AbilityId::CrystalSword || spell == AbilityId::ObsidianBlades ? 1.35f : spell == AbilityId::EmberBolt ? 0.9f : 1.0f;
+				return spell == AbilityId::GlacialNova || spell == AbilityId::CrystalSword || spell == AbilityId::ObsidianBlades ? 1.35f : IsBasic(spell) ? 0.9f : 1.0f;
 			case BotStyle::Sniper:
-				return spell == AbilityId::FrostSpear || spell == AbilityId::ArcLightning || spell == AbilityId::Comet || spell == AbilityId::StormStrike ? 1.2f : spell == AbilityId::EmberBolt ? 1.1f : 1.0f;
+				return spell == AbilityId::FrostSpear || spell == AbilityId::ArcLightning || spell == AbilityId::Comet || spell == AbilityId::StormStrike ? 1.2f : IsBasic(spell) ? 1.1f : 1.0f;
 			case BotStyle::Trickster:
-				return spell == AbilityId::GravityWell ? 1.4f : spell == AbilityId::Firebomb ? 1.15f : 1.0f;
+				return spell == AbilityId::GravityWell ? 1.4f : spell == AbilityId::Eclipse ? 1.15f : 1.0f;
 			default:
 				return 1.0f;
 			}
@@ -245,6 +250,8 @@ namespace Game
 				mobility *= std::max(controller.Traits.Skills[size_t(state.CastSlot)].MoveScale, 0.15f);
 			if (state.Chill > 0.0f)
 				mobility *= 0.75f;
+			else if (state.Rime > 0.0f)
+				mobility *= 0.85f;
 			if (LengthSquared(state.Push) > PushControlSpeed * PushControlSpeed * 0.45f)
 				mobility *= 0.35f;
 			return std::clamp(mobility, 0.05f, 1.0f);
@@ -287,6 +294,32 @@ namespace Game
 		return spells;
 	}
 
+	AbilityId PickBotBasic(BotStyle style, Random& random, bool uniform)
+	{
+		static_assert(std::size(BasicSpells) == 4);
+		const auto pick = [&](const std::array<float, 4>& odds)
+		{
+			float roll = random.Float() * (odds[0] + odds[1] + odds[2] + odds[3]);
+			for (size_t i = 0; i + 1 < odds.size(); i++)
+				if (roll -= odds[i]; roll < 0.0f)
+					return BasicSpells[i];
+			return BasicSpells[odds.size() - 1];
+		};
+		if (uniform)
+			return pick({ 1.0f, 1.0f, 1.0f, 1.0f });
+		switch (style)
+		{
+		case BotStyle::Bruiser:
+			return pick({ 0.15f, 0.7f, 0.15f, 0.0f });
+		case BotStyle::Sniper:
+			return pick({ 0.3f, 0.0f, 0.3f, 0.4f });
+		case BotStyle::Trickster:
+			return pick({ 0.25f, 0.15f, 0.3f, 0.3f });
+		default:
+			return pick({ 0.4f, 0.15f, 0.25f, 0.2f });
+		}
+	}
+
 	uint32_t PickBotCard(const BrawlLoadout& loadout, BotStyle style, Random& random)
 	{
 		const TagMask owned = CardTags(loadout.Cards);
@@ -301,7 +334,7 @@ namespace Game
 			const CardDef& card = GetCard(id);
 			float score = card.Rarity == CardRarity::Forbidden ? 3.5f : card.Rarity == CardRarity::Apex ? 3.0f : card.Rarity == CardRarity::Legendary ? 0.45f : card.Rarity == CardRarity::Rare ? 0.25f : 0.0f;
 			if (card.Kind == CardKind::Upgrade)
-				score += 0.6f + (card.Spell == BrawlBasic ? 0.25f : 0.0f);
+				score += 0.6f + (IsBasic(card.Spell) ? 0.25f : 0.0f);
 			else
 				switch (id)
 				{
@@ -749,7 +782,7 @@ namespace Game
 			rival.Fling = match.GetKnockbackScale();
 			rival.Health = fraction;
 			rival.Life = std::max(life->Current, 0);
-			rival.Chilled = other.State.Chill > 0.0f;
+			rival.Chilled = other.State.Chill > 0.0f || other.State.Rime > 0.0f;
 			rival.Marked = match.GetMarkedBy(other.PlayerId) == m_PlayerId;
 			rival.Mobility = Mobility(other);
 			rival.Warded = IsWarded(other.State);
@@ -774,6 +807,18 @@ namespace Game
 			if (pace <= 0.0f)
 				return;
 			m_Missiles.push_back({ replicated->NetId, place->Position, projectile.Velocity * pace, projectile.Radius, projectile.Lifetime / pace, AbilityId(projectile.Ability), projectile.Damage });
+		});
+		entities.Each<RiftWave>([&](Entity entity, RiftWave& wave)
+		{
+			const Replicated* replicated = entities.TryGet<Replicated>(entity);
+			const float left = wave.Shape.GetReach() - wave.Front;
+			if (!replicated || left <= 0.0f || replicated->Owner == m_PlayerId || match.AreAllies(m_PlayerId, replicated->Owner))
+				return;
+			const float pace = ChronoPace(world.GetChrono(), replicated->Owner, m_PlayerId);
+			if (pace <= 0.0f)
+				return;
+			const float ahead = std::clamp(Dot(m_Position - wave.Shape.Origin, wave.Shape.Axis), wave.Front, wave.Shape.GetReach());
+			m_Missiles.push_back({ replicated->NetId, wave.Shape.Origin + wave.Shape.Axis * wave.Front, wave.Shape.Axis * (RiftSpeed * pace), wave.Shape.GetHalfWidth(ahead), left / (RiftSpeed * pace), AbilityId::FrostRift, wave.Hit.Damage });
 		});
 		const float dt = world.GetTickSeconds();
 		for (Seen& seen : m_Seen)
@@ -822,6 +867,7 @@ namespace Game
 			const BrawlSpells spells = PickBotSpells(m_Profile.Style, m_Random, m_Profile.RandomSpells);
 			for (uint32_t slot = 0; slot < BrawlSlots; slot++)
 				world.PickBrawlSpell(self, slot, spells[slot]);
+			world.PickBrawlSpell(self, 0, PickBotBasic(m_Profile.Style, m_Random, m_Profile.RandomSpells));
 			m_Drafted = true;
 		}
 		const BrawlLoadout& loadout = world.GetMatch().GetLoadout(m_PlayerId);
@@ -1184,15 +1230,65 @@ namespace Game
 		return true;
 	}
 
-	bool BotBrain::Slash(const BotArena& arena, PlayerInput& input)
+	bool BotBrain::PressCombo(const World& world, const BotArena& arena, PlayerInput& input)
 	{
 		const int32_t slot = m_State->ComboSlot;
-		if (slot < 0 || !AwaitsSwing(*m_State, uint32_t(slot)) || m_State->CastSlot >= 0 || m_State->ComboAge < m_State->ComboReach + ParamsOf(m_Profile.Skill).Reaction * 0.25f)
+		if (slot < 0 || !AwaitsCombo(*m_State, uint32_t(slot)) || m_State->CastSlot >= 0 || m_State->ComboAge < m_State->ComboReach + ParamsOf(m_Profile.Skill).Reaction * 0.25f)
 			return false;
-		const AbilityId swing = SwingOf(*m_State, *m_Traits, uint32_t(slot));
+		const AbilityId swing = ComboStepOf(*m_State, *m_Traits, uint32_t(slot));
 		const AbilityDef& def = GetAbility(swing);
 		const SkillTraits& skill = m_Traits->Skills[size_t(slot)];
-		const float windup = SwingWindup(skill, swing);
+		const float windup = ComboWindup(skill, swing);
+		if (def.Kind == AbilityKind::Projectile)
+		{
+			const float cost = skill.ManaCost * def.BrawlMana / std::max(GetAbility(skill.Ability).BrawlMana, 1.0f);
+			if (m_State->Mana - cost < m_Reserve && m_Traits->BloodRate <= 0.0f)
+				return false;
+			const Rival* target = nullptr;
+			Vec2 aimed;
+			float likely = ComboMinChance;
+			for (const Rival& rival : m_Rivals)
+			{
+				const Vec2 point = Lead(rival, windup, def.ProjectileSpeed);
+				const float distance = Length(point - m_Position);
+				if (rival.Warded || distance < 0.3f || distance > def.ProjectileRange + def.SpawnOffset - 0.2f || !HasLineOfFire(world.GetLevel(), m_Position, point))
+					continue;
+				if (const float chance = HitChance(windup + distance / def.ProjectileSpeed, distance, rival) + (rival.PlayerId == m_Target ? 0.15f : 0.0f); chance > likely)
+				{
+					likely = chance;
+					target = &rival;
+					aimed = point - m_Position;
+				}
+			}
+			if (!target)
+				return false;
+			Cast(input, uint32_t(slot), AngleOf(aimed), Length(aimed));
+			m_CastTarget = target->PlayerId;
+			return true;
+		}
+		if (def.Kind == AbilityKind::Ground)
+		{
+			const float cost = skill.ManaCost * def.BrawlMana / std::max(GetAbility(skill.Ability).BrawlMana, 1.0f);
+			if (m_State->Mana - cost < m_Reserve && m_Traits->BloodRate <= 0.0f)
+				return false;
+			const float delay = windup + (skill.Ability == AbilityId::Eclipse ? EclipseSpan(0.5f * def.Range) : def.ImpactDelay);
+			const float span = def.Range + def.ImpactRadius * m_Traits->AreaScale * skill.AreaScale;
+			const Rival* target = nullptr;
+			float closest = span * span;
+			for (const Rival& rival : m_Rivals)
+				if (const float gap = LengthSquared(rival.Position + rival.Velocity * delay - m_Position); !rival.Warded && gap < closest && HasLineOfFire(world.GetLevel(), m_Position, rival.Position))
+				{
+					closest = gap;
+					target = &rival;
+				}
+			if (!target)
+				return false;
+			m_CastOffset = target->Velocity * (delay * 0.55f);
+			const Vec2 aim = target->Position + m_CastOffset - m_Position;
+			Cast(input, uint32_t(slot), AngleOf(aim), Length(aim));
+			m_CastTarget = target->PlayerId;
+			return true;
+		}
 		const float reach = def.Lunge + def.Reach * m_Traits->AreaScale * skill.AreaScale + PlayerRadius;
 		const Rival* best = nullptr;
 		float nearest = reach * reach;
@@ -1309,7 +1405,7 @@ namespace Game
 			damage *= GlassCannonDamageDealt;
 		if (rival.Chilled && HasCard(m_Loadout.Cards, CardId::Brittle))
 			damage *= BrittleScale;
-		if (rival.Marked && spell == AbilityId::EmberBolt)
+		if (rival.Marked && IsBasic(spell))
 			damage *= ConductiveScale;
 		return damage / HarmScale + (damage >= float(rival.Life) ? FinishBonus : 0.0f);
 	}
@@ -1455,7 +1551,7 @@ namespace Game
 					value += 0.08f + (setupReady() ? 0.12f : 0.0f);
 				value += Harm(damage * hits, rival, spell);
 				const float travel = skill.CastTime + distance / def.ProjectileSpeed;
-				consider(HitChance(travel, distance, rival) * value * weight - threshold, AngleOf(direction), distance, rival.PlayerId, point);
+				consider(HitChance(travel, distance, rival) * value * (IsBasic(spell) ? BoltComboWorth : 1.0f) * weight - threshold, AngleOf(direction), distance, rival.PlayerId, point);
 			}
 			break;
 		case AbilityKind::Melee:
@@ -1530,6 +1626,36 @@ namespace Game
 		}
 		case AbilityKind::Ground:
 		{
+			if (spell == AbilityId::FrostRift)
+			{
+				const RiftShape shape{ m_Position, { 1.0f, 0.0f }, m_Traits->AreaScale * skill.AreaScale };
+				for (const Rival& rival : m_Rivals)
+				{
+					if (rival.Warded)
+						continue;
+					const Vec2 point = Lead(rival, skill.CastTime, RiftSpeed);
+					const Vec2 offset = point - m_Position;
+					const float distance = Length(offset);
+					if (distance < 0.3f || distance > shape.GetReach() || !HasLineOfFire(level, m_Position, point))
+						continue;
+					const Vec2 axis = offset / distance;
+					const auto worth = [&](const Rival& target, Vec2 at, float along)
+					{
+						return LandingValue(arena, at, axis * (def.Push * target.Fling)) + Harm(damage * (along >= RiftTip * shape.GetReach() ? RiftTipScale : 1.0f), target, spell);
+					};
+					float value = worth(rival, point, distance);
+					for (const Rival& other : m_Rivals)
+					{
+						const Vec2 reach = other.Position - m_Position;
+						const float along = Dot(reach, axis);
+						if (other.PlayerId != rival.PlayerId && !other.Warded && along > 0.0f && along <= shape.GetReach() && std::abs(Dot(reach, Perpendicular(axis))) < shape.GetHalfWidth(along))
+							value += 0.6f * worth(other, other.Position, along);
+					}
+					const float chance = std::min(HitChance(skill.CastTime + distance / RiftSpeed, distance, rival) + 0.12f * shape.GetHalfWidth(distance), 0.95f);
+					consider(chance * value * BoltComboWorth * weight - threshold, AngleOf(offset), distance, rival.PlayerId, Vec2{});
+				}
+				break;
+			}
 			if (spell == AbilityId::EarthSpike)
 			{
 				const float quick = std::clamp(0.85f / skill.CastTime, 1.0f, 2.2f);
@@ -1567,7 +1693,8 @@ namespace Game
 			const int32_t follow = def.Push < 0.0f && m_ComboArmed ? ComboSlot(slot, skill.CastTime) : -1;
 			for (const Rival& rival : m_Rivals)
 			{
-				const float delay = skill.CastTime + def.ImpactDelay;
+				const float flight = spell == AbilityId::Eclipse ? EclipseSpan(Length(rival.Position - m_Position)) : def.ImpactDelay;
+				const float delay = skill.CastTime + flight;
 				const Vec2 position = rival.Position + rival.Velocity * (delay * 0.55f);
 				const Vec2 inward = SafeDirection(arena, position, 0.75f);
 				if (follow >= 0)
@@ -1611,7 +1738,8 @@ namespace Game
 						if (other.Warded || range > def.ImpactRadius)
 							continue;
 						const Vec2 radial = range > 1e-3f ? offset / range : -inward;
-						value += LandingValue(arena, at, radial * (def.Push * (1.0f - 0.4f * range / def.ImpactRadius) * other.Fling)) + Harm(damage, other);
+						const float share = spell == AbilityId::Eclipse && range > def.ImpactRadius * EclipseCore + PlayerRadius ? EclipseOuterDamage : 1.0f;
+						value += LandingValue(arena, at, radial * (def.Push * (1.0f - 0.4f * range / def.ImpactRadius) * other.Fling)) + Harm(damage * share, other);
 					}
 					if (spell == AbilityId::StormStrike)
 					{
@@ -1627,29 +1755,24 @@ namespace Game
 						if (next)
 							value += 0.7f * Harm(float(jump.BrawlDamage), *next);
 					}
-					if (spell == AbilityId::Firebomb && LengthSquared(center - m_Position) > 1e-4f)
+					if (spell == AbilityId::Eclipse)
 					{
-						const AbilityDef& skip = GetAbility(AbilityId::FirebombSkip);
-						const Vec2 bounce = center + Normalize(center - m_Position) * FirebombSkipDistance;
-						const float later = skill.CastTime + skip.ImpactDelay;
-						for (const Rival& other : m_Rivals)
-						{
-							const Vec2 at = other.Position + other.Velocity * (later * 0.55f);
-							const Vec2 offset = at - bounce;
-							const float range = Length(offset);
-							if (other.Warded || range > skip.ImpactRadius)
-								continue;
-							value += 0.8f * (LandingValue(arena, at, (range > 1e-3f ? offset / range : Normalize(bounce - m_Position)) * (skip.Push * (1.0f - 0.4f * range / skip.ImpactRadius) * other.Fling)) + Harm(float(skip.BrawlDamage), other));
-						}
+						bool clear = true;
+						for (const bool left : { true, false })
+							for (float t = 0.25f; t < 1.0f && clear; t += 0.25f)
+								clear = HasLineOfFire(level, EclipsePoint(m_Position, center, left, t - 0.25f), EclipsePoint(m_Position, center, left, t)) && HasLineOfFire(level, EclipsePoint(m_Position, center, left, t), EclipsePoint(m_Position, center, left, t + 0.25f));
+						if (!clear)
+							continue;
+						value += 2.0f * Harm(float(GetAbility(AbilityId::EclipseSun).BrawlDamage), rival) + (rival.CanDodge ? 0.04f : 0.02f);
 					}
 				}
 				const Vec2 offset = center - m_Position;
 				const float distance = Length(offset);
 				if (distance > def.Range || distance < 1.0f)
 					continue;
-				const float quick = std::clamp(0.85f / std::max(def.ImpactDelay, 0.2f), 1.0f, 2.2f);
+				const float quick = std::clamp(0.85f / std::max(flight, 0.2f), 1.0f, 2.2f);
 				const float chance = std::clamp((0.22f + 0.65f * (1.0f - rival.Mobility)) * quick + (rival.CanDodge ? 0.0f : 0.2f), 0.18f, 0.9f);
-				consider(chance * value * weight - threshold, AngleOf(offset), distance, rival.PlayerId, center - rival.Position);
+				consider(chance * value * (IsBasic(spell) ? BoltComboWorth : 1.0f) * weight - threshold, AngleOf(offset), distance, rival.PlayerId, center - rival.Position);
 			}
 			break;
 		}
@@ -1730,7 +1853,7 @@ namespace Game
 		float press = std::clamp((m_Time - m_Engaged - QuietGrace) / QuietRamp, 0.0f, 1.0f);
 		if (m_Rivals.size() == 1 || (ring.Active && !refuge))
 			press = std::max(press, DuelPress);
-		const float standoff = (m_Profile.Style == BotStyle::Sniper ? 5.5f : 4.2f) + (wary ? 1.5f : 0.0f);
+		const float standoff = (SpellIn(0) == AbilityId::CrystalSword ? 2.4f : m_Profile.Style == BotStyle::Sniper ? 5.5f : 4.2f) + (wary ? 1.5f : 0.0f);
 		const float preferred = closeIn && !wary ? 2.4f : std::lerp(standoff, std::min(standoff, 0.7f * m_Reach), press);
 		const float pull = 0.08f + 0.3f * press;
 		const float radius = std::max(brawl.Plan.StartRadius, 1.0f);
@@ -1885,7 +2008,7 @@ namespace Game
 			Barrage(input);
 			const bool urgent = Escape(world, arena, input) || Recover(arena, input) || Evade(world, arena, input);
 			if (!urgent)
-				Slash(arena, input);
+				PressCombo(world, arena, input);
 			if (!urgent)
 				Command(input);
 			const bool holding = !urgent && FollowUp(arena, input, tally);
@@ -1929,13 +2052,13 @@ namespace Game
 				input.Buttons |= uint8_t(SlotButton(uint32_t(m_Casting)));
 			if (m_State->CastSlot >= 0 && m_Casting >= 0)
 			{
-				const AbilityDef& def = GetAbility(SpellIn(uint32_t(m_Casting)));
+				const AbilityDef& def = GetAbility(ComboStepOf(*m_State, *m_Traits, uint32_t(m_Casting)));
 				const Rival* target = FindRival(m_CastTarget);
 				const float lead = charging ? std::max(m_ChargeUntil - m_Time, 0.0f) : m_State->CastTimer;
-				const float speed = charging ? m_ChargeSpeed : def.ProjectileSpeed;
+				const float speed = charging ? m_ChargeSpeed : def.Id == AbilityId::FrostRift ? RiftSpeed : def.ProjectileSpeed;
 				if (target && (def.Kind == AbilityKind::Projectile || def.Kind == AbilityKind::Melee || def.Kind == AbilityKind::Ground))
 				{
-					const Vec2 point = def.Kind == AbilityKind::Ground ? target->Position + m_CastOffset : def.Kind == AbilityKind::Projectile ? Lead(*target, lead, speed) : target->Position + target->Velocity * lead;
+					const Vec2 point = def.Kind == AbilityKind::Ground && def.Id != AbilityId::FrostRift ? target->Position + m_CastOffset : def.Kind != AbilityKind::Melee ? Lead(*target, lead, speed) : target->Position + target->Velocity * lead;
 					const Vec2 offset = point - m_Position;
 					input.Aim = AngleOf(offset) + m_CastNoise;
 					input.AimDistance = std::clamp(Length(offset) * m_CastStretch, 0.0f, MaxAimDistance);

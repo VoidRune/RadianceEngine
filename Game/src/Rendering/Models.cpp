@@ -48,12 +48,20 @@ namespace Game
 			return { 1.0f, 0.76f, 0.32f };
 		case AbilityId::CrystalSword:
 			return { 0.42f, 1.0f, 0.86f };
+		case AbilityId::FrostRift:
+			return { 0.62f, 0.93f, 1.0f };
+		case AbilityId::DarkBolt:
+		case AbilityId::DarkField:
+			return { 0.56f, 0.36f, 1.0f };
 		case AbilityId::ObsidianBlades:
 			return { 0.7f, 0.45f, 0.92f };
 		case AbilityId::Ashlings:
 			return { 1.0f, 0.52f, 0.18f };
-		case AbilityId::Firebomb:
-			return { 1.0f, 0.44f, 0.16f };
+		case AbilityId::Eclipse:
+		case AbilityId::EclipseSun:
+			return { 1.0f, 0.76f, 0.34f };
+		case AbilityId::EclipseMoon:
+			return { 0.66f, 0.76f, 1.0f };
 		case AbilityId::Gust:
 			return { 0.62f, 1.0f, 0.74f };
 		case AbilityId::GravityWell:

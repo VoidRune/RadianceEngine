@@ -42,6 +42,10 @@ namespace Game
 		constexpr float GlintPeriod = 1.8f;
 		constexpr float GlintSeconds = 0.24f;
 		constexpr float RiftColorSeconds = 4.0f;
+		constexpr float GateSink = 4.3f;
+		constexpr float GateHeight = 4.2f;
+		constexpr glm::vec3 GateGlow{ 0.3f, 0.17f, 0.85f };
+		constexpr glm::vec3 GateBurn{ 0.16f, 0.08f, 0.5f };
 		constexpr float RiftHover = 1.0f;
 		constexpr float RiftScale = 1.3f;
 		constexpr float RiftOrbit = 0.75f;
@@ -225,6 +229,7 @@ namespace Game
 			mesh = found.value_or(0);
 			return found.has_value();
 		};
+		m_GateReady = find("ShadowGate/Frame", m_GateFrame) && find("ShadowGate/Shards", m_GateShards);
 		m_Ready = find("Crawler/Shell", m_Shell) && find("Crawler/Eyes", m_Eyes) && find("Crawler/Crystal", m_Crystal)
 			&& find("Crawler/EggShell", m_EggShell) && find("Crawler/EggGem", m_EggGem) && find("Crawler/Shard", m_ShardMesh);
 		for (uint32_t leg = 0; leg < CrawlerLegs; leg++)
@@ -745,6 +750,32 @@ namespace Game
 			const glm::vec3 point = seat + Up() * (0.45f * RiftScale + 0.12f * std::sin(time * 1.7f + float(i))) + Heading(angle) * RiftOrbit;
 			renderer.DrawModel(m_ShardMesh, Upright(point, angle, 1.6f), NoPalette, glm::vec4(tone, 0.0f), 0.5f, base.y, glm::vec4(tone, 0.6f));
 		}
+	}
+
+	void CrawlerSystem::DrawGate(WorldRenderer& renderer, const glm::vec3& base, float rise, float near, float entering, float time, uint32_t seed) const
+	{
+		if (!m_GateReady || rise <= 0.0f)
+			return;
+		const float emerge = 1.0f - (1.0f - rise) * (1.0f - rise) * (1.0f - rise);
+		const glm::vec3 seat = base - Up() * (GateSink * (1.0f - emerge));
+		const glm::mat4 place = ModelTransform(seat, Pi * 0.5f, 1.0f);
+		const ModelDissolve dissolve{ .Amount = 1.0f - glm::smoothstep(0.0f, 0.55f, rise), .Edge = GateBurn, .Width = 0.1f, .Scale = 2.4f, .Sweep = -GateHeight, .Seed = float(seed % 17u) };
+		const float pulse = 0.5f + 0.5f * std::sin(time * 1.4f + float(seed));
+		renderer.DrawModel(m_GateFrame, place, NoPalette, glm::vec4(0.85f, 0.83f, 0.9f, 0.0f), 0.0f, base.y, glm::vec4(0.0f), 0, glm::vec4(0.0f), dissolve);
+		renderer.DrawModel(m_GateShards, place, NoPalette, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f), 0.0f, base.y, glm::vec4(GateGlow, 0.04f + 0.06f * pulse + 0.25f * near + 0.5f * entering), 0, glm::vec4(0.0f), dissolve);
+		renderer.GetPortal().Draw({
+			.Base = seat,
+			.Right = glm::vec3(1.0f, 0.0f, 0.0f),
+			.Normal = glm::vec3(0.0f, 0.0f, -1.0f),
+			.HalfWidth = GateHalfWidth,
+			.Spring = GateSpring,
+			.Apex = GateSpring + GateHalfWidth,
+			.Intensity = std::clamp((rise - 0.45f) / 0.55f, 0.0f, 1.0f),
+			.Surge = 0.25f * pulse + 0.6f * near + entering,
+			.Seed = seed,
+			.Style = 1.0f,
+		});
+		renderer.DrawLight({ .Position = seat + Up() * 1.5f - glm::vec3(0.0f, 0.0f, 0.9f), .Radius = 5.5f, .Color = GateGlow * ((0.35f + 0.15f * pulse + 0.6f * near + 1.2f * entering) * emerge) });
 	}
 
 	void CrawlerSystem::UpdateOrbs(float dt, std::span<const Orb> orbs, std::span<const EntityState> entities, EffectSystem& effects, const GroundSampler& ground)

@@ -244,8 +244,6 @@ namespace Game
 		});
 		crowdGrid.Finish();
 		std::vector<Birth> births;
-		std::vector<std::pair<Entity, float>> slams;
-		std::vector<Entity> flung;
 		thread_local FighterScene scene;
 		bool sceneReady = false;
 
@@ -278,14 +276,9 @@ namespace Game
 				const float impact = Length(step - moved) / std::max(dt, 1e-4f);
 				enemy.Anchor = transform->Position;
 				if (impact >= WallSlamSpeed)
-				{
-					slams.push_back({ entity, impact });
 					enemy.Push = moved * (1.0f / std::max(dt, 1e-4f));
-				}
 				else
 				{
-					if (speed >= DominoSpeed)
-						flung.push_back(entity);
 					enemy.Push *= std::exp(-EnemyPushFriction * dt);
 					if (LengthSquared(enemy.Push) < EnemyPushStop * EnemyPushStop)
 						enemy.Push = {};
@@ -338,6 +331,7 @@ namespace Game
 
 			enemy.PortalCooldown = std::max(enemy.PortalCooldown - dt, 0.0f);
 			enemy.Chill = std::max(enemy.Chill - dt, 0.0f);
+			enemy.Rime = std::max(enemy.Rime - dt, 0.0f);
 			if (enemy.Stun > 0.0f)
 			{
 				enemy.Stun = std::max(enemy.Stun - dt, 0.0f);
@@ -362,7 +356,7 @@ namespace Game
 					ReleaseAttack(world, entity, *transform, *def, enemy);
 				return;
 			}
-			const float pace = enemy.Chill > 0.0f ? ChillPace : 1.0f;
+			const float pace = enemy.Chill > 0.0f ? ChillPace : enemy.Rime > 0.0f ? RimeMoveScale : 1.0f;
 			enemy.AttackCooldown = std::max(enemy.AttackCooldown - dt * pace * (enemy.Empowered > 0.0f ? EmpowerHaste : 1.0f), 0.0f);
 			enemy.RetargetTimer -= dt;
 			const Body* target = FindBody(players, enemy.Target);
@@ -475,10 +469,6 @@ namespace Game
 				enemy.Stuck = 0.0f;
 			}
 		});
-		for (const auto& [slammed, speed] : slams)
-			world.OnEnemySlammed(slammed, speed);
-		for (const Entity entity : flung)
-			world.OnEnemyFlung(entity);
 		for (Birth& birth : births)
 		{
 			if (IsFodder(birth.Kind))

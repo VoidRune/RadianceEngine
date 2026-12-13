@@ -794,12 +794,10 @@ namespace Game
 			Box({}, 0.0f, { 0.29f, 0.25f }, 0.34f, Basalt),
 		};
 
-		inline constexpr PropCollider ChessTableColliders[] = { Rect({ 0.98f, 0.98f }), Circle(0.2f, Block::Movement, { 1.4f, 0.0f }), Circle(0.2f, Block::Movement, { -1.4f, 0.0f }) };
+		inline constexpr PropCollider ChessTableColliders[] = { Rect({ 0.98f, 0.98f }) };
 		inline constexpr PropPart ChessTableParts[] = {
 			Cylinder({}, 0.0f, { 0.4f, 0.4f }, 0.54f, Stone),
 			Box({}, 0.54f, { 0.98f, 0.98f }, 0.08f, Marble),
-			Cylinder({ 1.4f, 0.0f }, 0.0f, { 0.18f, 0.18f }, 0.44f, StoneDark),
-			Cylinder({ -1.4f, 0.0f }, 0.0f, { 0.18f, 0.18f }, 0.44f, Stone),
 		};
 
 		inline constexpr uint32_t GlacierIce = 0xA9DDF2;

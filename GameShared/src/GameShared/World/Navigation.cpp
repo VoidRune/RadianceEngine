@@ -42,6 +42,13 @@ namespace Game
 						best = std::max(best, lattice[size_t(2 * y + j) * latticeWidth + size_t(2 * x + i)]);
 				m_Clearance[size_t(y) * m_Width + x] = best;
 			}
+		if (IsFrostMap(level.Kind))
+			for (int32_t cell = 0; cell < int32_t(m_Clearance.size()); cell++)
+			{
+				const Vec2 center = CellCenter(cell);
+				if (IsHazardLiquid(map.GetTerrain(int32_t(std::floor(center.x)), int32_t(std::floor(center.y)))))
+					m_Clearance[size_t(cell)] = 0.0f;
+			}
 
 		m_Edges.assign(m_Clearance.size(), 0);
 		for (int32_t y = 0; y < m_Height; y++)

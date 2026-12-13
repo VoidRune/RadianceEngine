@@ -56,6 +56,8 @@ namespace Game
 				return "spellbrawl";
 			case GameMode::Shardfall:
 				return "shardfall";
+			case GameMode::Tutorial:
+				return "tutorial";
 			default:
 				return "hub";
 			}
@@ -94,6 +96,8 @@ namespace Game
 			map = MapKind::ProvingHollow;
 		else if (m_Config.StartMode == GameMode::Hub)
 			map = MapKind::Hub;
+		else if (m_Config.StartMode == GameMode::Tutorial)
+			map = MapKind::WakingShore;
 		CreateWorld({
 			.Mode = m_Config.StartMode,
 			.Map = map,
@@ -119,6 +123,7 @@ namespace Game
 			.Mode = m_Session.Mode,
 			.Rules = m_Session.Rules,
 			.Run = m_Session.Run,
+			.Shore = m_Config.Shore,
 			.Players = std::max(GetPlayerCount(), 1u),
 			.TickRate = m_Config.TickRate,
 			.LagCompensation = m_Config.LagCompensation,
@@ -154,7 +159,10 @@ namespace Game
 		const GameMode previous = m_Session.Mode;
 		for (Client& client : m_Clients)
 			if (client.Joined)
+			{
+				client.Basic = m_World->GetChosenBasic(client.PlayerId);
 				client.Spells = m_World->GetChosenSpells(client.PlayerId);
+			}
 
 		m_Bots.clear();
 		m_Squad.Clear();
@@ -170,7 +178,7 @@ namespace Game
 				client.Kills = 0;
 				client.Deaths = 0;
 			}
-			client.Player = m_World->SpawnPlayer(client.PlayerId, client.Spells);
+			client.Player = m_World->SpawnPlayer(client.PlayerId, client.Spells, client.Path, client.Basic);
 			client.PendingInputs.clear();
 			client.Buffering = true;
 			client.Rematch = false;
@@ -408,11 +416,13 @@ namespace Game
 		client.Name = hello.Name.empty() ? "Player " + std::to_string(playerId + 1) : hello.Name.substr(0, 24);
 		client.Honors = hello.Honors & AllHonors;
 		client.Style = SanitizeCosmetics(hello.Style);
+		client.Basic = IsBasic(hello.Basic) ? hello.Basic : DefaultBasic;
 		client.Spells = SanitizeSpells(hello.Spells);
+		client.Path = SanitizePath(hello.Path);
 		client.Host = client.Connection == m_LocalConnection;
 		if (client.Host)
 			client.BufferTarget = MinBufferTarget;
-		client.Player = m_World->SpawnPlayer(client.PlayerId, client.Spells);
+		client.Player = m_World->SpawnPlayer(client.PlayerId, client.Spells, client.Path, client.Basic);
 
 		ServerWelcome welcome;
 		welcome.PlayerId = playerId;
@@ -498,17 +508,17 @@ namespace Game
 		case ActionType::RunBuy:
 			m_World->RunBuy(client.Player, action.Value);
 			break;
-		case ActionType::RunSell:
-			m_World->RunSell(client.Player, action.Value);
+		case ActionType::RunSwapSpells:
+			m_World->RunSwapSpells(client.Player, action.Value, action.Target);
 			break;
-		case ActionType::RunSellCard:
-			m_World->RunSellCard(client.Player, action.Value);
-			break;
-		case ActionType::RunSwapSigils:
-			m_World->RunSwapSigils(client.Player, action.Value, action.Target);
+		case ActionType::RunSellBoon:
+			m_World->RunSellBoon(client.Player, action.Value);
 			break;
 		case ActionType::RunShrine:
 			m_World->RunShrine(client.Player, action.Value);
+			break;
+		case ActionType::RunDoor:
+			m_World->RunDoor(client.Player, action.Value);
 			break;
 		case ActionType::RunSocket:
 			m_World->RunSocket(client.Player, action.Value, action.Target >> 8, action.Target & 0xFFu);
@@ -528,6 +538,9 @@ namespace Game
 				client.Honors = uint8_t(action.Value & AllHonors);
 				BroadcastPlayerList();
 			}
+			break;
+		case ActionType::SetPath:
+			client.Path = SanitizePath(action.Extra);
 			break;
 		case ActionType::SetCosmetics:
 			if (const Cosmetics style = UnpackCosmetics(action.Value); style != client.Style)
@@ -821,6 +834,8 @@ namespace Game
 			EntityState state{ .NetId = replicated.NetId, .Kind = replicated.Kind, .Position = transform->Position, .Facing = transform->Facing, .Owner = replicated.Owner, .Tag = replicated.Tag, .Variant = replicated.Variant, .Scale = replicated.Scale, .Charge = replicated.Charge };
 			if (const Health* health = entities.TryGet<Health>(entity))
 				state.Health = HealthFraction(*health);
+			if (const Projectile* projectile = entities.TryGet<Projectile>(entity); projectile && projectile->Ability == uint8_t(AbilityId::FrostSpear))
+				state.Ward = PackReach(projectile->Lifetime * Length(projectile->Velocity));
 			if (const PlayerController* controller = entities.TryGet<PlayerController>(entity))
 			{
 				if (!controller->State.Alive)
@@ -856,7 +871,7 @@ namespace Game
 					state.Flags |= uint16_t(EntityFlags::Marked);
 				if (m_World->GetMatch().GetBloodShield(controller->PlayerId) > 0)
 					state.Flags |= uint32_t(EntityFlags::BloodShield);
-				if (m_World->HasCrystalWard(controller->PlayerId))
+				if (!m_World->IsShardfall() && m_World->GetMatch().HasCrystalWard(controller->PlayerId))
 					state.Flags |= uint16_t(EntityFlags::Barrier);
 				if (controller->Traits.WeaveStacks > 0 && controller->State.Weave >= controller->Traits.WeaveStacks)
 					state.Flags |= uint32_t(EntityFlags::Archmage);
@@ -874,7 +889,7 @@ namespace Game
 				{
 					const SkillTraits& skill = controller->Traits.Skills[size_t(controller->State.CastSlot)];
 					state.Flags |= uint16_t(EntityFlags::Attacking);
-					state.Variant = uint8_t(SwingOf(controller->State, controller->Traits, uint32_t(controller->State.CastSlot)));
+					state.Variant = uint8_t(ComboStepOf(controller->State, controller->Traits, uint32_t(controller->State.CastSlot)));
 					if (IsCharged(skill))
 						state.Charge = PackCharge(ChargePower(controller->State, skill));
 					if (IsGuard(skill))
@@ -961,7 +976,23 @@ namespace Game
 					if (enemy->DashLeft > 0.0f)
 						state.Flags |= uint16_t(EntityFlags::Dashing);
 					if (enemy->Stagger > 0.0f)
-						state.Flags |= uint16_t(EntityFlags::Stunned) | uint32_t(EntityFlags::Staggered);
+						state.Flags |= uint16_t(EntityFlags::Stunned);
+					if (enemy->Broken > 0.0f)
+					{
+						state.Flags |= uint32_t(EntityFlags::Staggered);
+						state.Poise = PackCharge(enemy->Broken / std::max(enemy->BrokenSpan, 0.01f));
+					}
+					else if (kit->Poise > 0.0f)
+						state.Poise = PackCharge(enemy->Poise / (kit->Poise * enemy->PoiseScale));
+					if (enemy->Exposed > 0.0f && enemy->Broken <= 0.0f)
+						state.Flags |= uint32_t(EntityFlags::Exposed);
+					if (enemy->Heart > 0.0f)
+					{
+						state.Flags |= uint32_t(EntityFlags::Warded);
+						state.Ward = PackGuard(enemy->Heart, enemy->HeartMax);
+					}
+					if (enemy->Shatter > 0.0f)
+						state.Flags |= uint32_t(EntityFlags::WardShattered);
 					if (enemy->GuardBroken > kit->GuardCooldown - 0.4f)
 						state.Flags |= uint32_t(EntityFlags::Shattered);
 					if (enemy->GuardUp)
@@ -974,6 +1005,8 @@ namespace Game
 						const FighterMove& move = kit->Moves[size_t(enemy->Move)];
 						state.Flags |= uint16_t(EntityFlags::Attacking);
 						state.Variant = uint8_t(move.Ability);
+						if (move.Rank == RoarRank)
+							state.Flags |= uint32_t(EntityFlags::Roaring);
 						state.Charge = PackCharge(enemy->Windup > 0.0f ? 1.0f - enemy->Windup / std::max(move.Windup, 0.01f) : 1.0f);
 						state.CastPoint = enemy->AimPoint;
 					}

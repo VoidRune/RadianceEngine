@@ -60,6 +60,16 @@ const float GemCore = 0.06;
 const float GemHue = 0.65;
 const float GemDepth = 0.14;
 
+const int SpellIceSteps = 4;
+const float SpellIceWave = 0.07;
+const vec3 SpellIceKey = vec3(-0.78, 0.5, -0.38);
+const vec3 SpellIceDeep = vec3(0.006, 0.045, 0.2);
+const vec3 SpellIceBody = vec3(0.06, 0.32, 0.85);
+const vec3 SpellIceMilk = vec3(0.5, 0.75, 1.15);
+const vec3 SpellIceRim = vec3(0.3, 0.78, 1.15);
+const vec3 SpellIceSnow = vec3(0.5, 0.62, 0.8);
+const vec3 SpellIceCrack = vec3(0.75, 1.9, 3.3);
+
 float FloorHit(vec3 origin, vec3 direction, float floorY, out vec2 uv)
 {
 	uv = vec2(0.5);
@@ -105,6 +115,76 @@ vec3 Through(vec3 n, vec3 view, float eta, vec3 backNormal, bool exits, float tr
 	}
 	return Refracted(inWorld + entered * travel, direction, beyond, screen, frontZ, level);
 }
+
+#if !defined(WATER) && !defined(RIVER)
+vec3 SpellIceField(vec3 p, vec3 axis)
+{
+	return p - axis * (0.74 * dot(p, axis));
+}
+
+vec3 SpellIceNormal(vec3 q, vec3 n)
+{
+	const float e = 0.03;
+	float h = DissolveNoise(q * 5.0);
+	vec3 slope = vec3(DissolveNoise((q + vec3(e, 0.0, 0.0)) * 5.0), DissolveNoise((q + vec3(0.0, e, 0.0)) * 5.0), DissolveNoise((q + vec3(0.0, 0.0, e)) * 5.0)) - h;
+	slope *= SpellIceWave / e;
+	return normalize(n - (slope - n * dot(slope, n)));
+}
+
+vec4 SpellIce(vec3 seen, vec3 reflected, vec3 q, vec3 axis, vec3 entered, vec3 view, vec3 flatNormal, vec3 n, float travel, float fresnel, vec3 sunlight, out vec3 glow)
+{
+	float along = clamp(inUv.x, 0.0, 1.0);
+	float cosV = clamp(dot(n, view), 0.0, 1.0);
+	float tip = smoothstep(0.35, 1.0, along);
+	float cut = fract(sin(dot(floor(flatNormal * 7.0 + 0.5), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+	float facing = clamp(dot(flatNormal, normalize(SpellIceKey)) * 0.65 + 0.32 + 0.4 * (cut - 0.5), 0.0, 1.0);
+	float thick = clamp(travel, 0.17, 0.7);
+	float stride = thick / float(SpellIceSteps);
+	vec3 walk = SpellIceField(entered, axis);
+	vec3 through = vec3(1.0);
+	vec3 body = vec3(0.0);
+	vec3 milk = mix(SpellIceBody, SpellIceMilk, 0.22 + 0.4 * tip);
+	vec3 swirl = 0.16 * vec3(DissolveNoise(q * 3.1 + 51.0), DissolveNoise(q * 3.1 + 77.0), DissolveNoise(q * 3.1 + 93.0));
+	for (int i = 0; i < SpellIceSteps; i++)
+	{
+		vec3 s = q + swirl + walk * (stride * (float(i) + 0.5));
+		float cloud = 0.6 * DissolveNoise(s * 6.0 + 3.1) + 0.4 * DissolveNoise(s * 17.0 + 9.7);
+		float sheet = 1.0 - abs(2.0 * DissolveNoise(s * 4.3 + 21.0) - 1.0);
+		sheet = smoothstep(0.8, 0.98, sheet);
+		float dense = 1.0 - exp(-stride * 11.0 * smoothstep(0.5, 0.76, cloud));
+		body += through * (milk * dense + SpellIceMilk * (sheet * 0.3 * (0.35 + facing)));
+		through *= (1.0 - dense) * exp(-pc.Absorb.rgb * stride);
+	}
+	body += SpellIceDeep * (1.0 - exp(-thick * 5.0));
+	vec3 light = vec3(0.6) + sunlight * 0.16;
+	vec3 ice = (seen * through * mix(0.55, 1.0, facing) + body * light * mix(0.24, 1.15, facing * facing)) * (1.0 - fresnel) + reflected * fresnel;
+	vec3 r = reflect(-view, n);
+	float window = smoothstep(0.84, 0.9, dot(r, normalize(vec3(-0.7, 0.6, -0.4)))) + 0.5 * smoothstep(0.88, 0.93, dot(r, normalize(vec3(0.75, 0.35, -0.55))));
+	ice += vec3(0.6, 0.8, 1.0) * window * 0.6;
+	float rim = pow(1.0 - cosV, 2.4);
+	ice += SpellIceRim * (rim * 0.55);
+	float white = smoothstep(0.6, 1.0, along);
+	ice = mix(ice, SpellIceRim * (0.6 + 0.5 * facing), white * 0.45);
+	float root = smoothstep(0.5, 0.0, along);
+	ice += SpellIceRim * (root * root * 0.14);
+	float grain = 0.65 * DissolveNoise(q * 9.0 + 5.0) + 0.35 * DissolveNoise(q * 31.0);
+	float rime = smoothstep(0.13, 0.0, along + 0.2 * (grain - 0.5)) * 0.6;
+	rime = max(rime, smoothstep(1.0 - 0.7 * inTint.a, 1.25 - 0.7 * inTint.a, grain + 0.25 * max(flatNormal.y, 0.0)));
+	glow = (body * 0.6 + SpellIceRim * (0.45 * rim + 0.12 * white + 0.12 * root * root)) * inGlow * (1.0 - 0.7 * rime);
+	float fracture = clamp(-inTint.a, 0.0, 1.0);
+	if (fracture > 0.0)
+	{
+		vec3 c = q * 6.4 + 1.6 * vec3(DissolveNoise(q * 7.0 + 11.0), DissolveNoise(q * 7.0 + 37.0), DissolveNoise(q * 7.0 + 59.0));
+		float seam = min(abs(DissolveNoise(c) - 0.5), abs(DissolveNoise(c * 1.7 + 23.0) - 0.5));
+		float width = 0.006 + 0.034 * fracture;
+		float reach = smoothstep(0.85 - fracture, 1.0 - fracture, DissolveNoise(q * 2.3 + 81.0));
+		ice *= 1.0 - 0.6 * fracture;
+		glow *= 1.0 - 0.75 * fracture;
+		glow += SpellIceCrack * ((1.0 - smoothstep(0.3 * width, width, seam)) * reach * fracture);
+	}
+	return vec4(ice, rime);
+}
+#endif
 
 #if defined(WATER) || defined(RIVER)
 vec2 WaterSlope(vec2 p, float time, vec2 origin)
@@ -449,6 +529,14 @@ void main()
 		t = normalize(t);
 		n = normalize(t * xy.x + cross(geometric, t) * (inTangent.w * xy.y) + geometric * sqrt(max(1.0 - dot(xy, xy), 0.0)));
 	}
+	bool ice = (material.Flags & MaterialIce) != 0u;
+	vec3 iceAxis = ice ? normalize(inTangent.xyz) : vec3(0.0, 1.0, 0.0);
+	vec3 icePoint = vec3(0.0);
+	if (ice)
+	{
+		icePoint = SpellIceField(inWorld - inOrigin.xyz, iceAxis) + 7.0 * inUv.y;
+		n = SpellIceNormal(icePoint, geometric);
+	}
 	float roughness = surface.g * material.Params.x;
 	float thin = (material.Flags & MaterialTranslucent) != 0u ? surface.b : 1.0;
 	float clarity = (1.0 - smoothstep(0.16, 0.45, roughness)) * pc.Look.x * (1.0 - clamp(inTint.a, 0.0, 1.0));
@@ -525,6 +613,14 @@ void main()
 	vec3 radiance = mix(frost + inside, clear + inside, clarity);
 	float lining = ior > GemIor ? GemSurfaceGlow : 1.0;
 	vec3 glow = material.Extra.rgb * inTint.rgb * (surface.a * lining) + albedo * clamp(inGlow, 0.0, 1.0) + inAccent.rgb * (pow(1.0 - cosV, 3.5) * inAccent.a);
+	if (ice)
+	{
+		vec3 bright;
+		vec4 crystal = SpellIce(seen, reflected, icePoint, iceAxis, entered, view, geometric, n, travel, fresnel, Frame.SunRadiance.rgb + Frame.SkyRadiance.rgb, bright);
+		vec3 snow = SpellIceSnow * (sun * InvPi + sky);
+		radiance = mix(crystal.rgb * inTint.rgb + specular, snow, crystal.a * 0.85) + inside * 0.5;
+		glow = bright + inAccent.rgb * (pow(1.0 - cosV, 3.5) * inAccent.a * 0.5);
+	}
 	radiance += glow;
 #endif
 #ifdef RIVER

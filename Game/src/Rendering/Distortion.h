@@ -20,6 +20,7 @@ namespace Game
 		Implosion,
 		Lens,
 		Vortex,
+		Current,
 	};
 
 	enum class DistortionAlign : uint8_t

@@ -4,6 +4,7 @@
 #include "Online/SteamPlatform.h"
 #include "Rendering/LevelRenderer.h"
 #include "Rendering/CharacterAnimator.h"
+#include "Rendering/BasicVisuals.h"
 #include "Rendering/Characters.h"
 #include "Rendering/CosmeticVisuals.h"
 #include "Rendering/Crawlers.h"
@@ -31,6 +32,7 @@ namespace Game
 {
 	class GameApp;
 	class UiTooltip;
+	class UiDrawList;
 	class WorldRenderer;
 
 	struct SessionConfig
@@ -43,6 +45,7 @@ namespace Game
 		uint32_t LobbyTicket = 0;
 		MapKind Map = MapKind::Hub;
 		GameMode StartMode = GameMode::Hub;
+		ShoreStep Shore = ShoreStep::Walk;
 		CharacterProfile Profile;
 	};
 
@@ -127,6 +130,7 @@ namespace Game
 			float FireballAge = -1.0f;
 			float FireballReady = -1.0f;
 			float ObsidianAge = -1.0f;
+			float EclipseAge = -1.0f;
 			glm::vec3 BladeOffset{ 0.0f };
 			float BladeTurn = 0.0f;
 			float BladeStruck = -1.0f;
@@ -177,6 +181,8 @@ namespace Game
 			float ShadeOriginFacing = 0.0f;
 			bool ShadeFromOrigin = false;
 			bool ShadeUnseen = false;
+			uint32_t RiftRow = 0;
+			uint8_t RiftRisen = 0;
 			EntityState Last;
 			CharacterAnimator Animator;
 		};
@@ -195,6 +201,7 @@ namespace Game
 			uint32_t Variant = 0;
 			uint32_t Seed = 0;
 			bool Burst = false;
+			bool Ice = false;
 		};
 
 		struct SwordSpire
@@ -209,6 +216,51 @@ namespace Game
 			uint32_t Variant = 0;
 			uint32_t Seed = 0;
 			bool Cluster = false;
+		};
+
+		enum class StreamState : uint8_t
+		{
+			Flying,
+			Ring,
+			Blocked,
+			Spent,
+		};
+
+		struct EnergyStream
+		{
+			struct Sample
+			{
+				glm::vec3 Position{ 0.0f };
+				float Distance = 0.0f;
+			};
+
+			std::vector<Sample> Path;
+			EntityState Last;
+			uint32_t NetId = 0;
+			uint32_t Eclipse = 0;
+			uint32_t Seed = 0;
+			StreamState State = StreamState::Flying;
+			float Tail = 0.0f;
+			float Length = 0.0f;
+			float Speed = 8.0f;
+			float Surge = 0.0f;
+			float Glow = 0.0f;
+			float Ended = 0.0f;
+			float Pace = 1.0f;
+			bool Sun = true;
+			bool Seen = true;
+		};
+
+		struct EclipseRing
+		{
+			EclipseLook Look;
+			uint32_t NetId = 0;
+			float Lit = -1.0f;
+			float Pace = 1.0f;
+			float Close = 0.0f;
+			float Gone = 0.0f;
+			float Broken = 0.0f;
+			bool Seen = true;
 		};
 
 		struct BladeFade
@@ -296,6 +348,9 @@ namespace Game
 		{
 			float Height = 0.0f;
 			bool Seen = false;
+			float Launch = 0.0f;
+			float Span = 0.0f;
+			float Facing = 0.0f;
 		};
 
 		struct Body
@@ -314,6 +369,36 @@ namespace Game
 			float Size = 1.0f;
 			uint32_t Seed = 0;
 			float Grown = 0.0f;
+		};
+
+		struct SpearFall
+		{
+			glm::vec3 Tip{ 0.0f };
+			glm::vec3 Goal{ 0.0f };
+			Vec2 Point;
+			float Pitch = 0.0f;
+			float Left = 0.0f;
+			bool Walled = false;
+			bool Lands = false;
+		};
+
+		struct SpearImpale
+		{
+			glm::vec3 From{ 0.0f };
+			glm::vec3 Stuck{ 0.0f };
+			Vec2 Point;
+			float Facing = 0.0f;
+			float Pitch = 0.0f;
+			float Age = 0.0f;
+			float Carry = 0.0f;
+			float Burst = 0.0f;
+			float End = 0.0f;
+			float Power = 1.0f;
+			bool Pinned = false;
+			bool Walled = false;
+			bool Grounded = false;
+			uint32_t Owner = 0;
+			uint32_t Seed = 0;
 		};
 
 		struct ArcChannel
@@ -408,6 +493,7 @@ namespace Game
 			uint32_t Variant = 0;
 			bool Fang = true;
 			bool Main = false;
+			bool Sprout = false;
 		};
 
 		struct Notice
@@ -473,22 +559,37 @@ namespace Game
 		void DrawLetterbox();
 		void ChronoStageInput(PlayerInput& input);
 		void DrawChronoCards();
+		void DrawArtStage();
 		void OnEntityAppeared(const EntityState& entity);
 		void EmitContinuous(float dt);
 		AbilityId AbilityOf(const EntityState& entity) const;
 		glm::vec3 ProjectilePoint(const EntityState& entity) const;
+		std::optional<SpearFall> SpearDescent(const EntityState& entity) const;
 		glm::vec3 EffectColor(const EntityState& entity) const;
 		glm::vec3 MeteorPoint(const EntityState& entity, float progress) const;
 		void DrawMeteor(WorldRenderer& renderer, const EntityState& entity, float progress) const;
 		void DrawCometFall(WorldRenderer& renderer, const glm::vec3& target, const glm::vec3& position, const glm::vec3& direction, float scale, float progress, uint32_t seed) const;
 		void CometLanded(const glm::vec3& ground, float radius, float scale, uint32_t seed);
 		void MoltenCrater(const glm::vec3& ground, float radius, uint32_t seed);
+		void LingerAppeared(const EntityState& entity);
 		void UpdateCometChunks(float dt);
 		void DrawCometChunks(WorldRenderer& renderer) const;
 		const EntityState* FindBody(uint32_t owner) const;
 		glm::vec3 HandOf(const EntityState& body) const;
-		std::optional<glm::vec3> LobPoint(const EntityState& entity, float age) const;
-		void DrawLob(WorldRenderer& renderer, const EntityState& entity, float age) const;
+		EclipseCourse CourseOf(const EntityState& eclipse) const;
+		EnergyArc StreamArc(const EnergyStream& stream) const;
+		EnergyArc FormingArc(const EntityState& caster, float age, bool sun) const;
+		void StartStream(EnergyStream& stream, const EntityState& entity, const EclipseCourse* course);
+		void FeedStream(EnergyStream& stream, const EntityState& entity, float step);
+		void EndStream(EnergyStream& stream, StreamState state);
+		void LoseStream(EnergyStream& stream);
+		void EclipseHit(const HitEvent& hit);
+		bool HasPartner(const EnergyStream& stream) const;
+		void UpdateEnergyStreams(float dt);
+		void UpdateEclipseRings(float dt);
+		void EclipseMoments(EntityFx& fx, const EntityState& entity, float dt);
+		const EntityState* EclipseFor(const EntityState& blade, float reach) const;
+		void ThrowStones(const glm::vec3& ground, float radius, uint32_t seed);
 		void DrawThunder(WorldRenderer& renderer, const EntityState& entity, float age, bool pending) const;
 		ArcChannel ArcStart(const EntityState& projectile) const;
 		glm::vec3 ArcOrigin(const ArcChannel& channel) const;
@@ -565,7 +666,7 @@ namespace Game
 		void NovaAppeared(const EntityState& entity);
 		uint32_t NovaSpikes(const NovaField& field, std::span<NovaSpike> spikes) const;
 		void UpdateNovaFields(float dt);
-		void DrawNovaFields(WorldRenderer& renderer) const;
+		void DrawNovaField(WorldRenderer& renderer, const NovaField& field) const;
 		VoidWell* FindVoidWell(uint32_t owner, uint16_t tag, Vec2 position);
 		void UpdateVoidWells(float dt);
 		void DrawVoidWells(WorldRenderer& renderer) const;
@@ -579,9 +680,22 @@ namespace Game
 		void DrawFighterAura(WorldRenderer& renderer, const EntityState& entity, const glm::vec3& body, float size) const;
 		void DrawObelisk(WorldRenderer& renderer, const EntityState& entity) const;
 		void DrawProjectile(WorldRenderer& renderer, const EntityState& entity) const;
+		void RiftMoments(EntityFx& fx, const EntityState& entity, uint8_t broken);
+		void ImpaleSpear(const EntityState& spear, const glm::vec3& point, bool struck);
+		void PinSpear(const EntityState& pin);
+		void BlastSpear(const SpearImpale& spear);
+		void CrumbleSpear(const SpearImpale& spear);
+		void PierceHit(const HitEvent& hit);
+		void UpdateImpales(float dt);
+		void DrawImpales(WorldRenderer& renderer) const;
+		void ThrowIceChunks(const glm::vec3& foot, const glm::vec3& axis, float height, float yaw, uint32_t count, uint32_t seed);
+		void ShatterRow(const RiftShape& shape, uint32_t row, uint32_t seed);
+		DarkOrbLook DarkOrb(const EntityState& entity, const glm::vec3& center, float age) const;
+		bool DrawBasicProjectile(WorldRenderer& renderer, const EntityState& entity, const glm::vec3& center, const glm::vec3& base) const;
+		bool DrawBasicEffect(WorldRenderer& renderer, const EntityState& entity) const;
 		void DrawEffect(WorldRenderer& renderer, const EntityState& entity) const;
 		void DrawTelegraph(WorldRenderer& renderer, const EntityState& entity, float progress) const;
-		bool DrawSpellMarkFor(WorldRenderer& renderer, AbilityId ability, const glm::vec3& base, float radius, float progress, float age, uint32_t seed, float fade = 1.0f) const;
+		bool DrawSpellMarkFor(WorldRenderer& renderer, AbilityId ability, const glm::vec3& base, float radius, float progress, float age, uint32_t seed, float fade = 1.0f, float yaw = 0.0f) const;
 		void DrawBoss(WorldRenderer& renderer, const EntityState& entity) const;
 
 		void DrawWorldUi();
@@ -613,10 +727,12 @@ namespace Game
 		void TakeCard(uint32_t choice, CardId card);
 		void DrawCardFace(const UiRect& rect, CardId id, float hover, float fade, std::optional<uint32_t> key, bool taken, float reveal, float burst, float burnAway = 0.0f);
 		void DrawCardRow(UiRect area, CardMask cards, float size, const char* empty);
+		void DrawBoonRow(UiRect area, const BoonStacks& boons, float size, const char* empty);
 		void ShowCardTooltip(CardId card);
 		void DrawRunCardFace(const UiRect& rect, const RunCard& card, float hover, std::optional<uint32_t> key, float reveal, bool banishing);
 		void DrawRunSpells(UiRect area, const RunLoadout& loadout, float size);
 		void DrawRunOffer();
+		void DrawOfferBadge(const RunLoadout& run);
 		void DrawRunRecap();
 		void DrawRunMarker();
 		void DrawActMap();
@@ -625,10 +741,14 @@ namespace Game
 		static constexpr int RunePayload = 32;
 		void DrawRunItems();
 		void DrawChampionBar();
+		void DrawStaggerLine(UiDrawList& draw, const UiRect& line, const EntityState& entity) const;
 		RoomKind CurrentRoomKind() const;
 		void UpdateRunFeel(float dt);
+		void UpdateGates(float dt);
+		bool GateOpen(uint8_t slot) const;
+		int32_t NearGate() const;
+		bool EnterGate();
 		void DrawRunStreak();
-		void DrawPerfectDodge();
 		void UpdateEmoteWheel();
 		void DrawEmoteWheel();
 		void DrawSpellStrip(const UiRect& area);
@@ -636,10 +756,23 @@ namespace Game
 		bool CanEditSpells() const;
 		static constexpr int SpellPayload = 30;
 		static constexpr int KeyPayload = 31;
+		static constexpr int RunSlotPayload = 33;
 		void DrawDraggedSpell();
 		void DrawSpellbook();
 		void DrawCalderaGate();
-		void DrawShardRift();
+		void DrawGateModes(UiRect area);
+		void DrawPathWindow();
+		void DrawShardfallTests(UiRect content);
+		void DrawStarPool(WorldRenderer& renderer) const;
+		void ResetShore();
+		Vec2 ShoreLightGoal() const;
+		void UpdateShore(float dt);
+		bool NearShoreGate() const;
+		bool EnterShoreGate();
+		void DrawShore(WorldRenderer& renderer) const;
+		void DrawShoreLesson();
+		void DrawMastersTab(UiRect content);
+		void DrawPathTab(UiRect content);
 		void DrawGateMatch(UiRect area);
 		void DrawGateCustom(UiRect area);
 		void DrawGateTeams(UiRect area);
@@ -796,13 +929,17 @@ namespace Game
 		bool m_WorldShown = false;
 		std::unordered_map<uint32_t, Flight> m_ProjectileHeights;
 		std::unordered_map<uint32_t, Body> m_BodyHeights;
-		std::unordered_map<uint32_t, glm::vec3> m_Lobs;
 		std::unordered_map<uint32_t, ArcChannel> m_Arcs;
 		std::vector<ArcFade> m_ArcFades;
+		std::vector<DarkOrbLook> m_OrbFades;
+		std::vector<SpearImpale> m_Impales;
 		std::vector<BladeSlash> m_BladeSlashes;
 		std::vector<BladeFade> m_BladeFades;
 		std::vector<SwordPiece> m_SwordPieces;
 		std::vector<SwordSpire> m_SwordSpires;
+		std::vector<EnergyStream> m_EnergyStreams;
+		std::vector<EclipseRing> m_EclipseRings;
+		std::vector<EclipseLook> m_EclipseBursts;
 		mutable std::unordered_map<uint32_t, std::pair<glm::vec3, float>> m_WandTips;
 		mutable std::unordered_map<uint32_t, glm::vec3> m_ChestShift;
 		struct Flame
@@ -814,6 +951,17 @@ namespace Game
 			bool Molten = false;
 		};
 		std::vector<Flame> m_Flames;
+		struct LingerZone
+		{
+			glm::vec3 Position{ 0.0f };
+			float Radius = 1.0f;
+			float Grow = 0.0f;
+			float Life = 0.0f;
+			float Age = 0.0f;
+			uint32_t Key = 0;
+			Element Damages = Element::Physical;
+		};
+		std::vector<LingerZone> m_Zones;
 		struct FireballBurst
 		{
 			glm::vec3 Ground{ 0.0f };
@@ -822,8 +970,10 @@ namespace Game
 			float Age = 0.0f;
 			uint32_t Seed = 0;
 			bool Comet = false;
+			float Smoke = 1.0f;
 		};
 		std::vector<FireballBurst> m_FireballBursts;
+		std::vector<std::pair<glm::vec3, float>> m_CometDust;
 		struct CometChunk
 		{
 			glm::vec3 Position{ 0.0f };
@@ -850,6 +1000,7 @@ namespace Game
 		float m_Fade = 0.0f;
 		std::string m_Hint;
 		float m_HintTime = 0.0f;
+		float m_ManaShort = 0.0f;
 		bool m_Overview = false;
 		uint32_t m_SeenTravels = 0;
 		std::optional<StationKind> m_Station;
@@ -861,6 +1012,7 @@ namespace Game
 		bool m_BotsChosen = false;
 		int m_BrawlArena = 0;
 		int m_GateTab = 0;
+		int m_GateMode = 0;
 		CollapsePlan m_SeenPlan;
 		bool m_HasPlan = false;
 		float m_SeenClock = -1e5f;
@@ -905,13 +1057,24 @@ namespace Game
 		float m_PadAimIdle = 10.0f;
 		Emote m_EmoteChoice = Emote::None;
 		float m_EmoteStageClock = 0.0f;
-		float m_SwordStageClock = 0.0f;
+		float m_BasicStageClock = 0.0f;
+		uint32_t m_BasicStageTarget = 0;
 		float m_ShadeStageClock = 0.0f;
 		float m_AshlingStageClock = 0.0f;
 		Vec2 m_LastMove;
 		bool m_ActMapOpen = false;
 		bool m_MerchantOpen = false;
 		bool m_GrimoireOpen = false;
+		std::array<float, DoorSlots> m_GateRise{};
+		ShoreStatus m_SeenShore;
+		std::array<float, std::size(ShoreBridges)> m_BridgeRise{};
+		float m_ShoreGateRise = 0.0f;
+		float m_ShoreFlash = 0.0f;
+		glm::vec3 m_ShoreLight{ 0.0f };
+		bool m_ShoreLightPlaced = false;
+		uint8_t m_GateVote = NoRoom;
+		std::optional<Vec2> m_GateStageSpot;
+		float m_GateStageClock = 0.0f;
 		std::optional<RuneId> m_SelectedRune;
 		float m_RuneNote = 0.0f;
 		bool m_RuneFighting = false;
@@ -937,6 +1100,9 @@ namespace Game
 		std::optional<uint32_t> m_RunPending;
 		bool m_RunBanishing = false;
 		float m_RunReveal = 0.0f;
+		bool m_OffersOpen = false;
+		float m_OfferLock = 0.0f;
+		float m_OfferFresh = 0.0f;
 		RunOffer m_SeenOffer{};
 		uint8_t m_SeenOffers = 0;
 		bool m_RunPauseSent = false;
@@ -951,7 +1117,6 @@ namespace Game
 		float m_StreakFade = 0.0f;
 		uint32_t m_MultiCount = 0;
 		float m_MultiAge = 1e9f;
-		float m_PerfectAge = 1e9f;
 		struct FeedEntry
 		{
 			KillRecord Kill;

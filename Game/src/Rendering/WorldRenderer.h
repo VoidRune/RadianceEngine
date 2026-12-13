@@ -61,6 +61,7 @@ namespace Game
 	inline constexpr uint32_t MeshWorn = 1073741824;
 	inline constexpr uint32_t MeshShade = 2147483648u;
 	inline constexpr uint32_t MaterialTranslucent = 256;
+	inline constexpr uint32_t MaterialIce = 512;
 
 	struct LevelMeshDesc
 	{
@@ -121,6 +122,7 @@ namespace Game
 		float Transmission = 0.0f;
 		float Ior = 1.5f;
 		glm::vec3 Absorption{ 0.0f };
+		bool Ice = false;
 	};
 
 	class WorldRenderer
@@ -205,6 +207,7 @@ namespace Game
 		void DrawRipple(const glm::vec4& ripple) { m_Glass->DrawRipple(ripple); }
 		void DrawDistortion(const Distorter& distorter) { m_Distortion->Draw(distorter); }
 		void DrawTrail(uint64_t key, const glm::vec3& position, const TrailStyle& style, float strength = 1.0f) { m_Trails->Emit(key, position, style, strength); }
+		void DrawRibbon(std::span<const glm::vec3> points, const TrailStyle& style, uint32_t seed, float strength = 1.0f) { m_Trails->Weave(points, style, seed, strength); }
 		TrailRenderer& GetTrails() { return *m_Trails; }
 		GrassRenderer& GetGrass() { return *m_Grass; }
 		void SetGrassField(const GrassField& field);

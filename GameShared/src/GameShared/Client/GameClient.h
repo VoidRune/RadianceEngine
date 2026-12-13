@@ -50,12 +50,17 @@ namespace Game
 		void PickBrawlSpell(uint32_t slot, AbilityId spell);
 		void PreferSpell(uint32_t slot, AbilityId spell);
 		void SendPreferredSpells();
+		AbilityId GetPreferredBasic() const { return m_Profile.Basic; }
 		const BrawlSpells& GetPreferredSpells() const { return m_Profile.Spells; }
 		uint32_t GetSpellsVersion() const { return m_SpellsVersion; }
 		uint32_t GetFeatsVersion() const { return m_FeatsVersion; }
 		void SetCosmetics(Cosmetics style);
 		Cosmetics GetCosmetics() const { return m_Profile.Style; }
 		uint32_t GetStyleVersion() const { return m_StyleVersion; }
+		PathMask GetPath() const { return m_Profile.Paths[std::min<size_t>(m_Profile.PathPreset, PathPresets - 1)]; }
+		uint32_t GetPathPoints() const { return m_PathPoints ? *m_PathPoints : PathPoints(m_Profile.MasterWins); }
+		void SetPathPointsOverride(uint32_t points) { m_PathPoints = std::min(points, PathHold); }
+		bool SetPath(uint8_t preset, PathMask mask);
 		void ChooseCard(uint32_t choice);
 		void SetBrawlReady(bool ready);
 		void VoteRematch(bool rematch);
@@ -67,13 +72,14 @@ namespace Game
 		void SkipRunCards();
 		void PauseRun(bool paused);
 		void BuyRunItem(uint32_t slot);
-		void SellSigil(uint32_t slot);
-		void SellCard(CardId card);
-		void SwapSigils(uint32_t from, uint32_t to);
+		void SellBoon(BoonId boon);
+		void SwapRunSpells(uint32_t from, uint32_t to);
 		void UseShrine(uint32_t choice);
+		void EnterDoor(uint32_t slot);
 		void SocketRune(RuneId rune, uint32_t slot, uint32_t socket);
 		void UnsocketRune(RuneId rune);
 		const std::optional<ServerRunRecap>& GetRecap() const { return m_Recap; }
+		void FinishTutorial();
 		bool IsRunPaused() const { return m_Session.Mode == GameMode::Shardfall && m_Status.Run.Paused; }
 		void Spectate(int32_t direction);
 		void JoinMatch();
@@ -141,6 +147,7 @@ namespace Game
 			Vec2 Position;
 			Vec2 Previous;
 			Vec2 Velocity;
+			float Turn = 0.0f;
 			float Lifetime = 0.0f;
 			float Radius = 0.0f;
 			uint8_t Pierce = 0;
@@ -164,6 +171,9 @@ namespace Game
 			uint8_t Scale = 16;
 			uint8_t Charge = 0;
 			bool Pending = false;
+			bool Locked = false;
+			float Front = 0.0f;
+			float Close = 0.0f;
 		};
 
 		struct PendingHit
@@ -186,7 +196,8 @@ namespace Game
 		void AddRivalBodies(const PlayerState& state, std::vector<BodyCircle>& bodies) const;
 		void CollectWalls(std::vector<BodyCircle>& walls) const;
 		ArenaState ArenaFor(uint32_t ticksAhead) const;
-		void PredictAbility(const SkillTraits& skill, uint16_t tag, const PlayerActions& actions, const PlayerTraits& traits);
+		void PredictAbility(const SkillTraits& skill, uint32_t slot, uint16_t tag, const PlayerActions& actions, const PlayerTraits& traits);
+		bool HomesShots(uint32_t slot, AbilityId ability) const;
 		void PredictRecast(AbilityId ability, const PlayerActions& actions, uint16_t recastTag, uint32_t slot);
 		void ReleaseHits();
 		void SendAction(ActionType action, uint32_t value, uint32_t target = 0, uint32_t extra = 0);
@@ -220,6 +231,7 @@ namespace Game
 		uint32_t m_SpellsVersion = 0;
 		uint32_t m_FeatsVersion = 0;
 		uint32_t m_StyleVersion = 0;
+		std::optional<uint32_t> m_PathPoints;
 		std::vector<ServerNotice> m_Notices;
 		std::vector<Achievement> m_Achieved;
 		std::vector<KillRecord> m_Kills;

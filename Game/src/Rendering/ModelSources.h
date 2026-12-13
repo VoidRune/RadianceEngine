@@ -109,6 +109,7 @@ namespace Game
 		{ .Path = "Original/HubCliffs", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true, .KeepOrigin = true },
 		{ .Path = "Original/HubDecor", .Kind = ModelSourceKind::Scan, .TextureSize = 1024, .SplitNodes = true, .KeepOrigin = true },
 		{ .Path = "Original/EarthSpike", .Kind = ModelSourceKind::Scan, .TextureSize = 1024, .SplitNodes = true, .KeepOrigin = true },
+		{ .Path = "Original/ShadowGate", .Kind = ModelSourceKind::Scan, .TextureSize = 1024, .SplitNodes = true, .KeepOrigin = true },
 		{ .Path = "Original/Materials/PavingStone", .Kind = ModelSourceKind::Material, .TextureSize = 512, .Size = 1.0f },
 		{ .Path = "Original/Materials/PavingBed", .Kind = ModelSourceKind::Material, .TextureSize = 512, .Size = 1.0f },
 		{ .Path = "Original/Materials/GroundGrass", .Kind = ModelSourceKind::Material, .TextureSize = 1024, .Size = 2.0f },

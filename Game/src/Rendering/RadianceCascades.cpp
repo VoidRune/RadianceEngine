@@ -19,6 +19,7 @@ namespace Game
 		constexpr uint32_t MaxCascades = 8;
 		constexpr float Pi = 3.14159265f;
 		constexpr float DomainTexelScale = 1.15f;
+		constexpr float ReferenceHeight = 1080.0f;
 		constexpr float PlaneTolerance = 0.75f;
 		constexpr uint32_t MaxDomainSize = 2048;
 		constexpr float AnchorPeriod = 256.0f;
@@ -75,7 +76,7 @@ namespace Game
 		m_Apply = CreatePipeline("res/Shaders/Game/RcApply.comp");
 		if (!m_Gather || !m_Downsample || !m_Place || !m_Trace || !m_Resolve || !m_Apply)
 		{
-			RDN_LOG_ERROR("The radiance cascade shaders failed to compile, indirect light falls back to the sky ambient");
+			RDN_LOG_ERROR("The radiance cascade shaders failed to compile, dynamic lighting is off");
 			return;
 		}
 		m_TraceReconnect = CreatePipeline("res/Shaders/Game/RcTrace.comp", "RECONNECT");
@@ -214,7 +215,7 @@ namespace Game
 		}
 		const float depth = std::max((camera.View * glm::vec4(ground(glm::vec2(0.0f)), 1.0f)).z, camera.Near);
 		const glm::vec2 span = high - low;
-		const float texel = std::max(DomainTexelScale * 4.0f * depth / (std::abs(camera.Projection[1][1]) * float(extent.Height)), std::max(span.x, span.y) / float(MaxDomainSize - 16));
+		const float texel = std::max(DomainTexelScale * 4.0f * depth / (std::abs(camera.Projection[1][1]) * std::min(float(extent.Height), ReferenceHeight)), std::max(span.x, span.y) / float(MaxDomainSize - 16));
 		if (reset || std::abs(texel - m_Domain.Texel) > 0.1f * m_Domain.Texel)
 		{
 			m_Domain.Texel = texel;
@@ -309,10 +310,6 @@ namespace Game
 		};
 		m_Frame->Write(frameIndex, frame);
 		m_PastLattice = lattice;
-		const Rdn::ImageWrite environmentWrite(6, Rdn::DescriptorType::CombinedImageSampler, environment.Image->GetImageView(), Rdn::ImageLayout::ShaderReadOnlyOptimal, environment.Sampler->GetHandle());
-		const Rdn::ImageWrite skyMaskWrite(7, Rdn::DescriptorType::CombinedImageSampler, environment.SkyMask->GetImageView(), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_Linear->GetHandle());
-		Rdn::ImageWrite applyEnvironmentWrite = environmentWrite;
-		applyEnvironmentWrite.Binding = 11;
 		const Rdn::BufferWrite frameWrite(0, Rdn::DescriptorType::UniformBuffer, m_Frame->GetHandle(), m_Frame->GetOffset(frameIndex), sizeof(FrameGpu));
 		const auto sampled = [](const Rdn::PassContext& context, uint32_t binding, Rdn::RGImage image, const Rdn::Sampler& sampler, uint32_t element = 0)
 		{
@@ -472,7 +469,7 @@ namespace Game
 					for (uint32_t k = 0; k < LevelCount; k++)
 						write.AddWrite(sampled(context, 2, radiances[k], *m_Linear, k)).AddWrite(sampled(context, 3, emitters[k], *m_Linear, k));
 					write.AddWrite(sampled(context, 1, heights, *m_Nearest));
-					write.AddWrite(sampled(context, 4, upperImage, *m_Linear)).AddWrite(storage(context, 5, target)).AddWrite(environmentWrite).AddWrite(skyMaskWrite)
+					write.AddWrite(sampled(context, 4, upperImage, *m_Linear)).AddWrite(storage(context, 5, target))
 						.AddWrite(sampled(context, 8, probes, *m_Nearest)).AddWrite(sampled(context, 9, upperProbes, *m_Nearest));
 					cmd.BindComputePipeline(trace->GetHandle());
 					cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Compute, trace->GetLayout(), 0, write);
@@ -547,7 +544,7 @@ namespace Game
 					.AddWrite(sampled(context, 1, sh[0], *m_Nearest)).AddWrite(sampled(context, 2, sh[1], *m_Nearest)).AddWrite(sampled(context, 3, baseProbes, *m_Nearest))
 					.AddWrite(sampled(context, 4, secondProbes, *m_Nearest)).AddWrite(sampled(context, 5, base, *m_Linear)).AddWrite(sampled(context, 6, second, *m_Linear))
 					.AddWrite(sampled(context, 7, gbuffer.Albedo, *m_Nearest)).AddWrite(sampled(context, 8, gbuffer.Surface, *m_Nearest)).AddWrite(sampled(context, 9, gbuffer.Depth, *m_Nearest))
-					.AddWrite(storage(context, 10, scene)).AddWrite(applyEnvironmentWrite));
+					.AddWrite(storage(context, 10, scene)));
 				cmd.PushConstants(Rdn::ShaderStage::Compute, m_Apply->GetLayout(), &constants, sizeof(constants));
 				cmd.DispatchThreads(m_Apply.get(), extent.Width, extent.Height);
 			});

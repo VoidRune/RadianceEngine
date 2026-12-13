@@ -1,6 +1,7 @@
 #include "SessionState.h"
 #include "App/GameApp.h"
 #include "Rendering/Models.h"
+#include "Rendering/SpellVisuals.h"
 #include "UI/Palette.h"
 #include "UI/Ui.h"
 #include <GameShared/Content/HubLayout.h>
@@ -20,6 +21,10 @@ namespace Game
 			std::snprintf(text, sizeof(text), format, arguments...);
 			return text;
 		}
+
+		constexpr float LabelReach = 9.0f;
+		constexpr float MainLabelReach = 13.0f;
+		constexpr float LabelMargin = 14.0f;
 	}
 
 	void SessionState::DrawStationWindow()
@@ -34,8 +39,8 @@ namespace Game
 		case StationKind::CalderaGate:
 			DrawCalderaGate();
 			break;
-		case StationKind::ShardRift:
-			DrawShardRift();
+		case StationKind::Path:
+			DrawPathWindow();
 			break;
 		case StationKind::Chess:
 			DrawChess();
@@ -43,6 +48,32 @@ namespace Game
 		default:
 			break;
 		}
+	}
+
+	void SessionState::DrawStarPool(WorldRenderer& renderer) const
+	{
+		const Level* level = m_Client.GetLevel();
+		const Station* pool = level && m_Client.GetSession().Mode == GameMode::Hub ? level->FindStation(StationKind::Path) : nullptr;
+		if (!pool)
+			return;
+		const CharacterProfile& profile = m_Client.GetProfile();
+		const PathMask taken = profile.Paths[profile.PathPreset];
+		const glm::vec3 base = Ground(pool->Position);
+		const float near = m_Station == StationKind::Path ? 1.0f : 0.0f;
+		for (uint32_t i = 0; i < uint32_t(PathNode::Count); i++)
+		{
+			const PathNode node = PathNode(i);
+			const bool lit = HasPath(taken, node);
+			const float depth = float(PathDepthOf(node));
+			const float angle = 2.0f * Pi * (float(PathBranchOf(node)) + 0.11f * depth) / float(PathBranches) + 0.06f * m_Time;
+			const float reach = 0.3f + 0.25f * depth;
+			const float twinkle = 0.75f + 0.25f * std::sin(m_Time * 1.6f + float(i) * 2.4f);
+			const glm::vec3 point = base + glm::vec3(std::cos(angle) * reach, 2.05f - 0.14f * depth + 0.05f * std::sin(m_Time * 0.9f + float(i) * 1.3f), std::sin(angle) * reach);
+			const glm::vec3 tone = lit ? glm::vec3(1.0f, 0.74f, 0.34f) : glm::vec3(0.42f, 0.58f, 1.0f);
+			DrawStar(renderer, point, (lit ? 0.3f : 0.15f) * (0.9f + 0.2f * twinkle), tone * ((lit ? 1.5f : 0.6f + 0.3f * near) * twinkle), float(i) * 0.7f);
+		}
+		DrawGlow(renderer, base + glm::vec3(0.0f, 1.1f, 0.0f), 1.6f, glm::vec3(0.2f, 0.3f, 0.75f) * (0.22f + 0.15f * near), 0.6f);
+		renderer.DrawLight({ .Position = base + glm::vec3(0.0f, 1.8f, 0.0f), .Radius = 4.5f, .Color = glm::vec3(0.4f, 0.55f, 1.2f) * (1.0f + 0.5f * near) });
 	}
 
 	void SessionState::DrawTitleOrnament(float center, float y, float titleWidth)
@@ -86,7 +117,7 @@ namespace Game
 		const EntityState* self = m_Client.FindEntity(m_Client.GetPlayerNetId());
 		if (!level || !self || m_Overview)
 			return;
-		const auto label = [&](UiId id, Vec2 position, float lift, UiIcon icon, const std::string& title, const char* action, bool near) -> bool
+		const auto label = [&](UiId id, Vec2 position, float lift, UiIcon icon, const std::string& title, const char* action, bool near, bool pinned = false) -> bool
 		{
 			const std::optional<glm::vec2> pixels = ProjectToScreen(Ground(position, lift));
 			if (!pixels)
@@ -96,7 +127,12 @@ namespace Game
 			const TextStyle actionStyle = Theme::Body(13.0f, Theme::Text);
 			const float width = std::max(draw.MeasureWidth(title, titleStyle), action ? draw.MeasureWidth(action, actionStyle) : 0.0f) + 54.0f;
 			const float height = action ? 46.0f : 30.0f;
-			const UiRect box{ point.x - width * 0.5f, point.y - height, width, height };
+			UiRect box{ point.x - width * 0.5f, point.y - height, width, height };
+			if (pinned)
+			{
+				box.X = std::clamp(box.X, LabelMargin, std::max(ui.GetSize().x - width - LabelMargin, LabelMargin));
+				box.Y = std::max(box.Y, LabelMargin);
+			}
 			const UiInteraction interaction = ui.Interact(id, box);
 			const bool lit = near || interaction.Hovered;
 			draw.Rect(box.Translate({ 0.0f, 3.0f }), { .Fill = Rgba(0.0f, 0.0f, 0.02f, 0.5f), .Softness = 8.0f, .Chamfer = 8.0f });
@@ -110,12 +146,13 @@ namespace Game
 		for (size_t i = 0; i < level->Stations.size(); i++)
 		{
 			const Station& station = level->Stations[i];
-			if (LengthSquared(station.Position - self->Position) > 81.0f)
+			const StationDef& def = GetStation(station.Kind);
+			const float reach = def.Main ? MainLabelReach : LabelReach;
+			if (LengthSquared(station.Position - self->Position) > reach * reach || (def.Main && m_Station))
 				continue;
 			const bool near = int32_t(i) == m_NearStation;
-			const StationDef& def = GetStation(station.Kind);
-			const std::string action = "Press " + m_App.GetControls().Label(Action::Interact) + " to " + def.Action;
-			if (label(Ui::MakeId("stationlabel", i), station.Position, 2.6f, IconFor(station.Kind), def.Name, near ? action.c_str() : nullptr, near) && near)
+			const std::string action = near ? "Press " + m_App.GetControls().Label(Action::Interact) + " to " + def.Action : std::string(def.Purpose);
+			if (label(Ui::MakeId("stationlabel", i), station.Position, 2.6f, IconFor(station.Kind), def.Name, action.c_str(), near, station.Kind == StationKind::CalderaGate) && (near || def.Main))
 				OpenStation(station.Kind);
 		}
 		if (const Landmark* observatory = level->FindLandmark(LandmarkKind::Observatory); observatory && m_AimPoint && m_Client.GetSession().Mode == GameMode::Hub && LengthSquared(self->Position - observatory->Position) <= observatory->Radius * observatory->Radius)
@@ -133,12 +170,19 @@ namespace Game
 			const std::string tally = Format("Falls today: %u", unsigned(m_Client.GetStatus().HubFalls));
 			label(Ui::MakeId("fallboard"), board->Position, 2.2f, UiIcon::SkullCrossedBones, "Days since someone fell off: 0", tally.c_str(), false);
 		}
+		if (m_Client.GetSession().Mode == GameMode::Tutorial && m_ShoreGateRise >= 0.6f)
+		{
+			const bool near = NearShoreGate();
+			const std::string action = near ? "Press " + m_App.GetControls().Label(Action::Interact) + " to step through" : std::string("The way to the Sun's Cradle");
+			if (label(Ui::MakeId("shoregate"), ShoreGate, 3.4f, UiIcon::MagicPortal, "The Gate", action.c_str(), near, true) && near)
+				EnterShoreGate();
+		}
 		if (level->Kind == MapKind::Hub && m_Client.GetSession().Mode == GameMode::Hub)
 			for (size_t i = 0; i < std::size(HubSigns); i++)
 			{
 				const Vec2 spot = EmberCenter + HubSigns[i].Position;
 				if (LengthSquared(spot - self->Position) <= HubSignReach * HubSignReach)
-					label(Ui::MakeId("hubsign", i), spot, 2.0f, UiIcon::AnvilImpact, HubSigns[i].Title, "Work in progress", false);
+					label(Ui::MakeId("hubsign", i), spot, 2.0f, UiIcon::AnvilImpact, HubSigns[i].Title, HubSigns[i].Text, false);
 			}
 	}
 }

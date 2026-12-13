@@ -153,6 +153,13 @@ namespace Game
 		}
 		for (const WallSegment& wall : Walls)
 			Shapes.push_back(MakeWallShape(wall));
+		SpanShapes.clear();
+		for (const std::vector<TileCoord>& span : Spans)
+		{
+			SpanShapes.push_back(uint32_t(Shapes.size()));
+			for (const TileCoord cell : span)
+				Shapes.push_back(MakeBox({ float(cell.X) + 0.5f, float(cell.Y) + 0.5f }, { 0.5f, 0.5f }, 0.0f, Block::Movement));
+		}
 		if (Kind == MapKind::Hub)
 		{
 			for (const HubBlock& block : HubBlocks())
@@ -232,6 +239,16 @@ namespace Game
 		}
 	}
 
+	void Level::SetOpenSpans(uint8_t mask)
+	{
+		if (Spans.empty() || (mask == OpenSpans && !Sunk.empty()))
+			return;
+		OpenSpans = mask;
+		Sunk.resize(Shapes.size(), 0);
+		for (size_t i = 0; i < Spans.size(); i++)
+			std::fill_n(Sunk.begin() + ptrdiff_t(SpanShapes[i]), Spans[i].size(), uint8_t((mask >> i) & 1u));
+	}
+
 	Level BuildLevel(MapKind kind, uint32_t seed)
 	{
 		switch (kind)
@@ -254,6 +271,12 @@ namespace Game
 		case MapKind::QuarryRoom:
 		case MapKind::TerraceRoom:
 			return BuildShardRoomLevel(kind, seed);
+		case MapKind::FrostShore:
+		case MapKind::RimeGorge:
+		case MapKind::BlackIce:
+			return BuildFrostRoomLevel(kind, seed);
+		case MapKind::WakingShore:
+			return BuildWakingShoreLevel(seed);
 		default:
 			return BuildHubLevel(seed);
 		}

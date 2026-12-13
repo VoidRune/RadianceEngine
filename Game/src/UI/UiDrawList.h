@@ -111,6 +111,41 @@ namespace Game
 		uint32_t Theme = 0;
 	};
 
+	enum class ArtTier : uint32_t
+	{
+		None,
+		Common,
+		Rare,
+		Legendary,
+		Apex,
+		Forbidden,
+	};
+
+	enum class ArtMask : uint32_t
+	{
+		Chamfer,
+		Circle,
+	};
+
+	struct ArtStyle
+	{
+		ArtTier Tier = ArtTier::None;
+		ArtMask Mask = ArtMask::Chamfer;
+		float Chamfer = 8.0f;
+		UiColor Tint{ 1.0f };
+		UiColor Accent{ 0.0f };
+		float Saturation = 1.0f;
+		float Brightness = 1.0f;
+		float Hover = 0.0f;
+		glm::vec2 Mouse{ -1e4f };
+		float Seed = 0.0f;
+	};
+
+	inline ArtTier ArtTierFor(CardRarity rarity)
+	{
+		return ArtTier(uint32_t(rarity) + 1u);
+	}
+
 	struct TextLine
 	{
 		std::string_view Text;
@@ -143,6 +178,9 @@ namespace Game
 		void Diamond(glm::vec2 center, float size, UiColor fill, UiColor border = UiColor(0.0f), float borderWidth = 0.0f);
 		void Icon(UiIcon icon, const UiRect& rect, const IconStyle& style);
 		void Image(UiImage image, const UiRect& rect, UiColor tint = UiColor(1.0f), float saturation = 1.0f, float radius = 0.0f);
+		bool Art(const UiImageRegion* art, const UiRect& rect, const ArtStyle& style);
+		bool Art(CardId card, const UiRect& rect, const ArtStyle& style) { return Art(m_Assets->FindArt(card), rect, style); }
+		bool Art(AbilityId ability, const UiRect& rect, const ArtStyle& style) { return Art(m_Assets->FindArt(ability), rect, style); }
 
 		glm::vec2 Text(glm::vec2 topLeft, std::string_view text, const TextStyle& style);
 		void TextAligned(const UiRect& rect, std::string_view text, const TextStyle& style, glm::vec2 align = { 0.5f, 0.5f });

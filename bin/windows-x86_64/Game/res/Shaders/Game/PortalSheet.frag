@@ -88,6 +88,36 @@ float Dust(vec2 q, float seed)
 	return smoothstep(0.5, 0.74, lane);
 }
 
+vec4 ShadowSheet(vec2 p, float edge, float pixel, vec2 lean, float time, float seed, float appear, float surge, float apex)
+{
+	float rise = appear * (apex + 0.9) - 0.45;
+	float ragged = Fbm(vec2(p.x * 2.6 + seed, time * 0.35), 2) - 0.5;
+	float shown = 1.0 - smoothstep(-0.25, 0.1, p.y - rise + ragged * 0.6);
+	vec2 q = p - vec2(0.0, apex * 0.5);
+	vec2 flow = vec2(0.0, -time * 0.05);
+	vec2 deep = q + lean * 1.6;
+	vec2 swirl = vec2(Fbm(deep * 0.9 + flow * 3.0 + seed, 2), Fbm(deep * 0.9 + vec2(4.1, seed) - flow * 2.0, 2)) - 0.5;
+	float smoke = Fbm(deep * 1.4 + swirl * 1.8 + flow * 6.0, 3);
+	float far = Fbm((q + lean * 6.0) * 0.8 - swirl * 0.6 + vec2(seed, 2.0) + flow * 1.5, 3);
+	vec3 color = mix(vec3(0.002, 0.0015, 0.006), vec3(0.012, 0.007, 0.03), smoothstep(-1.5, 1.6, q.y));
+	vec2 heart = q + lean * 2.4 + vec2(0.0, 0.2);
+	float core = exp(-dot(heart, heart) / (0.7 + 0.5 * surge));
+	color += vec3(0.05, 0.022, 0.14) * core * (0.35 + 0.65 * smoothstep(0.35, 0.75, far)) * (0.55 + 0.9 * surge);
+	color += vec3(0.018, 0.01, 0.045) * smoothstep(0.45, 0.8, far) * 0.6;
+	float wisp = smoothstep(0.52, 0.78, smoke);
+	color = mix(color, vec3(0.016, 0.01, 0.036) * (1.0 + 1.5 * surge), wisp * 0.75);
+	float tongues = Fbm(vec2(atan(q.x, q.y + 1.2) * 1.7, edge * 3.0 + time * 0.6) + seed, 2);
+	float creep = smoothstep(-0.55, 0.0, edge + 0.25 * (tongues - 0.5));
+	color *= 1.0 - 0.85 * creep;
+	float lip = exp(min(edge, 0.0) / 0.05) * (0.4 + 0.6 * smoothstep(0.4, 0.75, tongues));
+	color += vec3(0.22, 0.12, 0.6) * lip * (0.12 + 0.35 * surge);
+	float frontier = exp(-abs(p.y - rise + ragged * 0.6) / 0.08) * (1.0 - step(0.999, appear));
+	color += vec3(0.2, 0.1, 0.55) * frontier * 0.25;
+	float inside = 1.0 - smoothstep(-pixel, pixel, edge);
+	float alpha = inside * shown * (0.9 + 0.1 * (1.0 - creep));
+	return vec4(color * alpha, alpha);
+}
+
 void main()
 {
 	PortalSheet sheet = Sheets[inIndex];
@@ -118,6 +148,13 @@ void main()
 	vec3 ray = normalize(inWorld - pc.Eye.xyz);
 	float into = max(dot(ray, -normal), 0.25);
 	vec2 lean = clamp(vec2(dot(ray, right), ray.y) / into - ViewReference, vec2(-2.2), vec2(2.2));
+	if (sheet.Params.w > 0.5)
+	{
+		vec4 shade = ShadowSheet(p, edge, pixel, lean, time, seed, min(intensity, 1.0), surge, apex);
+		outScene = shade;
+		outEmission = vec4(shade.rgb * (0.4 * pc.Camera.w), shade.a);
+		return;
+	}
 	vec2 q = p - vec2(0.0, spring * 0.62);
 	vec2 flow = Drift * time;
 

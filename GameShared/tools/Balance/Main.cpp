@@ -290,11 +290,13 @@ namespace
 		struct Seat
 		{
 			uint32_t PlayerId = NoPlayer;
+			AbilityId Basic = DefaultBasic;
 			BrawlSpells Spells{};
 			CardMask Cards = 0;
 		};
 		std::vector<Seat> seats;
 		std::array<BrawlSpells, MaxPlayers> matchSpells{};
+		std::array<AbilityId, MaxPlayers> matchBasics{};
 		std::array<bool, MaxPlayers> started{};
 		std::array<CardOffer, MaxPlayers> lastOffer{};
 		std::array<uint16_t, MaxPlayers> roundPoints{};
@@ -392,11 +394,12 @@ namespace
 						if (match.GetScore(id).Entered)
 						{
 							const BrawlLoadout& loadout = match.GetLoadout(id);
-							seats.push_back({ id, loadout.Spells, loadout.Cards });
+							seats.push_back({ id, loadout.Basic, loadout.Spells, loadout.Cards });
 							if (!started[id])
 							{
 								started[id] = true;
 								matchSpells[id] = loadout.Spells;
+								matchBasics[id] = loadout.Basic;
 							}
 						}
 				}
@@ -416,12 +419,15 @@ namespace
 					{
 						const bool won = seat.PlayerId == event.PlayerId;
 						totals.Skills[size_t(skills[seat.PlayerId])].Add(chance, won);
-						for (const AbilityId spell : seat.Spells)
+						const auto credit = [&](AbilityId spell)
 						{
 							SpellTotals& stats = totals.Spells[size_t(spell)];
 							stats.Rounds.Add(chance, won);
 							stats.OwnerMinutes += minutes;
-						}
+						};
+						credit(seat.Basic);
+						for (const AbilityId spell : seat.Spells)
+							credit(spell);
 						for (size_t i = 0; i < seat.Spells.size(); i++)
 							for (size_t j = i + 1; j < seat.Spells.size(); j++)
 							{
@@ -430,7 +436,6 @@ namespace
 								if (a < PoolSize && b < PoolSize && a != b)
 									totals.Pairs[std::min(a, b) * PoolSize + std::max(a, b)].Add(chance, won);
 							}
-						totals.Spells[size_t(BrawlBasic)].OwnerMinutes += minutes;
 						for (const CardDef& card : Cards)
 							if (HasCard(seat.Cards, card.Id))
 							{
@@ -525,7 +530,7 @@ namespace
 			totals.Assists += world.GetMatch().GetScore(id).Assists;
 			if (!started[id] || entrants < 2)
 				continue;
-			for (const AbilityId spell : matchSpells[id])
+			const auto credit = [&](AbilityId spell)
 			{
 				SpellTotals& stats = totals.Spells[size_t(spell)];
 				stats.Matches.Add(1.0 / double(entrants), status.Winner == id);
@@ -534,7 +539,10 @@ namespace
 					stats.PointShare += double(world.GetMatch().GetPoints(id)) / meanPoints;
 					stats.PointSeats++;
 				}
-			}
+			};
+			credit(matchBasics[id]);
+			for (const AbilityId spell : matchSpells[id])
+				credit(spell);
 		}
 		return totals;
 	}
@@ -625,7 +633,7 @@ namespace
 		if (totals.Unfinished > 0)
 			md << " (" << totals.Unfinished << " hit the time limit)";
 		md << " \xC2\xB7 " << (options.Map == RandomBrawlMap ? "every brawl map" : GetMapDef(options.Map).Name) << " \xC2\xB7 " << options.Players << " bots per match \xC2\xB7 " << unsigned(options.Rounds) << " rounds \xC2\xB7 " << skill << " bots \xC2\xB7 " << totals.Rounds << " rounds played \xC2\xB7 " << Fixed(totals.FightMinutes / 60.0, 1) << " hours of fighting \xC2\xB7 " << Fixed(seconds / 60.0, 1) << " minutes to simulate\n\n";
-		md << "Every bot draws three spells at random, so each spell sits in about a third of the seats. The ratio compares how often a spell's owners win a round with how often they would by chance. 1.00 is fair, and the target band is 0.90 to 1.10. The range is a 95% confidence interval.\n\n";
+		md << "Every bot draws a basic spell and three other spells at random. The ratio compares how often a spell's owners win a round with how often they would by chance. 1.00 is fair, and the target band is 0.90 to 1.10. The range is a 95% confidence interval.\n\n";
 		md << "## Spells\n\n";
 		md << "| Spell | Seats | Round win ratio | 95% range | Match win ratio | Points ratio | Kills per owner-minute | Share of kills | Casts per owner-minute | Hits per cast | Damage per owner-minute | Verdict |\n";
 		md << "|---|---|---|---|---|---|---|---|---|---|---|---|\n";
@@ -634,28 +642,20 @@ namespace
 		uint64_t seatSum = 0;
 		for (const AbilityId spell : order)
 			seatSum += totals.Spells[size_t(spell)].Rounds.Seats;
+		order.insert(order.begin(), std::begin(BasicSpells), std::end(BasicSpells));
 		for (const AbilityId spell : order)
 		{
 			const SpellTotals& stats = totals.Spells[size_t(spell)];
 			const double perMinute = stats.OwnerMinutes > 0.0 ? double(stats.Knockouts) / stats.OwnerMinutes : 0.0;
 			const double share = totals.Knockouts > 0 ? double(stats.Knockouts) / double(totals.Knockouts) : 0.0;
 			const double casts = stats.OwnerMinutes > 0.0 ? double(stats.Casts) / stats.OwnerMinutes : 0.0;
-			const double seats = seatSum > 0 ? double(stats.Rounds.Seats) * double(SkillSlots) / double(seatSum) : 0.0;
+			const double seats = seatSum > 0 ? double(stats.Rounds.Seats) * double(BrawlSlots) / double(seatSum) : 0.0;
 			const double hits = stats.Casts > 0 ? double(stats.Hits) / double(stats.Casts) : 0.0;
 			const double dealt = stats.OwnerMinutes > 0.0 ? double(stats.Damage) / stats.OwnerMinutes : 0.0;
 			const double points = stats.PointSeats > 0 ? stats.PointShare / double(stats.PointSeats) : 0.0;
 			const Share& rounds = stats.Rounds;
-			md << "| " << GetAbility(spell).Name << " | " << Percent(seats) << " | " << Fixed(rounds.Ratio(), 2) << " | " << Fixed(rounds.Ratio() - rounds.Margin(), 2) << " to " << Fixed(rounds.Ratio() + rounds.Margin(), 2) << " | " << Fixed(stats.Matches.Ratio(), 2) << " | " << Fixed(points, 2) << " | " << Fixed(perMinute, 2) << " | " << Percent(share) << " | " << Fixed(casts, 1) << " | " << Fixed(hits, 2) << " | " << Fixed(dealt, 0) << " | " << Verdict(rounds) << " |\n";
+			md << "| " << GetAbility(spell).Name << (IsBasic(spell) ? " (basic)" : "") << " | " << Percent(seats) << " | " << Fixed(rounds.Ratio(), 2) << " | " << Fixed(rounds.Ratio() - rounds.Margin(), 2) << " to " << Fixed(rounds.Ratio() + rounds.Margin(), 2) << " | " << Fixed(stats.Matches.Ratio(), 2) << " | " << Fixed(points, 2) << " | " << Fixed(perMinute, 2) << " | " << Percent(share) << " | " << Fixed(casts, 1) << " | " << Fixed(hits, 2) << " | " << Fixed(dealt, 0) << " | " << Verdict(rounds) << " |\n";
 			csv << GetAbility(spell).Name << "," << stats.Rounds.Seats << "," << Fixed(rounds.Ratio(), 4) << "," << Fixed(rounds.Margin(), 4) << "," << Fixed(stats.Matches.Ratio(), 4) << "," << Fixed(points, 4) << "," << Fixed(perMinute, 4) << "," << Fixed(share, 4) << "," << Fixed(casts, 3) << "," << Fixed(hits, 3) << "," << Fixed(dealt, 2) << "," << Verdict(rounds) << "\n";
-		}
-		{
-			const SpellTotals& basic = totals.Spells[size_t(BrawlBasic)];
-			const double perMinute = basic.OwnerMinutes > 0.0 ? double(basic.Knockouts) / basic.OwnerMinutes : 0.0;
-			const double share = totals.Knockouts > 0 ? double(basic.Knockouts) / double(totals.Knockouts) : 0.0;
-			const double casts = basic.OwnerMinutes > 0.0 ? double(basic.Casts) / basic.OwnerMinutes : 0.0;
-			const double hits = basic.Casts > 0 ? double(basic.Hits) / double(basic.Casts) : 0.0;
-			const double dealt = basic.OwnerMinutes > 0.0 ? double(basic.Damage) / basic.OwnerMinutes : 0.0;
-			md << "| " << GetAbility(BrawlBasic).Name << " (everyone) | 100% | n/a | n/a | n/a | n/a | " << Fixed(perMinute, 2) << " | " << Percent(share) << " | " << Fixed(casts, 1) << " | " << Fixed(hits, 2) << " | " << Fixed(dealt, 0) << " | shared |\n";
 		}
 		md << "\n## Spell pairs\n\n";
 		md << "Each pair of spells sits in about one seat in twelve. Synergy is the pair's ratio minus what its two spells would give if their effects simply added up (the two ratios minus 1). A positive number means the spells help each other, as Void Gaze can set up Comet.\n\n";

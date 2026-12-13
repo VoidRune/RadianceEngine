@@ -1579,7 +1579,7 @@ namespace Game
 					std::fill(m_Scene.Cells.begin(), m_Scene.Cells.end(), uint8_t(CellTop | CellSides));
 					return;
 				}
-				if (m_Level.Kind == MapKind::FrozenLake)
+				if (IsFrostMap(m_Level.Kind))
 				{
 					m_LakeLand.Build(m_Level);
 					std::fill(m_Scene.Cells.begin(), m_Scene.Cells.end(), uint8_t(CellTop | CellSides));
@@ -1706,7 +1706,7 @@ namespace Game
 					}
 					m_Shrines = FindWeighted({ { "Summit/Cairn_A", 1.0f }, { "Summit/Cairn_B", 1.0f }, { "Summit/GlyphStone_A", 1.0f }, { "Summit/GlyphStone_B", 1.0f }, { "Summit/PrayerPole_A", 1.0f }, { "Summit/StandingStone_B", 0.85f } });
 				}
-				if (m_Level.Kind == MapKind::FrozenLake)
+				if (IsFrostMap(m_Level.Kind))
 					if (std::vector<WeightedMesh> snowy = FindWeighted({ { "Glacier/SnowRock_A", 0.85f }, { "Glacier/SnowRock_B", 1.1f }, { "Glacier/SnowRock_C", 1.5f } }); !snowy.empty())
 					{
 						m_EdgeRocks = snowy;
@@ -1714,7 +1714,7 @@ namespace Game
 					}
 				m_SmallBushes = FindWeighted({ { "Nature/Bush_B", 0.6f }, { "Nature/Bush_A", 0.5f }, { "Nature/Bush_C", 0.45f } });
 				m_Saplings = FindWeighted({ { "Tree_Bare_1_A_Color1", 0.5f }, { "Tree_Bare_2_A_Color1", 0.4f } });
-				const std::optional<uint32_t> layers[] = { m_Renderer.FindMaterialSlot(m_Level.Kind == MapKind::FrozenLake && m_Renderer.FindMaterialSlot("GroundSnow") ? "GroundSnow" : "GroundGrass"), m_Renderer.FindMaterialSlot("GroundDirt"), m_Renderer.FindMaterialSlot("GroundRock"), m_Renderer.FindMaterialSlot("GroundSand") };
+				const std::optional<uint32_t> layers[] = { m_Renderer.FindMaterialSlot(IsFrostMap(m_Level.Kind) && m_Renderer.FindMaterialSlot("GroundSnow") ? "GroundSnow" : "GroundGrass"), m_Renderer.FindMaterialSlot("GroundDirt"), m_Renderer.FindMaterialSlot("GroundRock"), m_Renderer.FindMaterialSlot("GroundSand") };
 				m_Terrain = true;
 				for (size_t i = 0; i < std::size(layers); i++)
 				{
@@ -2493,7 +2493,7 @@ namespace Game
 						}
 				const SummedArea wetSum(wetCells, columns, rows);
 				const bool cliffs = coverage[SplatGrass] <= 0.0f;
-				const bool snowy = m_Level.Kind == MapKind::FrozenLake;
+				const bool snowy = IsFrostMap(m_Level.Kind);
 				const uint8_t cover = cliffs && !snowy ? SplatRock : SplatGrass;
 				const float hillShade = snowy ? 0.95f : cliffs ? 0.5f : coverShade[SplatGrass] / coverage[SplatGrass];
 
@@ -6737,7 +6737,7 @@ namespace Game
 				{
 					const ModelMesh& source = m_Models.GetMesh(*islet);
 					const float radius = 0.5f * std::max(source.Max.x - source.Min.x, source.Max.z - source.Min.z);
-					constexpr Vec2 Undersides[] = { { -28.0f, 2.0f }, { -14.0f, -9.0f }, { 20.0f, 15.0f }, { 18.0f, -9.0f }, { -18.0f, 14.0f }, { 59.0f, 14.0f } };
+					constexpr Vec2 Undersides[] = { { -17.5f, 2.0f }, { -14.0f, -9.0f }, { 20.0f, 15.0f }, { 18.0f, -9.0f }, { -18.0f, 14.0f }, { 59.0f, 14.0f } };
 					for (size_t i = 0; i < std::size(Undersides); i++)
 					{
 						const Vec2 world = EmberCenter + Undersides[i];
@@ -6844,7 +6844,7 @@ namespace Game
 					}
 				if (pillars)
 				{
-					constexpr Vec2 Outcrops[] = { { -17.0f, -15.6f }, { 33.0f, -3.0f }, { -36.6f, 11.4f }, { 9.0f, 25.6f }, { -9.6f, 25.4f }, { 37.0f, 21.6f }, { 11.0f, -16.6f }, { -24.4f, -13.4f } };
+					constexpr Vec2 Outcrops[] = { { -17.0f, -15.6f }, { 33.0f, -3.0f }, { -28.4f, 12.6f }, { 9.0f, 25.6f }, { -9.6f, 25.4f }, { 37.0f, 21.6f }, { 11.0f, -16.6f }, { -22.0f, 4.4f } };
 					for (size_t i = 0; i < std::size(Outcrops); i++)
 					{
 						const Vec2 world = EmberCenter + Outcrops[i];
@@ -7101,7 +7101,6 @@ namespace Game
 					case HubBlockKind::Footbridge: return ToColor(0x8A6440);
 					case HubBlockKind::Wall: return ToColor(0x8C8172);
 					case HubBlockKind::Fence: return ToColor(0x7A5634);
-					case HubBlockKind::Tent: return ToColor(0xD9C7A2);
 					default: return ToColor(0x8A6A44);
 					}
 				};
@@ -7211,7 +7210,7 @@ namespace Game
 					const int32_t hy = int32_t(std::floor(prop.Position.y * 16.0f));
 					const std::vector<ResolvedPart>& variant = art.Variants[Hash(hx, hy, uint32_t(i) * 7u + 51u) % art.Variants.size()];
 					const float jitter = art.Natural ? 0.88f + 0.24f * Unit(hx, hy, 53) : 1.0f;
-					const bool onLakeShore = m_Level.Kind == MapKind::FrozenLake && !IsBrawlFloor(m_Map.GetTerrain(int32_t(prop.Position.x), int32_t(prop.Position.y)));
+					const bool onLakeShore = IsFrostMap(m_Level.Kind) && !IsBrawlFloor(m_Map.GetTerrain(int32_t(prop.Position.x), int32_t(prop.Position.y)));
 					const bool hubGround = m_Hub && !m_HubGrid.Surface.empty() && m_Map.GetTerrain(int32_t(std::floor(prop.Position.x)), int32_t(std::floor(prop.Position.y))) != TerrainId::Deck;
 					const float base = hubGround ? HubSample(m_HubGrid.Surface, prop.Position) + 0.05f * Ease((HubSample(m_HubGrid.Paved, prop.Position) + 0.1f) / 0.2f) : onLakeShore ? m_LakeLand.Height(prop.Position) : !m_Scene.Relief.IsEmpty() ? m_Scene.Relief.Footing(prop.Position, Footprint(prop.Id)) : art.Natural ? NaturalBase(prop.Position, prop.Base) : prop.Base;
 					const glm::mat4 place = Translation({ prop.Position.x, base, prop.Position.y }) * RotationY(prop.Yaw) * Scaling(Uniform(jitter));
@@ -7235,7 +7234,7 @@ namespace Game
 							continue;
 						}
 						const ModelInstance instance = m_Renderer.MakeModelInstance(part.Mesh, place * part.Local, NoPalette, part.Tint, 0.0f, base);
-						if (m_Level.Kind == MapKind::FrozenLake && prop.Id == PropId::IcePillar)
+						if (IsFrostMap(m_Level.Kind) && prop.Id == PropId::IcePillar)
 							m_Scene.Loose.push_back({ MakeItem(part.Mesh, instance, low, high, tall, base), prop.Position });
 						else
 							Insert(part.Mesh, instance, low, high, tall, base);

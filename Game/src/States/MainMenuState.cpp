@@ -82,6 +82,7 @@ namespace Game
 			return;
 		m_CheckedName = m_Name;
 		m_HasSave = false;
+		m_Tutorial = true;
 		if (!m_App.GetSettings().SaveProfiles)
 			return;
 		std::string error;
@@ -89,6 +90,7 @@ namespace Game
 		{
 			m_HasSave = true;
 			m_Style = profile->Style;
+			m_Tutorial = !profile->Tutorial;
 		}
 	}
 
@@ -196,7 +198,6 @@ namespace Game
 		UiDrawList glyphs(draw.GetAssets());
 		glyphs.Reset(ui.GetScale());
 		glyphs.TextAligned(titleRect, "Apex of Magic", title, { 0.0f, 0.5f });
-		m_Avoid.push_back({ UiRect{ titleRect.X, titleRect.Y, draw.MeasureWidth("Apex of Magic", title), titleRect.H }, 0.03f });
 		m_TitleGlyphs = glyphs.GetPrimitives();
 		m_TitleWarmth.resize(m_TitleGlyphs.size(), 0.0f);
 		const float cooling = std::exp(-ui.GetDeltaTime() * 1.2f);
@@ -260,9 +261,6 @@ namespace Game
 			const bool hovered = rect.Contains(ui.GetMouse());
 			if (hovered)
 				m_Hovered = int(i);
-			const TextStyle titleStyle = Theme::Caps(30.0f, Theme::Text, 2.5f);
-			const float textWidth = std::max(draw.MeasureWidth(entry.Title, titleStyle) + 12.0f, draw.MeasureWidth(entry.Subtitle, Theme::Body(14.5f, Theme::Text)));
-			m_Avoid.push_back({ UiRect{ rect.X + 34.0f, rect.Y + 9.0f, textWidth, 58.0f }, hovered ? 0.04f : 0.016f });
 			draw.PushClip({ rect.X - 20.0f, rect.Y - 14.0f, (rect.W + 40.0f) * ease, rect.H + 28.0f });
 			const bool quit = entry.Target == Page::None;
 			if (ui.PlainEntry(quit ? Ui::MakeId("menu.quit") : Ui::MakeId("menu", i), rect, entry.Title, entry.Subtitle, !quit && m_Page == entry.Target))
@@ -339,7 +337,7 @@ namespace Game
 		draw.Sigil(seal, 36.0f, { .Color = WithAlpha(Theme::Gold, 0.55f), .Accent = WithAlpha(Theme::AccentLight, 0.5f), .Speed = 0.8f, .LineWidth = 1.0f, .Glow = 0.45f, .Layers = SigilRings });
 		draw.Icon(UiIcon::AnvilImpact, UiRect::Centered(seal, glm::vec2(32.0f)), { .Color = Theme::GoldLight, .ColorBottom = Theme::Gold, .ShadowColor = Rgba(0.0f, 0.0f, 0.02f, 0.7f), .GlowColor = WithAlpha(Theme::Gold, 0.3f) });
 		draw.Text({ hub.X + 102.0f, hub.Y + 14.0f }, GetMapDef(MapKind::Hub).Name, Theme::Caps(19.0f, Theme::GoldLight, 1.5f));
-		draw.TextWrapped({ hub.X + 102.0f, hub.Y + 44.0f, hub.W - 116.0f, hub.H - 48.0f }, "Your party gathers on the floating island. Pick your spells at the spellbook, then start a Spellbrawl at the Caldera Gate or a Shardfall run at the Shard Rift.", Theme::Body(14.5f, Theme::Muted));
+		draw.TextWrapped({ hub.X + 102.0f, hub.Y + 44.0f, hub.W - 116.0f, hub.H - 48.0f }, "Your party gathers on the floating island. Pick your spells at the spellbook, then step up to the gate for a master trial or a Spellbrawl.", Theme::Body(14.5f, Theme::Muted));
 		area.CutTop(24.0f);
 		DrawIdentity(ui, area);
 		FieldLabel(ui, area, "PORT");
@@ -356,8 +354,9 @@ namespace Game
 		const UiRect go = area.CutBottom(54.0f);
 		const std::string who = "You enter as " + (m_Name.empty() ? std::string("Player") : m_Name) + ", " + (m_HasSave && !m_Fresh ? std::string("with your saved spells and look") : std::string("a new wanderer"));
 		draw.TextAligned(area.CutBottom(34.0f), who, Theme::Body(14.5f, Theme::Muted), { 0.5f, 0.5f });
-		if (m_HasSave)
-			ui.Checkbox(Ui::MakeId("fresh"), area.CutBottom(30.0f), "Start over as a new wanderer (replaces the save)", m_Fresh);
+		if (m_HasSave && ui.Checkbox(Ui::MakeId("fresh"), area.CutBottom(30.0f), "Start over as a new wanderer (replaces the save)", m_Fresh) && m_Fresh)
+			m_Tutorial = true;
+		ui.Checkbox(Ui::MakeId("tutorial"), area.CutBottom(30.0f), "Start with the tutorial (about three minutes)", m_Tutorial);
 		if (ui.Button(Ui::MakeId("host"), go, "Open the Rift", ButtonKind::Primary, true, UiIcon::MagicPortal))
 			StartSession(true);
 	}
@@ -535,7 +534,7 @@ namespace Game
 		config.Port = settings.Port;
 		config.Address = settings.JoinAddress;
 		config.Map = settings.Map;
-		config.StartMode = GameMode::Hub;
+		config.StartMode = host && m_Tutorial ? GameMode::Tutorial : GameMode::Hub;
 		m_App.GetGameAudio().PlayUi(Cue::MenuStart);
 		m_App.ChangeState(std::make_unique<SessionState>(m_App, config));
 	}

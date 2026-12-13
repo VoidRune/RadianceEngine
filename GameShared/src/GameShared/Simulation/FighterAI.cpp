@@ -1,4 +1,5 @@
 #include "FighterAI.h"
+#include "GameShared/Content/Terrain.h"
 #include "GameShared/Simulation/Abilities.h"
 #include "GameShared/Simulation/Combat.h"
 #include "GameShared/Simulation/World.h"
@@ -6,6 +7,7 @@
 #include "GameShared/World/Shapes.h"
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace Game
 {
@@ -124,6 +126,50 @@ namespace Game
 			return MoveCircle(level, position, radius, direction * distance);
 		}
 
+		bool InWater(const Level& level, Vec2 position)
+		{
+			return IsHazardLiquid(level.Map.GetTerrain(int32_t(std::floor(position.x)), int32_t(std::floor(position.y))));
+		}
+
+		bool Wet(const Level& level, Vec2 position, float radius)
+		{
+			const float reach = radius * 0.7f;
+			return InWater(level, position) || InWater(level, position + Vec2(reach, 0.0f)) || InWater(level, position - Vec2(reach, 0.0f)) || InWater(level, position + Vec2(0.0f, reach)) || InWater(level, position - Vec2(0.0f, reach));
+		}
+
+		bool StepsIntoWater(const Level& level, Vec2 from, Vec2 to, float radius)
+		{
+			return !InWater(level, from) && Wet(level, to, radius);
+		}
+
+		std::optional<Vec2> Shoreward(const Level& level, Vec2 position, float radius)
+		{
+			if (!InWater(level, position))
+				return std::nullopt;
+			for (float ring = 0.75f; ring <= 6.0f; ring += 0.75f)
+			{
+				std::optional<Vec2> best;
+				float bestDry = -1.0f;
+				for (uint32_t step = 0; step < 16; step++)
+				{
+					const Vec2 probe = position + FromAngle(float(step) * (2.0f * Pi / 16.0f)) * ring;
+					if (Wet(level, probe, radius) || !level.Map.IsWalkable(int32_t(std::floor(probe.x)), int32_t(std::floor(probe.y))))
+						continue;
+					float dry = 0.0f;
+					for (uint32_t k = 0; k < 4; k++)
+						dry += InWater(level, probe + FromAngle(float(k) * Pi * 0.5f) * 1.2f) ? 0.0f : 1.0f;
+					if (dry > bestDry)
+					{
+						bestDry = dry;
+						best = probe;
+					}
+				}
+				if (best)
+					return Normalize(*best - position);
+			}
+			return std::nullopt;
+		}
+
 		void StartDash(Enemy& enemy, Vec2 direction, float distance, float speed)
 		{
 			enemy.DashDirection = direction;
@@ -135,8 +181,18 @@ namespace Game
 		{
 			const Level& level = world.GetLevel();
 			Vec2 direction = preferred;
-			if (LengthSquared(Probe(level, transform.Position, radius, -preferred, kit.DodgeDistance) - transform.Position) > LengthSquared(Probe(level, transform.Position, radius, preferred, kit.DodgeDistance) - transform.Position) * 1.4f)
-				direction = -preferred;
+			float best = -1e9f;
+			const Vec2 options[] = { preferred, -preferred, Perpendicular(preferred), -Perpendicular(preferred) };
+			for (size_t i = 0; i < std::size(options); i++)
+			{
+				const Vec2 end = Probe(level, transform.Position, radius, options[i], kit.DodgeDistance);
+				const float score = LengthSquared(end - transform.Position) * (i == 0 ? 1.4f : 1.0f) - (StepsIntoWater(level, transform.Position, end, radius) ? 1e3f : 0.0f);
+				if (score > best)
+				{
+					best = score;
+					direction = options[i];
+				}
+			}
 			CancelMove(enemy);
 			enemy.GuardUp = false;
 			StartDash(enemy, direction, kit.DodgeDistance, kit.DodgeDistance / kit.DodgeSeconds);
@@ -155,7 +211,7 @@ namespace Game
 			{
 				const Vec2 candidate = transform.Position + FromAngle(turn + float(i) * (2.0f * Pi / 12.0f)) * kit.BlinkDistance;
 				const Vec2 spot = world.FindFreeSpotNear(candidate, radius);
-				if (!field.IsReachable(spot) || LengthSquared(spot - candidate) > 1.5f)
+				if (!field.IsReachable(spot) || LengthSquared(spot - candidate) > 1.5f || Wet(level, spot, radius))
 					continue;
 				float nearest = 1e9f;
 				bool seen = false;
@@ -209,6 +265,9 @@ namespace Game
 			context.DamageScale = enemy.DamageScale;
 			context.BaseDamage = move.Damage > 0 ? move.Damage : -1;
 			context.PushScale = move.PushScale;
+			context.Charge = move.Charge;
+			context.RangeScale = move.Reach;
+			context.ProjectileSpeedScale = move.ShotSpeed;
 			if (enemy.Elite)
 			{
 				context.AreaScale = EliteArea;
@@ -219,12 +278,33 @@ namespace Game
 				context.AreaScale = ChampionRoarArea;
 				context.DamageScale *= 0.6f;
 			}
-			const uint32_t casts = std::max<uint32_t>(move.Repeat, 1u);
+			context.AreaScale *= move.Area;
+			const uint32_t casts = std::max<uint32_t>(move.Repeat, 1u) * std::max<uint32_t>(move.Rows, 1u);
 			const float facing = AngleOf(context.Direction);
 			const float reach = Length(context.Target - context.Origin);
+			const uint32_t width = std::max<uint32_t>(move.Repeat, 1u);
+			const uint32_t opening = move.Rows > 0 ? world.GetRandom().Below(width > AvalancheGap ? width - AvalancheGap + 1u : 1u) : 0u;
+			const int32_t drift = world.GetRandom().Below(2) == 0 ? 1 : -1;
 			for (uint32_t k = 0; k < casts; k++)
 			{
 				AbilityContext cast = context;
+				if (move.Rows > 0)
+				{
+					const uint32_t row = k / width;
+					const uint32_t column = k % width;
+					const int32_t shifted = int32_t(opening) + drift * int32_t(row / 2u);
+					const int32_t gap = std::clamp(shifted, 0, int32_t(width) - int32_t(AvalancheGap));
+					if (int32_t(column) >= gap && int32_t(column) < gap + int32_t(AvalancheGap))
+						continue;
+					const Vec2 side = Perpendicular(context.Direction);
+					cast.Target = context.Origin + context.Direction * (AvalancheStart + AvalancheStep * float(row)) + side * ((float(column) - 0.5f * float(width - 1)) * move.Ring);
+					const float delay = move.Interval * float(row);
+					if (delay <= 0.0f)
+						ExecuteAbility(world, move.Ability, cast);
+					else
+						world.QueueCast(entity, move.Ability, cast, delay, false, true);
+					continue;
+				}
 				if (move.Ring > 0.0f && k > 0)
 					cast.Target = context.Target + FromAngle(facing + Pi * 0.5f + 2.0f * Pi * float(k - 1) / float(std::max<uint32_t>(casts - 1, 1u))) * move.Ring;
 				else if (move.Spread != 0.0f)
@@ -253,7 +333,10 @@ namespace Game
 				}
 			}
 			enemy.Move = -1;
-			enemy.Recovery = move.Recovery;
+			enemy.Recovery = move.Recovery + move.Exposed;
+			enemy.Exposed = move.Exposed > 0.0f ? move.Recovery + move.Exposed : 0.0f;
+			enemy.Heart = 0.0f;
+			enemy.HeartMax = 0.0f;
 			enemy.AttackCooldown = kit.Pause * enemy.CooldownScale;
 		}
 
@@ -363,19 +446,22 @@ namespace Game
 			return;
 		const FighterKit& kit = *found;
 		const Level& level = world.GetLevel();
-		const float pace = enemy.Chill > 0.0f ? ChillPace : 1.0f;
+		const float pace = enemy.Chill > 0.0f ? ChillPace : enemy.Rime > 0.0f ? RimeMoveScale : 1.0f;
 		const float haste = enemy.Empowered > 0.0f ? EmpowerHaste : 1.0f;
 		Cool(enemy.Chill, dt);
+		Cool(enemy.Rime, dt);
 		Cool(enemy.Evade, dt);
 		Cool(enemy.DodgeCooldown, dt);
 		Cool(enemy.BlinkCooldown, dt);
 		Cool(enemy.GuardBroken, dt);
+		Cool(enemy.Exposed, dt);
+		Cool(enemy.Shatter, dt);
 		Cool(enemy.AttackCooldown, dt * pace * haste);
 		for (float& cooldown : enemy.MoveCooldowns)
 			Cool(cooldown, dt * pace * haste);
 		enemy.PoiseIdle += dt;
 		if (enemy.PoiseIdle > FighterPoiseIdle)
-			Cool(enemy.Poise, FighterPoiseDecay * dt);
+			Cool(enemy.Poise, FighterPoiseDecay * kit.Poise * enemy.PoiseScale * dt);
 		if (!enemy.GuardUp && enemy.GuardBroken <= 0.0f)
 			enemy.GuardLeft = std::min(kit.Guard, enemy.GuardLeft + kit.GuardRegen * dt);
 
@@ -383,6 +469,7 @@ namespace Game
 		{
 			Cool(enemy.Stun, dt);
 			Cool(enemy.Stagger, dt);
+			Cool(enemy.Broken, dt);
 			CancelMove(enemy);
 			enemy.GuardUp = false;
 			enemy.Blink = 0.0f;
@@ -408,10 +495,16 @@ namespace Game
 		{
 			const float step = std::min(enemy.DashLeft, enemy.DashSpeed * dt);
 			const Vec2 from = transform.Position;
-			transform.Position = MoveCircle(level, from, radius, enemy.DashDirection * step);
-			enemy.DashLeft -= step;
-			if (LengthSquared(transform.Position - from) < step * step * 0.25f)
+			const Vec2 next = MoveCircle(level, from, radius, enemy.DashDirection * step);
+			if (StepsIntoWater(level, from, next, radius))
 				enemy.DashLeft = 0.0f;
+			else
+			{
+				transform.Position = next;
+				enemy.DashLeft -= step;
+				if (LengthSquared(transform.Position - from) < step * step * 0.25f)
+					enemy.DashLeft = 0.0f;
+			}
 			if (target && enemy.Move >= 0 && LengthSquared(target->Position - transform.Position) <= (radius + target->Radius + LungeStandoff) * (radius + target->Radius + LungeStandoff))
 				enemy.DashLeft = 0.0f;
 			if (enemy.DashLeft <= 0.0f && enemy.Move >= 0)
@@ -472,7 +565,7 @@ namespace Game
 				Dodge(world, transform, enemy, kit, radius, threat.Escape);
 				return;
 			}
-			else if (kit.BlinkCooldown > 0.0f && enemy.BlinkCooldown <= 0.0f && threat.Area && roll < 0.7f)
+			else if (kit.BlinkCooldown > 0.0f && enemy.BlinkCooldown <= 0.0f && threat.Area && roll < kit.BlinkChance)
 			{
 				enemy.Reaction = Dodged;
 				Blink(world, transform, enemy, kit, radius, scene);
@@ -483,14 +576,15 @@ namespace Game
 		}
 
 		const bool visible = distance < DirectRange && HasLineOfFire(level, transform.Position, target->Position);
+		const bool wading = InWater(level, transform.Position);
 		enemy.GuardUp = kit.Guard > 0.0f && enemy.GuardBroken <= 0.0f && enemy.GuardLeft > 1.0f && (distance <= kit.GuardRange || (threatened && enemy.Reaction == Guarded));
-		if (kit.Retreat > 0.0f && distance < kit.Retreat && enemy.DodgeCooldown <= 0.0f && visible)
+		if (kit.Retreat > 0.0f && distance < kit.Retreat && enemy.DodgeCooldown <= 0.0f && visible && !wading)
 		{
 			const Vec2 away = distance > 1e-3f ? toTarget * (-1.0f / distance) : FromAngle(transform.Facing + Pi);
 			Dodge(world, transform, enemy, kit, radius, Normalize(away + Perpendicular(away) * (enemy.Strafe * 0.5f)));
 			return;
 		}
-		if (visible && ChooseMove(world, transform, enemy, kit, *target, distance, scene))
+		if (visible && !wading && ChooseMove(world, transform, enemy, kit, *target, distance, scene))
 		{
 			transform.Facing = AngleOf(enemy.AimDirection);
 			return;
@@ -537,9 +631,25 @@ namespace Game
 				desired = PathTo(world, transform.Position, radius, target->Position);
 			desired = Normalize(desired);
 		}
+		if (const std::optional<Vec2> out = Shoreward(level, transform.Position, radius))
+			desired = *out;
 		const float speed = def.Speed * enemy.SpeedScale * pace * (enemy.GuardUp ? kit.GuardSpeed : 1.0f) * (enemy.Empowered > 0.0f ? EmpowerSpeed : 1.0f);
 		const Vec2 from = transform.Position;
-		transform.Position = MoveCircle(level, from, radius, desired * (speed * dt) + push);
+		Vec2 next = MoveCircle(level, from, radius, desired * (speed * dt) + push);
+		if (StepsIntoWater(level, from, next, radius))
+		{
+			next = from;
+			for (const float bend : { 0.9f, -0.9f, 1.8f, -1.8f })
+			{
+				const Vec2 candidate = MoveCircle(level, from, radius, FromAngle(AngleOf(desired) + bend * enemy.Strafe) * (speed * dt));
+				if (!StepsIntoWater(level, from, candidate, radius))
+				{
+					next = candidate;
+					break;
+				}
+			}
+		}
+		transform.Position = next;
 		if (LengthSquared(transform.Position - from) < 1e-6f && LengthSquared(desired) > 0.0f)
 			enemy.Strafe = -enemy.Strafe;
 		transform.Facing = visible ? AngleOf(toTarget) : LengthSquared(desired) > 0.0f ? AngleOf(desired) : transform.Facing;
@@ -549,11 +659,46 @@ namespace Game
 	void StaggerFighter(Enemy& enemy, float seconds)
 	{
 		enemy.Stagger = std::max(enemy.Stagger, seconds);
-		enemy.Poise = 0.0f;
 		CancelMove(enemy);
 		enemy.GuardUp = false;
 		enemy.Blink = 0.0f;
 		enemy.Recovery = 0.0f;
+		enemy.Heart = 0.0f;
+		enemy.HeartMax = 0.0f;
+	}
+
+	void BreakFighter(Enemy& enemy, float seconds)
+	{
+		StaggerFighter(enemy, seconds);
+		enemy.Broken = seconds;
+		enemy.BrokenSpan = seconds;
+		enemy.Poise = 0.0f;
+		enemy.Exposed = 0.0f;
+		enemy.DashLeft = 0.0f;
+		if (enemy.Champion || enemy.Type == EntityKind::Veyra)
+			enemy.PoiseScale *= FighterBreakGrowth;
+	}
+
+	void StartHeart(Enemy& enemy, int32_t maxHealth, Vec2 position)
+	{
+		const int32_t index = FindHeartMove(enemy.Type);
+		if (index < 0)
+			return;
+		const FighterMove& move = FindFighterKit(enemy.Type)->Moves[size_t(index)];
+		enemy.Move = int8_t(index);
+		enemy.Windup = move.Windup;
+		enemy.DashLeft = 0.0f;
+		enemy.Recovery = 0.0f;
+		enemy.Stun = 0.0f;
+		enemy.Stagger = 0.0f;
+		enemy.Broken = 0.0f;
+		enemy.Exposed = 0.0f;
+		enemy.Blink = 0.0f;
+		enemy.GuardUp = false;
+		enemy.Push = {};
+		enemy.AimPoint = position;
+		enemy.Heart = std::max(1.0f, float(maxHealth) * HeartShell);
+		enemy.HeartMax = enemy.Heart;
 	}
 
 	void BreakFighterGuard(Enemy& enemy)
@@ -577,14 +722,15 @@ namespace Game
 			CancelMove(enemy);
 			enemy.Recovery = FighterInterruptRecovery;
 		}
-		if (kit->Poise > 0.0f && enemy.Stagger <= 0.0f)
+		if (kit->Poise > 0.0f && enemy.Broken <= 0.0f && enemy.Heart <= 0.0f)
 		{
-			enemy.Poise += float(damage) * (float(damage) >= FighterHeavyHit ? FighterHeavyPoise : 1.0f) + (hit.Chill > 0.0f ? FighterChillPoise : 0.0f);
+			const float gain = (float(damage) * (float(damage) >= FighterHeavyHit ? FighterHeavyPoise : 1.0f) + (hit.Chill > 0.0f ? FighterChillPoise : 0.0f)) * world.RunPoiseScale(hit.Attacker, hit.Ability);
+			enemy.Poise += gain * (enemy.Exposed > 0.0f ? ExposedPoise : 1.0f);
 			enemy.PoiseIdle = 0.0f;
 			if (enemy.Poise >= kit->Poise * enemy.PoiseScale)
-				StaggerFighter(enemy, FighterStaggerSeconds);
+				BreakFighter(enemy, kit->Break);
 		}
-		if (kit->BlinkCooldown > 0.0f && enemy.BlinkCooldown <= 0.0f && enemy.Blink <= 0.0f && enemy.Move < 0 && enemy.Stagger <= 0.0f)
+		if (kit->BlinkOnHit && kit->BlinkCooldown > 0.0f && enemy.BlinkCooldown <= 0.0f && enemy.Blink <= 0.0f && enemy.Move < 0 && enemy.Stagger <= 0.0f)
 			enemy.Blink = FighterBlinkDelay;
 	}
 
@@ -673,6 +819,19 @@ namespace Game
 	{
 		if (amount <= 0)
 			return amount;
+		if (enemy.Heart > 0.0f)
+		{
+			const float absorbed = std::min(enemy.Heart, float(amount));
+			enemy.Heart -= absorbed;
+			if (const Transform* transform = world.GetEntities().TryGet<Transform>(entity))
+				if (const Replicated* replicated = world.GetEntities().TryGet<Replicated>(entity))
+					world.RecordHit({ .Target = replicated->NetId, .Position = transform->Position, .Damage = uint16_t(std::lround(absorbed)), .Damages = damages, .Attacker = attacker, .Warded = true, .Ability = ability });
+			if (enemy.Heart > 0.0f)
+				return 0;
+			enemy.Shatter = 0.5f;
+			BreakFighter(enemy, HeartBreak);
+			return amount - int32_t(std::lround(absorbed));
+		}
 		if (const FighterKit* kit = FindFighterKit(enemy.Type); kit && kit->Shell > 0.0f && enemy.Cracked <= 0.0f)
 		{
 			if (float(amount) >= kit->Shell)

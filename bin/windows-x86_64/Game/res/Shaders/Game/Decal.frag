@@ -1,7 +1,9 @@
 #version 450
 #include "Particles.glsl"
 #include "EffectShapes.glsl"
+#include "GBuffer.glsl"
 #include "HeartRunes.glsl"
+#include "Eclipse.glsl"
 
 layout(std430, set = 0, binding = 4) readonly buffer FrameBuffer { ParticleFrame Frame; };
 layout(set = 0, binding = 5) uniform sampler2D SceneDepth;
@@ -25,6 +27,11 @@ vec3 NearerDelta(vec2 screen, vec2 offset, vec3 center)
 	vec3 forward = WorldAt(screen + offset) - center;
 	vec3 backward = center - WorldAt(screen - offset);
 	return dot(forward, forward) <= dot(backward, backward) ? forward : backward;
+}
+
+bool HasRelief(uint shape)
+{
+	return shape == DecalFrost || shape == DecalFrostLane || shape == DecalNova || shape == DecalFrostFan;
 }
 
 vec3 CausticShape(vec2 uv, float radius, float pixel, float spin, float spread, float broken, uint seed, float time)
@@ -94,6 +101,7 @@ void main()
 	vec3 glow = vec3(1.0);
 	vec3 albedo = decal.Tint.rgb;
 	float roughness = decal.Extent.w;
+	vec2 lean = vec2(0.0);
 	if (shape == DecalRunes)
 		result.y = RuneCircle(uv, pixel, extent.x, params.x, params.y, params.z, params.w, seed, time);
 	else if (shape == DecalSector)
@@ -114,13 +122,14 @@ void main()
 	}
 	else if (shape == DecalScorch)
 		result = ScorchShape(uv, params.x, seed);
-	else if (shape == DecalFrost || shape == DecalFrostLane || shape == DecalNova)
+	else if (HasRelief(shape))
 	{
-		Rime rime = shape == DecalNova ? NovaShape(uv, extent.x, pixelWorld, params.x, params.y, params.z, params.w, seed, time) : shape == DecalFrost ? FrostShape(uv, extent.x, pixelWorld, params.x, seed, time) : FrostLaneShape(uv, extent.xy, pixelWorld, params.x, seed, time);
+		Rime rime = shape == DecalFrostFan ? FrostFanShape(uv, extent.xy, pixelWorld, params, seed, time) : shape == DecalNova ? NovaShape(uv, extent.x, pixelWorld, params.x, params.y, params.z, params.w, seed, time) : shape == DecalFrost ? FrostShape(uv, extent.x, pixelWorld, params.x, seed, time) : FrostLaneShape(uv, extent.xy, pixelWorld, params.x, seed, time);
 		result = vec2(rime.Coverage, rime.Glow);
 		albedo *= rime.Shade;
 		if (roughness >= 0.0)
 			roughness = rime.Roughness;
+		lean = vec2(rime.Lean.x * c - rime.Lean.y * s, rime.Lean.x * s + rime.Lean.y * c);
 	}
 	else if (shape == DecalVoid)
 		result = VoidFieldShape(uv, extent.x, pixelWorld, params.x, params.y, params.z, params.w, seed, time);
@@ -132,13 +141,31 @@ void main()
 		result = vec2(crater.Coverage, crater.Glow);
 		albedo *= crater.Albedo;
 	}
+	else if (shape == DecalEclipsePath)
+	{
+		vec3 path = EclipsePathShape(uv * extent.xy, params, pixelWorld, time);
+		result = path.xy;
+		glow = path.z > 0.0 ? vec3(1.0, 0.47, 0.1) : 1.25 * vec3(0.46, 0.32, 1.0);
+	}
+	else if (shape == DecalEclipseMark)
+	{
+		vec4 mark = params.x < 0.0 ? EclipseAimGlare(uv * extent.x, extent.x * params.z, extent.x * params.w, pixelWorld, seed, time) : EclipseMarkGlare(uv * extent.x, extent.x * params.z, extent.x * params.w, params.x, params.y, seed, time);
+		result = vec2(mark.w, 1.0);
+		glow = mark.rgb;
+	}
+	else if (shape == DecalEclipseScar)
+	{
+		Glare scar = EclipseScarGlare(uv, params, seed, time);
+		result = vec2(scar.Cover, 1.0);
+		glow = scar.Color;
+	}
 	else if (shape == DecalCharge)
 		result = ChargeShape(uv, pixel, params.x, seed, time);
 	else if (shape == DecalFracture)
 		result = FractureShape(world.xz, pixelWorld, params.x, time);
 	else if (shape == DecalFissure)
 		result = FissureShape(uv, extent.xy, pixelWorld, params.x, params.y, params.z, seed, time);
-	else if ((shape >= DecalCometMark && shape <= DecalFirebombMark) || shape == DecalAftershockMark || shape == DecalResonanceMark || shape == DecalRitualMark)
+	else if ((shape >= DecalCometMark && shape <= DecalFirebombMark) || shape == DecalAftershockMark || shape == DecalResonanceMark || shape == DecalRitualMark || shape == DecalFrostMark)
 	{
 		vec3 mark = SpellMarkShape(shape, uv * extent.x, extent.x * params.z, extent.x * params.w, pixelWorld, params.x, params.y, seed, time);
 		result = mark.xy;
@@ -160,6 +187,8 @@ void main()
 	float coverage = clamp(result.x * decal.Tint.a, 0.0, 1.0) * mask;
 	float surfaceCoverage = roughness >= 0.0 ? coverage : 0.0;
 	outAlbedo = vec4(albedo * coverage, coverage);
-	outSurface = vec4(0.0, 0.0, roughness * surfaceCoverage, surfaceCoverage);
+	vec3 raised = normal * (normal.y < 0.0 ? -1.0 : 1.0) * inversesqrt(max(dot(normal, normal), 1e-12));
+	raised = normalize(raised + vec3(lean.x, 0.0, lean.y));
+	outSurface = vec4(EncodeNormal(raised), roughness, 1.0) * (surfaceCoverage * (HasRelief(shape) ? smoothstep(0.7, 0.85, facing) : 1.0));
 	outEmission = vec4(decal.Color.rgb * glow * (max(result.y, 0.0) * decal.Color.a * mask), 0.0);
 }

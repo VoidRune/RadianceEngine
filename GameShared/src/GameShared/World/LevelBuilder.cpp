@@ -257,6 +257,12 @@ namespace Game
 		m_Level.Roofs.push_back({ .Min = { float(area.X), float(area.Y) }, .Max = { float(area.Right()), float(area.Top()) }, .Height = height });
 	}
 
+	void LevelBuilder::SetFloating(std::vector<std::vector<TileCoord>> spans)
+	{
+		m_Level.Floating = true;
+		m_Level.Spans = std::move(spans);
+	}
+
 	void LevelBuilder::SetRounded()
 	{
 		m_Level.Rounded = true;

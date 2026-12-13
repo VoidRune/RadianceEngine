@@ -215,10 +215,24 @@ namespace Game
 
 	void GameClient::PreferSpell(uint32_t slot, AbilityId spell)
 	{
-		if (!AssignSpell(m_Profile.Spells, slot, spell))
+		if (!ChooseSpell(m_Profile.Basic, m_Profile.Spells, slot, spell))
 			return;
 		m_SpellsVersion++;
 		PickBrawlSpell(slot, spell);
+	}
+
+	bool GameClient::SetPath(uint8_t preset, PathMask mask)
+	{
+		if (preset >= PathPresets || !PathValid(mask, GetPathPoints()))
+			return false;
+		if (preset == m_Profile.PathPreset && mask == m_Profile.Paths[preset])
+			return true;
+		m_Profile.PathPreset = preset;
+		m_Profile.Paths[preset] = mask;
+		m_FeatsVersion++;
+		if (m_State == ClientState::InGame)
+			SendAction(ActionType::SetPath, 0, 0, mask);
+		return true;
 	}
 
 	void GameClient::SetCosmetics(Cosmetics style)
@@ -233,6 +247,7 @@ namespace Game
 
 	void GameClient::SendPreferredSpells()
 	{
+		PickBrawlSpell(0, m_Profile.Basic);
 		for (uint32_t slot = 0; slot < m_Profile.Spells.size(); slot++)
 			PickBrawlSpell(slot, m_Profile.Spells[slot]);
 	}
@@ -293,24 +308,24 @@ namespace Game
 		SendAction(ActionType::RunBuy, slot);
 	}
 
-	void GameClient::SellSigil(uint32_t slot)
+	void GameClient::SellBoon(BoonId boon)
 	{
-		SendAction(ActionType::RunSell, slot);
+		SendAction(ActionType::RunSellBoon, uint32_t(boon));
 	}
 
-	void GameClient::SellCard(CardId card)
+	void GameClient::SwapRunSpells(uint32_t from, uint32_t to)
 	{
-		SendAction(ActionType::RunSellCard, uint32_t(card));
-	}
-
-	void GameClient::SwapSigils(uint32_t from, uint32_t to)
-	{
-		SendAction(ActionType::RunSwapSigils, from, to);
+		SendAction(ActionType::RunSwapSpells, from, to);
 	}
 
 	void GameClient::UseShrine(uint32_t choice)
 	{
 		SendAction(ActionType::RunShrine, choice);
+	}
+
+	void GameClient::EnterDoor(uint32_t slot)
+	{
+		SendAction(ActionType::RunDoor, slot);
 	}
 
 	void GameClient::SocketRune(RuneId rune, uint32_t slot, uint32_t socket)
@@ -415,6 +430,14 @@ namespace Game
 		m_FeatsVersion++;
 	}
 
+	void GameClient::FinishTutorial()
+	{
+		if (m_Profile.Tutorial)
+			return;
+		m_Profile.Tutorial = true;
+		m_FeatsVersion++;
+	}
+
 	void GameClient::TrackFeats(const LocalPlayerState& local)
 	{
 		if (!local.Valid || !m_Level || m_Session.Mode != GameMode::Hub)
@@ -485,7 +508,7 @@ namespace Game
 		if (event.Type == NetEventType::Connected)
 		{
 			m_State = ClientState::Joining;
-			Send(ClientHello{ .Name = m_Profile.Name, .Honors = m_Profile.Honors, .Style = m_Profile.Style, .Spells = m_Profile.Spells }, SendMode::Reliable);
+			Send(ClientHello{ .Name = m_Profile.Name, .Honors = m_Profile.Honors, .Style = m_Profile.Style, .Basic = m_Profile.Basic, .Spells = m_Profile.Spells, .Path = PathValid(GetPath(), GetPathPoints()) ? GetPath() : 0 }, SendMode::Reliable);
 			return;
 		}
 		std::string reason = m_DisconnectReason.empty() ? event.Reason : m_DisconnectReason;
@@ -516,7 +539,7 @@ namespace Game
 				m_Status.Mode = m_Session.Mode;
 				m_Status.Map = m_Session.Map;
 				m_Level = std::make_unique<Level>(BuildLevel(m_Session.Map, m_Session.MapSeed));
-				m_LocalPlayer.Traits = MakeBrawlTraits({ .Spells = m_Profile.Spells });
+				m_LocalPlayer.Traits = MakeBrawlTraits({ .Basic = m_Profile.Basic, .Spells = m_Profile.Spells });
 				m_InterpolationDelay = double(welcome.SnapshotInterval) + StartDelayMargin;
 				m_State = ClientState::InGame;
 				RDN_LOG("Joined as player {} in {} ({} Hz, a snapshot every {} ticks, map seed {})", welcome.PlayerId + 1, GetMapDef(m_Session.Map).Name, welcome.TickRate, welcome.SnapshotInterval, m_Session.MapSeed);
@@ -524,7 +547,14 @@ namespace Game
 			break;
 		case MessageType::ServerRunRecap:
 			if (ServerRunRecap recap; m_State == ClientState::InGame && Decode(message.Data, recap))
+			{
+				if (!m_Recap && recap.Victory && m_Session.Run.Master != MasterId::None)
+				{
+					m_Profile.MasterWins++;
+					m_FeatsVersion++;
+				}
 				m_Recap = std::move(recap);
+			}
 			break;
 		case MessageType::ServerTravel:
 			if (ServerTravel travel; m_State == ClientState::InGame && Decode(message.Data, travel))
@@ -611,6 +641,8 @@ namespace Game
 			m_PendingInputs.pop_front();
 		if (const ArenaState arena = ArenaFor(uint32_t(m_PendingInputs.size())); arena.Field)
 			SinkFallenProps(*m_Level, *arena.Field, arena.Clock);
+		if (snapshot.Status.Mode == GameMode::Tutorial)
+			m_Level->SetOpenSpans(OpenBridges(snapshot.Status.Shore));
 		if (!m_LocalPlayer.Valid)
 		{
 			m_HasPrediction = false;
@@ -720,14 +752,20 @@ namespace Game
 			{
 				if (actions.HasRecast(slot))
 					PredictRecast(actions.RecastAbility, actions, tag, slot);
-				if (actions.HasSwung(slot))
-					PredictRecast(AbilityId::CrystalSword, actions, tag, slot);
+				if (actions.HasFollowUp(slot))
+				{
+					SkillTraits step = traits.Skills[slot];
+					step.Ability = ComboStep(step.Ability, actions.FollowUpCharges);
+					if (step.Ability == AbilityId::SwordCleave && HasCard(m_LocalPlayer.Brawl.Cards, CardId::HurledEdge))
+						step.Ability = AbilityId::SwordThrow;
+					PredictAbility(step, slot, tag, actions, traits);
+				}
 				if (actions.HasBarraged(slot))
 					PredictRecast(AbilityId::EarthSpike, actions, tag, slot);
 			}
 			for (uint32_t slot = 0; slot < AbilitySlots; slot++)
 				if (actions.HasReleased(slot))
-					PredictAbility(traits.Skills[slot], tag, actions, traits);
+					PredictAbility(traits.Skills[slot], slot, tag, actions, traits);
 		}
 		StepPredictedEffects(dt, GetChrono(double(GetLatestTick()) + double(m_PendingInputs.size() - 1)));
 	}
@@ -760,22 +798,16 @@ namespace Game
 			m_PredictedEffects.insert(m_PredictedEffects.end(), eruptions.begin(), eruptions.end());
 			return;
 		}
-		if (ability != AbilityId::CrystalSword)
-			return;
-		const AbilityId swing = FollowUpSwing(actions.SwingCharges);
-		if (swing == AbilityId::SwordCleave && HasCard(m_LocalPlayer.Brawl.Cards, CardId::HurledEdge))
-		{
-			SkillTraits thrown = GetTraits().Skills[slot];
-			thrown.Ability = AbilityId::SwordThrow;
-			PredictAbility(thrown, recastTag, actions, GetTraits());
-			return;
-		}
-		const uint8_t scale = uint8_t(std::clamp(std::lround(GetTraits().AreaScale * GetTraits().Skills[slot].AreaScale * 16.0f), 1l, 255l));
-		m_PredictedEffects.push_back({ .Tag = recastTag, .Ability = swing, .Position = m_PredictedMotion.Position, .Facing = AngleOf(actions.Direction), .Remaining = GetAbility(swing).EffectDuration, .Scale = scale });
-		RememberTag(recastTag);
 	}
 
-	void GameClient::PredictAbility(const SkillTraits& skill, uint16_t tag, const PlayerActions& actions, const PlayerTraits& traits)
+	bool GameClient::HomesShots(uint32_t slot, AbilityId ability) const
+	{
+		if (m_Session.Mode != GameMode::Shardfall || (SpellForms(ability) & FormShots) == 0)
+			return false;
+		return HasRune(SlotRunes(m_LocalPlayer.Run, slot), RuneId::Homing) || StackOf(m_LocalPlayer.Run.Boons, BoonId::Seeker) > 0;
+	}
+
+	void GameClient::PredictAbility(const SkillTraits& skill, uint32_t slot, uint16_t tag, const PlayerActions& actions, const PlayerTraits& traits)
 	{
 		const AbilityDef& ability = GetAbility(skill.Ability);
 		const Vec2 origin = m_PredictedMotion.Position;
@@ -786,7 +818,7 @@ namespace Game
 		{
 		case AbilityKind::Projectile:
 		{
-			if (ability.Id == AbilityId::ObsidianBlades && HasCard(m_LocalPlayer.Brawl.Cards, CardId::SeekerBlades))
+			if ((ability.Id == AbilityId::ObsidianBlades && HasCard(m_LocalPlayer.Brawl.Cards, CardId::SeekerBlades)) || HomesShots(slot, ability.Id))
 				return;
 			const float charge = IsCharged(skill) ? actions.Charge : 0.0f;
 			const ProjectilePattern pattern = ShotPattern(ability, GetProjectilePattern(ability, uint8_t(traits.ExtraProjectiles + skill.ExtraProjectiles), uint8_t(traits.ExtraPierce + skill.ExtraPierce), traits.ProjectileSpeedScale), charge, traits.ProjectileSpeedScale);
@@ -840,20 +872,30 @@ namespace Game
 				}
 				break;
 			}
-			const Vec2 target = GetGroundTarget(*m_Level, origin, actions.Direction, actions.AimDistance, ability.Range);
-			m_PredictedEffects.push_back({ .Tag = tag, .Ability = ability.Id, .Position = target, .Facing = AngleOf(actions.Direction), .Remaining = ability.ImpactDelay, .Scale = scale, .Pending = true });
-			if (ability.Id == AbilityId::Firebomb)
+			if (ability.Id == AbilityId::FrostRift)
 			{
-				const uint32_t skips = HasCard(m_LocalPlayer.Brawl.Cards, CardId::ClusterBomb) ? ClusterSkips : 1u;
-				Vec2 landing = target;
-				for (uint32_t skip = 1; skip <= skips; skip++)
-				{
-					const AbilityDef& bounce = GetAbility(skip == 1 ? AbilityId::FirebombSkip : AbilityId::FirebombSkip2);
-					const Vec2 next = target + actions.Direction * (FirebombSkipDistance * float(skip));
-					landing = Lerp(landing, next, std::max(CastSegment(*m_Level, landing, next, Block::Projectiles) - 0.02f, 0.0f));
-					m_PredictedEffects.push_back({ .Tag = tag, .Index = uint8_t(skip), .Ability = bounce.Id, .Position = landing, .Facing = AngleOf(actions.Direction), .Remaining = bounce.ImpactDelay, .Scale = scale, .Pending = true });
-				}
+				const float area = float(scale) / 16.0f;
+				m_PredictedEffects.push_back({ .Tag = tag, .Ability = ability.Id, .Position = origin, .Facing = AngleOf(actions.Direction), .Remaining = RiftSeconds(area), .Scale = scale, .Charge = RiftFooting(*m_Level, ArenaFor(0), { origin, Normalize(actions.Direction), area }) });
+				break;
 			}
+			Vec2 target = GetGroundTarget(*m_Level, origin, actions.Direction, actions.AimDistance, ability.Range);
+			if (ability.Id == AbilityId::Eclipse)
+			{
+				target = EclipseTarget(origin, target, actions.Direction);
+				const float delay = EclipseSeconds(Length(target - origin));
+				const float close = EclipseClose(Length(target - origin));
+				m_PredictedEffects.push_back({ .Tag = tag, .Ability = ability.Id, .Position = target, .Facing = AngleOf(actions.Direction), .Remaining = delay + close, .Scale = scale, .Charge = PackLead(std::max(delay + close - ability.ImpactDelay, 0.0f)), .Pending = true, .Close = close });
+				for (uint32_t i = 0; i < std::size(EclipseBlades); i++)
+				{
+					const AbilityDef& blade = GetAbility(EclipseBlades[i]);
+					const EclipseArc arc = GetEclipseArc(origin, target, i == 0, blade.SpawnOffset);
+					if (CastSegment(*m_Level, origin, arc.Start, Block::Projectiles) < 1.0f)
+						continue;
+					m_PredictedProjectiles.push_back({ .Tag = tag, .Index = uint8_t(i), .Ability = blade.Id, .Position = arc.Start, .Previous = arc.Start, .Velocity = arc.Velocity, .Turn = arc.Turn, .Lifetime = delay + EclipseOvershoot, .Radius = blade.ProjectileRadius, .Pierce = blade.Pierce, .Floor = LaunchFloor(*m_Level, origin) });
+				}
+				break;
+			}
+			m_PredictedEffects.push_back({ .Tag = tag, .Ability = ability.Id, .Position = target, .Facing = AngleOf(actions.Direction), .Remaining = ability.ImpactDelay, .Scale = scale, .Pending = true });
 			break;
 		}
 		case AbilityKind::Melee:
@@ -878,7 +920,10 @@ namespace Game
 			const float dt = tick * chrono.ShotScale(GetPlayerId());
 			if (dt <= 0.0f)
 				continue;
+			const Vec2 half = FromAngle(projectile.Turn * dt * 0.5f);
+			projectile.Velocity = Rotate(projectile.Velocity, half);
 			const Vec2 end = projectile.Position + projectile.Velocity * dt;
+			projectile.Velocity = Rotate(projectile.Velocity, half);
 			const float travel = std::min(CastSegment(*m_Level, projectile.Position, end, Block::Projectiles, &projectile.Floor), walls.empty() ? 1.0f : CastBodies(projectile.Position, end, projectile.Radius, walls));
 			projectile.Position = Lerp(projectile.Position, end, travel);
 			const bool clear = travel >= 1.0f;
@@ -918,6 +963,17 @@ namespace Game
 					projectile.Lifetime = 0.0f;
 					break;
 				}
+				if (projectile.Ability == AbilityId::FrostSpear && projectile.Charge == 255 && IsPinnable(entity.Kind) && !entity.Has(EntityFlags::Champion) && !entity.Has(EntityFlags::Stunned))
+				{
+					const Vec2 heading = Normalize(projectile.Velocity);
+					if (const std::optional<Vec2> spot = PinSpot(*m_Level, ArenaFor(0), entity.Position, radius, heading))
+					{
+						projectile.Position = Lerp(projectile.Previous, projectile.Position, parameter);
+						projectile.Lifetime = 0.0f;
+						m_PredictedEffects.push_back({ .Tag = projectile.Tag, .Index = projectile.Index, .Ability = AbilityId::SpearPin, .Position = *spot, .Facing = AngleOf(heading), .Remaining = GetAbility(AbilityId::SpearPin).EffectDuration, .Scale = 16, .Charge = PackPin(Length(*spot - entity.Position)) });
+						break;
+					}
+				}
 				if (projectile.Pierce == 0)
 				{
 					projectile.Position = Lerp(projectile.Previous, projectile.Position, parameter);
@@ -931,9 +987,31 @@ namespace Game
 				m_PredictedEffects.push_back({ .Tag = projectile.Tag, .Index = projectile.Index, .Ability = projectile.Ability, .Position = projectile.Position, .Facing = AngleOf(projectile.Velocity), .Remaining = GetAbility(projectile.Ability).EffectDuration, .Scale = projectile.Blast, .Charge = projectile.Charge });
 		}
 		std::erase_if(m_PredictedProjectiles, [](const PredictedProjectile& projectile) { return projectile.Lifetime <= 0.0f; });
+		const auto shapeOf = [](const PredictedEffect& effect) { return RiftShape{ effect.Position, FromAngle(effect.Facing), float(effect.Scale) / 16.0f }; };
+		for (PredictedEffect& wave : m_PredictedEffects)
+		{
+			if (wave.Ability != AbilityId::FrostRift)
+				continue;
+			const float before = wave.Front;
+			wave.Front += RiftSpeed * tick * chrono.ShotScale(GetPlayerId());
+			for (PredictedEffect& standing : m_PredictedEffects)
+				if (&standing != &wave && standing.Ability == AbilityId::FrostRift)
+					standing.Charge &= uint8_t(~CrossedRows(shapeOf(wave), before, wave.Front, shapeOf(standing), standing.Front, standing.Charge));
+		}
 		for (PredictedEffect& effect : m_PredictedEffects)
 		{
 			effect.Remaining -= tick * chrono.ShotScale(GetPlayerId());
+			if (effect.Pending && effect.Ability == AbilityId::Eclipse && !effect.Locked && effect.Remaining <= effect.Close)
+			{
+				effect.Locked = std::count_if(m_PredictedProjectiles.begin(), m_PredictedProjectiles.end(), [&](const PredictedProjectile& blade) { return blade.Tag == effect.Tag && CreditOf(blade.Ability) == AbilityId::Eclipse; }) == std::ptrdiff_t(std::size(EclipseBlades));
+				if (effect.Locked)
+					std::erase_if(m_PredictedProjectiles, [&](const PredictedProjectile& blade) { return blade.Tag == effect.Tag && CreditOf(blade.Ability) == AbilityId::Eclipse; });
+				else
+				{
+					effect.Pending = false;
+					effect.Remaining = 0.0f;
+				}
+			}
 			if (effect.Pending && effect.Remaining <= 0.0f)
 			{
 				effect.Pending = false;
@@ -1082,6 +1160,8 @@ namespace Game
 			if (i < from.Entities.size() && from.Entities[i].NetId == target.NetId && LengthSquared(target.Position - from.Entities[i].Position) < WarpDistance * WarpDistance)
 			{
 				entity.Position = Lerp(from.Entities[i].Position, target.Position, alpha);
+				if (target.Kind == EntityKind::Projectile)
+					entity.Ward = uint8_t(std::clamp(std::lround(std::lerp(float(from.Entities[i].Ward), float(target.Ward), alpha)), 0l, 255l));
 				if (!starved)
 					entity.Facing = LerpAngle(from.Entities[i].Facing, target.Facing, alpha);
 			}
@@ -1112,6 +1192,7 @@ namespace Game
 			{
 				EntityState leading = entity;
 				leading.Position = ExtrapolateProjectile(entity, lead);
+				leading.Ward = PackReach(UnpackReach(entity.Ward) - Length(leading.Position - entity.Position));
 				m_View.push_back(leading);
 				continue;
 			}
@@ -1170,7 +1251,7 @@ namespace Game
 		{
 			const SkillTraits& skill = GetTraits().Skills[size_t(m_PredictedState.CastSlot)];
 			self.Flags |= uint16_t(EntityFlags::Attacking);
-			self.Variant = uint8_t(SwingOf(m_PredictedState, GetTraits(), uint32_t(m_PredictedState.CastSlot)));
+			self.Variant = uint8_t(ComboStepOf(m_PredictedState, GetTraits(), uint32_t(m_PredictedState.CastSlot)));
 			if (IsCharged(skill))
 				self.Charge = PackCharge(ChargePower(m_PredictedState, skill));
 			if (IsGuard(skill))
@@ -1186,7 +1267,8 @@ namespace Game
 		m_View.push_back(self);
 
 		for (const PredictedProjectile& projectile : m_PredictedProjectiles)
-			m_View.push_back({ .NetId = PredictedNetIdBase + (uint32_t(projectile.Tag) << 4) + projectile.Index, .Kind = EntityKind::Projectile, .Position = Lerp(projectile.Previous, projectile.Position, alpha), .Facing = AngleOf(projectile.Velocity), .Owner = playerId, .Tag = projectile.Tag, .Variant = uint8_t(projectile.Ability), .Scale = projectile.Scale, .Charge = projectile.Charge });
+			m_View.push_back({ .NetId = PredictedNetIdBase + (uint32_t(projectile.Tag) << 4) + projectile.Index, .Kind = EntityKind::Projectile, .Position = Lerp(projectile.Previous, projectile.Position, alpha), .Facing = AngleOf(projectile.Velocity), .Owner = playerId, .Tag = projectile.Tag, .Variant = uint8_t(projectile.Ability), .Scale = projectile.Scale, .Charge = projectile.Charge,
+				.Ward = projectile.Ability == AbilityId::FrostSpear ? PackReach(projectile.Lifetime * Length(projectile.Velocity) + (1.0f - alpha) * Length(projectile.Position - projectile.Previous)) : uint8_t(0) });
 		for (const PredictedEffect& effect : m_PredictedEffects)
 			m_View.push_back({ .NetId = (effect.Pending ? PredictedEffectNetIdBase : PredictedImpactNetIdBase) + (uint32_t(effect.Tag) << 4) + effect.Index, .Kind = EntityKind::Effect, .Position = effect.Position, .Facing = effect.Facing, .Owner = playerId, .Tag = effect.Tag, .Variant = uint8_t(effect.Ability), .Scale = effect.Scale, .Flags = uint16_t(effect.Pending ? uint16_t(EntityFlags::Pending) : 0), .Charge = effect.Charge });
 	}

@@ -341,23 +341,24 @@ namespace Game
 	void PerformanceWindow::DrawGraphics(GameApp& app)
 	{
 		const Settings& settings = app.GetSettings();
-		ImGui::Text("Indirect light %s, shadows %s, render scale %u%%, anti-aliasing %s", GiQualityNames[size_t(settings.Gi)], ShadowQualityNames[size_t(settings.Shadows)], settings.RenderScale, AntiAliasingNames[size_t(settings.Aa)]);
+		ImGui::Text("Dynamic lighting %s, shadows %s, render scale %u%%, anti-aliasing %s", GiQualityNames[size_t(settings.Gi)], ShadowQualityNames[size_t(settings.Shadows)], settings.RenderScale, AntiAliasingNames[size_t(settings.Aa)]);
 		if (settings.Vsync)
 			ImGui::Text("Vsync on, the %u fps cap applies when it's off", settings.FrameCap);
 		else
 			ImGui::Text("Vsync off, capped at %u fps", settings.FrameCap);
 		ImGui::Separator();
 		const GraphicsTier tier = app.GetRecommendedGraphics();
-		const GraphicsPreset& preset = GraphicsPresets[size_t(tier)];
-		ImGui::Text("Recommended for this GPU: the %s tier", GraphicsTierNames[size_t(tier)]);
-		ImGui::TextDisabled("Indirect light %s, shadows %s, cap %u fps, render scale %u%%, anti-aliasing %s", GiQualityNames[size_t(preset.Gi)], ShadowQualityNames[size_t(preset.Shadows)], preset.FrameCap, preset.RenderScale, AntiAliasingNames[size_t(preset.Aa)]);
+		const GraphicsPreset preset = app.GetRecommendedPreset();
+		const GpuRating& rating = app.GetGpuRating();
+		ImGui::Text("Recommended for this GPU: the %s tier (score %u from its %s%s)", GraphicsTierNames[size_t(tier)], rating.Score, GpuRatingSourceNames[size_t(rating.Source)], rating.Laptop ? ", laptop" : "");
+		ImGui::TextDisabled("Dynamic lighting %s, shadows %s, cap %u fps, render scale %u%%, anti-aliasing %s", GiQualityNames[size_t(preset.Gi)], ShadowQualityNames[size_t(preset.Shadows)], preset.FrameCap, preset.RenderScale, AntiAliasingNames[size_t(preset.Aa)]);
 		const bool recommended = settings.Gi == preset.Gi && settings.Shadows == preset.Shadows && settings.FrameCap == preset.FrameCap && settings.RenderScale == preset.RenderScale && settings.Aa == preset.Aa;
 		ImGui::BeginDisabled(recommended);
 		if (ImGui::Button(recommended ? "Using the recommended settings" : "Use the recommended settings"))
 			app.ApplyRecommendedGraphics();
 		ImGui::EndDisabled();
-		ImGui::TextDisabled("Integrated GPUs and cards under 3 GB get low,");
-		ImGui::TextDisabled("cards under 5.5 GB medium, bigger cards high.");
+		ImGui::TextDisabled("Scores are relative to an RTX 3060 at 100. Tiers start at 35, 85, 140, 200 and 260,");
+		ImGui::TextDisabled("and the render scale or supersampling follows the display resolution.");
 	}
 
 	void PerformanceWindow::DrawSystem(GameApp& app)

@@ -33,6 +33,13 @@ void main()
 	vec2 uv = inScreen / pc.ScreenSize;
 	vec2 p = (inScreen - pc.ScreenSize * 0.5) / pc.ScreenSize.y;
 	vec4 nebula = pc.Backdrop > 0.5 ? texture(BackdropLight, uv) : vec4(0.0, 0.0, 0.0, smoothstep(0.12, 0.7, length(p)));
+	float dither = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+	if (nebula.a > 1.5)
+	{
+		float vignette = 1.0 - 0.4 * smoothstep(0.25, 1.0, length(p));
+		outColor = Finish(primitive, vec4(max(nebula.rgb * 0.6 * vignette + dither, 0.0), 1.0) * appear);
+		return;
+	}
 	float calm = nebula.a;
 	float spin = time * 0.006;
 	vec2 drift = mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * p;
@@ -41,5 +48,5 @@ void main()
 	color += Stars(drift * 1.37 + vec2(time * 0.002, 0.0), 150.0, 17.0, time) * 0.6;
 	float alpha = appear * (0.9 - 0.06 * calm);
 	vec3 deep = vec3(0.006, 0.007, 0.016);
-	outColor = Finish(primitive, vec4(deep * alpha + color * appear * (1.0 - 0.4 * (1.0 - calm)), alpha));
+	outColor = Finish(primitive, vec4(max(deep * alpha + color * appear * (1.0 - 0.4 * (1.0 - calm)) + dither * appear, 0.0), alpha));
 }

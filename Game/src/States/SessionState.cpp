@@ -1,6 +1,7 @@
 #include "SessionState.h"
 #include "App/GameApp.h"
 #include "Audio/GameAudio.h"
+#include "Rendering/BasicVisuals.h"
 #include "Rendering/MenuBackdrop.h"
 #include "Rendering/Models.h"
 #include "Rendering/SpellVisuals.h"
@@ -65,8 +66,10 @@ namespace Game
 		constexpr float HitStopMin = 0.04f;
 		constexpr float HitStopMax = 0.06f;
 		constexpr float SwordSwingStop = 0.035f;
-		constexpr float SwordStageCycle = 4.0f;
-		constexpr float SwordStageHold = 1.5f;
+		constexpr float BasicStageCycle = 4.0f;
+		constexpr float BasicStageHold = 3.0f;
+		constexpr float BasicStageSight = 18.0f;
+		constexpr float BasicLandReach = 1.7f;
 		constexpr float ShadeStageCycle = 9.0f;
 		constexpr float ShadeViewIn = 0.08f;
 		constexpr float ShadeViewOut = 0.1f;
@@ -128,6 +131,13 @@ namespace Game
 		constexpr float SwordShatterRumble = 0.5f;
 		constexpr float SwordScarLife = 2.2f;
 		constexpr float SwordThrowSpin = 24.0f;
+		constexpr float EclipseArcReach = 8.0f;
+		constexpr float EclipseRingFade = 0.16f;
+		constexpr float StreamDrainSeconds = 0.26f;
+		constexpr float StreamSpendSeconds = 0.28f;
+		constexpr float StreamSurge = 7.0f;
+		constexpr float EclipseCoreStop = 0.09f;
+		constexpr float EclipseCoreTrauma = 0.16f;
 		constexpr glm::vec3 SwordShardTint{ 0.39f, 1.0f, 0.68f };
 		constexpr float DangerHealth = 0.3f;
 		constexpr float DangerFloor = 0.08f;
@@ -155,6 +165,14 @@ namespace Game
 				return { 0.55f, 0.9f, 1.0f };
 			case EntityKind::ShardArcher:
 				return { 0.6f, 1.0f, 0.62f };
+			case EntityKind::IceDuelist:
+				return { 0.8f, 0.94f, 1.0f };
+			case EntityKind::RimeArcher:
+				return { 0.58f, 0.78f, 1.0f };
+			case EntityKind::Veyra:
+				return { 1.0f, 1.0f, 1.0f };
+			case EntityKind::Apprentice:
+				return { 1.0f, 0.9f, 0.82f };
 			case EntityKind::GeodeBrute:
 				return { 1.0f, 0.72f, 0.42f };
 			case EntityKind::MirrorMoth:
@@ -174,6 +192,16 @@ namespace Game
 		constexpr float ProjectileClimb = 8.0f;
 		constexpr glm::vec3 SpearIce{ 0.32f, 0.72f, 1.3f };
 		constexpr float SpearLaneSize = 1.5f;
+		constexpr float SpearLead = 0.5f;
+		constexpr float SpearFuse = 0.15f;
+		constexpr float SpearSproutDelay = 0.05f;
+		constexpr float SpearBite = 0.16f;
+		constexpr float SpearWallReach = 1.6f;
+		constexpr float SpearStickSeconds = 0.5f;
+		constexpr float SpearSlope = 0.25f;
+		constexpr float SpearStrain = 0.1f;
+		constexpr float SpearAfterglow = 0.3f;
+		constexpr float SpearRecoilKick = 1.1f;
 		constexpr float SpearLaneSeconds = 2.8f;
 		constexpr float SpearLaneStep = 0.55f;
 		constexpr float SpikeRiftSeconds = 3.5f;
@@ -193,7 +221,7 @@ namespace Game
 		constexpr float NovaFrostFade = 0.8f;
 		constexpr float NovaMistInterval = 0.12f;
 		constexpr float NovaStompSeconds = 0.14f;
-		constexpr size_t MaxNovaSpikes = 48;
+		constexpr size_t MaxNovaSpikes = 96;
 		constexpr float DeathDissolveDelay = 0.9f;
 		constexpr float DeathDissolveSeconds = 1.4f;
 		constexpr float DownedDissolve = 0.35f;
@@ -269,6 +297,33 @@ namespace Game
 				return 0.42f;
 			case AbilityId::StormStrike:
 				return 0.3f;
+			case AbilityId::Eclipse:
+				return 0.55f;
+			default:
+				return 0.0f;
+			}
+		}
+
+		float BasicStop(AbilityId ability)
+		{
+			switch (ability)
+			{
+			case AbilityId::EmberFlare:
+			case AbilityId::DarkBolt:
+				return 0.035f;
+			default:
+				return 0.0f;
+			}
+		}
+
+		float BasicRecoil(AbilityId ability)
+		{
+			switch (ability)
+			{
+			case AbilityId::DarkBolt:
+				return -0.9f;
+			case AbilityId::EmberFlare:
+				return -0.5f;
 			default:
 				return 0.0f;
 			}
@@ -328,7 +383,13 @@ namespace Game
 
 		float FlightLift(AbilityId ability)
 		{
-			return ability == AbilityId::FrostSpear ? SpearHoldHeight : ability == AbilityId::PurpleFireball ? FireballHoldHeight : ability == AbilityId::ObsidianBlades ? ObsidianHoldHeight : ability == AbilityId::EmberBolt ? EmberFlightHeight : ProjectileHeight;
+			return ability == AbilityId::FrostSpear ? SpearHoldHeight : ability == AbilityId::PurpleFireball ? FireballHoldHeight : ability == AbilityId::ObsidianBlades ? ObsidianHoldHeight : CreditOf(ability) == AbilityId::Eclipse ? EclipseArcHeight : IsBasic(CreditOf(ability)) ? EmberFlightHeight : ProjectileHeight;
+		}
+
+		bool SpearSticks(float power)
+		{
+			const AbilityDef& spear = GetAbility(AbilityId::FrostSpear);
+			return spear.CastTime + power * (spear.ChargeTime - spear.CastTime) >= SpearStickSeconds - 0.01f;
 		}
 
 		float BladeFanAngle(float facing, uint32_t slot)
@@ -386,6 +447,19 @@ namespace Game
 				lighting.ContactShadow = 0.45f;
 				lighting.Grade = { .Saturation = 1.15f, .MidSaturation = 0.3f, .Shadows = { 0.92f, 0.96f, 1.1f }, .Highlights = { 1.06f, 1.01f, 0.92f } };
 			}
+			else if (map == MapKind::WakingShore)
+			{
+				lighting.SunDirection = { 0.9f, -0.52f, 0.34f };
+				lighting.SunColor = { 1.0f, 0.79f, 0.6f };
+				lighting.SunIntensity = 3.4f;
+				lighting.SkyColor = { 0.36f, 0.34f, 0.56f };
+				lighting.GroundColor = { 0.24f, 0.16f, 0.13f };
+				lighting.EmissionGi = 3.0f;
+				lighting.Floating = true;
+				lighting.Haze = { 0.13f, 0.085f, 0.15f };
+				lighting.ContactShadow = 0.45f;
+				lighting.Grade = { .Saturation = 1.12f, .MidSaturation = 0.25f, .Shadows = { 0.94f, 0.95f, 1.1f }, .Highlights = { 1.07f, 1.0f, 0.93f } };
+			}
 			else if (map == MapKind::Caldera)
 			{
 				lighting.SunDirection = { -0.35f, -1.0f, 0.55f };
@@ -418,7 +492,7 @@ namespace Game
 				lighting.Haze = { 0.3f, 0.31f, 0.48f };
 				lighting.Grade = { .MidSaturation = 0.08f, .Shadows = { 0.9f, 0.96f, 1.12f }, .Highlights = { 1.05f, 1.0f, 0.94f } };
 			}
-			else if (map == MapKind::FrozenLake)
+			else if (IsFrostMap(map))
 			{
 				lighting.SunDirection = { -0.72f, -0.66f, -0.2f };
 				lighting.SunColor = { 0.72f, 0.82f, 1.0f };
@@ -429,6 +503,23 @@ namespace Game
 				lighting.ContactShadow = 0.45f;
 				lighting.Lake.Active = true;
 				lighting.Grade = { .Saturation = 1.1f, .MidSaturation = 0.18f, .Shadows = { 0.9f, 0.99f, 1.1f }, .Highlights = { 1.0f, 1.0f, 1.0f } };
+				if (map == MapKind::RimeGorge)
+				{
+					lighting.SunDirection = { -0.5f, -0.78f, 0.38f };
+					lighting.SunIntensity = 1.7f;
+					lighting.SkyColor = { 0.1f, 0.17f, 0.27f };
+					lighting.Grade.Shadows = { 0.86f, 0.98f, 1.16f };
+				}
+				else if (map == MapKind::BlackIce)
+				{
+					lighting.SunDirection = { -0.3f, -0.55f, -0.78f };
+					lighting.SunColor = { 0.6f, 0.72f, 1.0f };
+					lighting.SunIntensity = 1.35f;
+					lighting.SkyColor = { 0.07f, 0.11f, 0.2f };
+					lighting.GroundColor = { 0.03f, 0.05f, 0.08f };
+					lighting.EmissionGi = 3.0f;
+					lighting.Grade.Shadows = { 0.84f, 0.95f, 1.2f };
+				}
 			}
 			return lighting;
 		}
@@ -439,6 +530,8 @@ namespace Game
 	{
 		m_SoloBots = 1 + std::random_device{}() % 3;
 		m_RunRules = app.GetSettings().Run;
+		if (app.GetLaunchOptions().PathPoints)
+			m_Client.SetPathPointsOverride(*app.GetLaunchOptions().PathPoints);
 		m_Characters = std::make_unique<CharacterLibrary>(app.GetWorldRenderer().GetModels());
 		m_Effects = std::make_unique<EffectSystem>(app.GetWorldRenderer().GetParticles());
 		m_Cosmetics = std::make_unique<CosmeticVisuals>(app.GetWorldRenderer().GetModels());
@@ -483,6 +576,7 @@ namespace Game
 				.Map = m_Config.Map,
 				.Rules = settings.Rules,
 				.Run = settings.Run,
+				.Shore = m_Config.Shore,
 			});
 			if (!m_Server->Start())
 			{
@@ -568,9 +662,16 @@ namespace Game
 		m_NovaFields.clear();
 		m_VoidWells.clear();
 		m_FireballBursts.clear();
+		m_EclipseBursts.clear();
+		m_EnergyStreams.clear();
+		m_EclipseRings.clear();
+		m_CometDust.clear();
+		m_Zones.clear();
 		m_CometChunks.clear();
 		m_Arcs.clear();
 		m_ArcFades.clear();
+		m_OrbFades.clear();
+		m_Impales.clear();
 		m_Shields.clear();
 		m_ShieldShards.clear();
 		m_Wards.clear();
@@ -586,6 +687,10 @@ namespace Game
 			m_App.GetGameAudio().Reset();
 			m_App.GetGameAudio().PlayEvent(AudioEvent::Travel);
 		}
+		const bool graduated = m_SeenMode == GameMode::Tutorial && session.Mode == GameMode::Hub;
+		if (graduated)
+			m_Client.FinishTutorial();
+		ResetShore();
 		m_SeenMode = session.Mode;
 		m_SeenMatch = MatchPhase::Countdown;
 		m_SeenCountdown = -1;
@@ -608,8 +713,12 @@ namespace Game
 		m_Client.TakeKills();
 		m_BannerTitle = GetMapDef(session.Map).Name;
 		m_BannerColor = WithAlpha(EliteGold);
-		if (session.Mode == GameMode::Hub)
-			m_BannerText = "The spellbook, the Caldera Gate and the Shard Rift await";
+		if (graduated)
+			m_BannerText = "The gate, the spellbook and the Path are open to you. Step up to the gate to play";
+		else if (session.Mode == GameMode::Tutorial)
+			m_BannerText = "Five small islands, five short lessons";
+		else if (session.Mode == GameMode::Hub)
+			m_BannerText = "Step up to the gate to play. The spellbook is on your left, the Path on your right";
 		else if (session.Mode == GameMode::Brawl)
 			m_BannerText = "Spellbrawl, " + std::to_string(session.Rules.Rounds) + " rounds. Pick three spells, then " + "outlast everyone";
 		else if (session.Mode == GameMode::Shardfall && UsesRooms(session.Run))
@@ -638,7 +747,7 @@ namespace Game
 			return;
 		}
 		else if (session.Mode == GameMode::Shardfall)
-			m_BannerText = session.Map != MapKind::ProvingHollow ? std::string(GetMapDef(session.Map).Description) : "Three acts of crystal waves, each ending at a guardian. You start with Ember Bolt and your first spellbook spell, and every level brings a card";
+			m_BannerText = session.Map != MapKind::ProvingHollow ? std::string(GetMapDef(session.Map).Description) : "Three acts of crystal waves, each ending at a guardian. You start with your basic spell and your first spellbook spell, and every level brings a card";
 		m_BannerTime = 4.0f;
 	}
 
@@ -691,7 +800,7 @@ namespace Game
 		if (m_Station)
 		{
 			const Station* station = level->FindStation(*m_Station);
-			const bool anywhere = *m_Station == StationKind::Spellbook;
+			const bool anywhere = GetStation(*m_Station).Main;
 			if (m_Client.GetSession().Mode != GameMode::Hub || (!anywhere && (!station || Length(station->Position - self->Position) > station->Radius + 2.0f)))
 				m_Station.reset();
 		}
@@ -729,7 +838,7 @@ namespace Game
 			UpdatePadAim();
 			HandleHotkeys();
 		}
-		if (const bool hold = m_Paused && m_Client.GetSession().Mode == GameMode::Shardfall; m_Client.GetState() == ClientState::InGame && hold != m_RunPauseSent)
+		if (const bool hold = (m_Paused || m_OffersOpen) && m_Client.GetSession().Mode == GameMode::Shardfall; m_Client.GetState() == ClientState::InGame && hold != m_RunPauseSent)
 		{
 			m_Client.PauseRun(hold);
 			m_RunPauseSent = hold;
@@ -782,6 +891,8 @@ namespace Game
 		UpdateEffects(dt * m_Chrono.World);
 		UpdateFeedback(dt);
 		UpdateRunFeel(dt);
+		UpdateGates(dt);
+		UpdateShore(dt);
 		UpdateDanger(dt);
 		UpdateWonders();
 		UpdateMatchFeedback(dt);
@@ -858,6 +969,7 @@ namespace Game
 	void SessionState::UpdatePortals(float dt)
 	{
 		m_HintTime = std::max(m_HintTime - dt, 0.0f);
+		m_ManaShort = std::max(m_ManaShort - dt * 1.6f, 0.0f);
 		m_Fade = std::max(m_Fade - dt / 0.35f, 0.0f);
 		if (m_Client.GetTeleportCount() != m_SeenTeleports)
 		{
@@ -967,6 +1079,13 @@ namespace Game
 			}
 			else if (m_Station && !m_Paused)
 				m_Station.reset();
+			else if (!m_Paused && (m_OffersOpen || m_GrimoireOpen || m_ActMapOpen || m_MerchantOpen))
+			{
+				m_OffersOpen = false;
+				m_GrimoireOpen = false;
+				m_ActMapOpen = false;
+				m_MerchantOpen = false;
+			}
 			else if (choosing && m_LoadoutOpen && !m_Paused)
 				m_LoadoutOpen = false;
 			else
@@ -1034,7 +1153,8 @@ namespace Game
 			m_GrimoireOpen = !m_GrimoireOpen;
 			m_MerchantOpen = m_MerchantOpen && !m_GrimoireOpen;
 		}
-		const bool interact = controls.Pressed(Action::Interact, { true, true, pad });
+		const bool pressed = controls.Pressed(Action::Interact, { true, true, pad });
+		const bool interact = pressed && !(sessionMode == GameMode::Shardfall && EnterGate()) && !EnterShoreGate();
 		if (interact && sessionMode == GameMode::Shardfall && m_MerchantRoom != UINT32_MAX)
 		{
 			m_MerchantOpen = !m_MerchantOpen;
@@ -1062,11 +1182,36 @@ namespace Game
 			}
 		if (m_App.GetSettings().EmoteStage != 0)
 			m_Aim = AngleOf(Vec2(0.4f, -1.0f));
-		if (m_App.GetSettings().SwordStage)
+		if (m_App.GetSettings().RiftStage && !m_Station && m_Client.GetSession().Mode == GameMode::Hub && m_Time > 1.0f)
+		{
+			m_Station = m_App.GetSettings().RiftStage == 2 ? StationKind::Path : StationKind::CalderaGate;
+			m_GateMode = m_App.GetSettings().RiftStage == 3 ? 1 : 0;
+		}
+		if (m_App.GetSettings().BasicStage)
 		{
 			m_Aim = AngleOf(Vec2(-1.0f, 0.12f));
 			m_AimDistance = 3.0f;
+			if (const EntityState* self = m_Client.FindEntity(m_Client.GetPlayerNetId()))
+			{
+				const EntityState* held = m_Client.FindEntity(m_BasicStageTarget);
+				float nearest = held && !held->Has(EntityFlags::Dead) ? -1.0f : BasicStageSight * BasicStageSight;
+				if (nearest < 0.0f)
+				{
+					m_Aim = AngleOf(held->Position - self->Position);
+					m_AimDistance = Length(held->Position - self->Position);
+				}
+				for (const EntityState& other : m_Client.GetEntities())
+					if (const float gap = LengthSquared(other.Position - self->Position); (other.Kind == EntityKind::Dummy || m_Client.IsHostile(other)) && !other.Has(EntityFlags::Dead) && gap < nearest)
+					{
+						nearest = gap;
+						m_Aim = AngleOf(other.Position - self->Position);
+						m_AimDistance = std::sqrt(gap);
+						m_BasicStageTarget = other.NetId;
+					}
+			}
 		}
+		if (m_App.GetSettings().OpenPanel == 3 && !m_Station && m_Client.GetSession().Mode == GameMode::Hub && m_Time > 1.0f)
+			m_Station = StationKind::Spellbook;
 		if (m_App.GetSettings().AshlingStage)
 		{
 			const bool east = int32_t(m_AshlingStageClock / AshlingStageCycle) % 2 != 0;
@@ -1123,8 +1268,16 @@ namespace Game
 		input.Buttons |= std::exchange(m_LatchedButtons, uint8_t(0));
 		if ((m_App.GetSettings().ChronoStage == 1 && m_Client.GetSession().Mode != GameMode::Brawl) || m_App.GetSettings().ChronoStage == 3)
 			ChronoStageInput(input);
-		if (m_App.GetSettings().SwordStage && std::fmod(m_SwordStageClock, SwordStageCycle) < SwordStageHold)
+		if (m_App.GetSettings().FireStage == 6 && m_Client.GetTraits().Skills[1].Ability == AbilityId::FrostSpear && std::fmod(m_Time, 3.0f) < 1.9f)
 			input.Buttons |= uint8_t(InputButton::Skill1);
+		if (m_App.GetSettings().BasicStage)
+		{
+			const float reach = m_Client.GetTraits().Skills[0].Ability == AbilityId::CrystalSword ? 2.0f : 3.8f;
+			if (m_AimDistance > reach)
+				input.Move = FromAngle(m_Aim);
+			if (m_App.GetSettings().FireStage != 6 && m_AimDistance < reach + 2.0f && std::fmod(m_BasicStageClock, BasicStageCycle) < BasicStageHold)
+				input.Buttons |= uint8_t(InputButton::Primary);
+		}
 		if (m_App.GetSettings().ShadeStage)
 		{
 			const float phase = std::fmod(m_ShadeStageClock, ShadeStageCycle);
@@ -1169,8 +1322,13 @@ namespace Game
 				return;
 			m_Hint = "No spell on " + SlotKey(slot) + " yet";
 		}
-		else if (state.Mana + 1e-3f < skill.ManaCost)
+		else if (state.Mana + 1e-3f < skill.ManaCost && m_Client.GetTraits().BloodRate <= 0.0f)
+		{
 			m_Hint = std::string("Not enough mana for ") + GetAbility(skill.Ability).Name;
+			if (m_ManaShort < 0.5f)
+				m_App.GetGameAudio().PlayUi(Cue::ManaEnd, 0.45f, 0.6f);
+			m_ManaShort = 1.0f;
+		}
 		else
 			return;
 		m_HintTime = 1.6f;
@@ -1298,14 +1456,14 @@ namespace Game
 		}
 		m_CameraPlaced = true;
 
+		if (m_App.GetSettings().FireStage == 6 && m_Client.GetTraits().Skills[1].Ability != AbilityId::FrostSpear && std::fmod(m_Time, 1.0f) < dt)
+			m_Client.PickBrawlSpell(0, AbilityId::FrostSpear);
 		if (m_App.GetSettings().FireStage != 0)
-			m_ZoomTarget = m_Zoom = m_App.GetSettings().FireStage >= 2 ? 1.0f : CameraZoomMin;
-		if (m_App.GetSettings().SwordStage)
+			m_ZoomTarget = m_Zoom = m_App.GetSettings().FireStage >= 2 && m_App.GetSettings().FireStage != 6 ? 1.0f : CameraZoomMin;
+		if (m_App.GetSettings().BasicStage)
 		{
-			m_ZoomTarget = m_Zoom = CameraZoomMin;
-			m_SwordStageClock += dt;
-			if (m_Client.GetTraits().Skills[1].Ability != AbilityId::CrystalSword && std::fmod(m_SwordStageClock, 1.0f) < dt)
-				m_Client.PickBrawlSpell(0, AbilityId::CrystalSword);
+			m_ZoomTarget = m_Zoom = 0.8f;
+			m_BasicStageClock += dt;
 		}
 		if (m_App.GetSettings().ShadeStage)
 		{
@@ -1342,6 +1500,11 @@ namespace Game
 		{
 			eye = { (*shot)[0], (*shot)[1], (*shot)[2] };
 			focus = { (*shot)[3], (*shot)[4], (*shot)[5] };
+			if (m_App.GetSettings().ShotRelative)
+			{
+				eye += m_CameraTarget;
+				focus += m_CameraTarget;
+			}
 		}
 		const float far = m_Overview ? 600.0f : 200.0f;
 		glm::mat4 projection = glm::perspectiveLH_ZO(glm::radians(CameraFov), aspect, CameraNear, far);
@@ -1439,7 +1602,7 @@ namespace Game
 			const auto height = [this](const glm::vec2& point) { return GroundHeight(Vec2(point.x, point.y)); };
 			m_Effects->Impact(AbilityId::Eruption, spot(-3.4f, 1.2f), 0.0f, 1.0f, SkillColor(AbilityId::Eruption), 11u, height);
 			m_Effects->Impact(AbilityId::CrystalRain, spot(3.4f, 1.2f), 0.0f, 1.0f, SkillColor(AbilityId::CrystalRain), 12u, height);
-			m_Effects->Impact(AbilityId::Firebomb, spot(0.0f, -3.2f), 0.0f, 1.0f, SkillColor(AbilityId::Firebomb), 13u, height);
+			m_Effects->Impact(AbilityId::AshlingBlast, spot(0.0f, -3.2f), 0.0f, 1.0f, SkillColor(AbilityId::AshlingBlast), 13u, height);
 		}
 		UpdateSpikeShards(dt);
 		for (SpikeRuin& ruin : m_SpikeRuins)
@@ -1482,12 +1645,21 @@ namespace Game
 				SpikeMoments(fx, entity, clocked);
 				FireballMoments(fx, entity, clocked);
 				ObsidianMoments(fx, entity, clocked);
+				EclipseMoments(fx, entity, clocked);
 				SwordMoments(fx, entity, clocked);
 			}
 			if (entity.Kind == EntityKind::Player)
 				ShadeMoments(fx, entity, inserted, dt);
 			if (IsFighterKind(entity.Kind))
 				ShieldMoments(entity, dt);
+			if (entity.Kind == EntityKind::Veyra)
+				WardMoments(entity, dt);
+			if (!inserted && IsFighterKind(entity.Kind) && entity.Has(EntityFlags::Staggered) && !fx.Last.Has(EntityFlags::Staggered))
+			{
+				const glm::vec3 chest = Ground(entity.Position, BarHeight(entity) * 0.55f);
+				m_Effects->Burst(Fx::ShieldShatter, chest, glm::vec3(0.0f, 1.0f, 0.0f), 1.2f);
+				m_Effects->AirShockwave(chest, 1.6f, 0.34f, 0.08f, 0.2f);
+			}
 			if (!inserted && entity.Kind == EntityKind::GeodeBrute && entity.Has(EntityFlags::Shattered) && !fx.Last.Has(EntityFlags::Shattered))
 			{
 				const glm::vec3 chest = Ground(entity.Position, 1.0f);
@@ -1560,6 +1732,10 @@ namespace Game
 				fx.FlashColor = glm::vec3(1.0f);
 				fx.Hurt = true;
 			}
+			if (inserted && entity.Kind == EntityKind::Effect && AbilityOf(entity) == AbilityId::SpearPin)
+				PinSpear(entity);
+			if (entity.Kind == EntityKind::Effect && AbilityOf(entity) == AbilityId::FrostRift)
+				RiftMoments(fx, entity, inserted ? 0 : uint8_t(fx.Last.Charge & ~entity.Charge));
 			fx.LastHealth = entity.Health;
 			fx.Last = entity;
 			fx.Seen = true;
@@ -1574,8 +1750,6 @@ namespace Game
 		m_ShadeWas = shaded;
 		for (const HitEvent& hit : m_Client.GetNewHits())
 		{
-			if (hit.Ability == uint8_t(AbilityId::PerfectDodge))
-				continue;
 			if (const auto summon = m_Fx.find(hit.Target); summon != m_Fx.end() && summon->second.Last.Kind == EntityKind::Ashling)
 				continue;
 			if (hit.Warded)
@@ -1601,6 +1775,10 @@ namespace Game
 			const bool sword = hit.Ability < uint8_t(AbilityId::Count) && CreditOf(AbilityId(hit.Ability)) == AbilityId::CrystalSword;
 			if (hit.Ability == uint8_t(AbilityId::EarthSpike))
 				SkewerHit(hit);
+			if (hit.Ability == uint8_t(AbilityId::FrostSpear))
+				PierceHit(hit);
+			if (hit.Ability == uint8_t(AbilityId::Eclipse))
+				EclipseHit(hit);
 			const auto it = m_Fx.find(hit.Target);
 			if (it != m_Fx.end())
 			{
@@ -1623,7 +1801,9 @@ namespace Game
 				StrikeBlade(hit);
 			else if (sword)
 				SwordHit(hit);
-			else
+			else if (hit.Ability == uint8_t(AbilityId::DarkBolt) || hit.Ability == uint8_t(AbilityId::DarkField))
+				m_Effects->Burst(Fx::DarkStrike, point, glm::vec3(0.0f, 1.0f, 0.0f), hit.Ability == uint8_t(AbilityId::DarkBolt) ? 1.0f : 0.5f);
+			else if (hit.Ability >= uint8_t(AbilityId::Count) || CreditOf(AbilityId(hit.Ability)) != AbilityId::DarkBolt)
 				m_Effects->Burst(HitFor(hit.Damages), point, glm::vec3(0.0f, 1.0f, 0.0f), hit.Critical ? 1.4f : 1.0f);
 			if (hit.Critical)
 				m_Effects->Burst(Fx::Critical, point);
@@ -1643,7 +1823,7 @@ namespace Game
 			}
 			else if (IsCrawlerKind(fx.Last.Kind))
 				m_Crawlers->Vanish(fx.Last, fx.SinceHit < KillWindow, *m_Effects);
-			else if (fx.SinceHit < KillWindow && m_Characters->ForEnemy(fx.Last.Kind))
+			else if (fx.SinceHit < KillWindow && m_Characters->ForEnemy(fx.Last.Kind) && !(fx.Last.Kind == EntityKind::Veyra && m_Client.GetStatus().Run.Phase == RunPhase::Act))
 			{
 				m_Corpses.push_back({ fx.Last, fx.Animator });
 				m_Corpses.back().Entity.Flags |= uint16_t(EntityFlags::Dead);
@@ -1653,12 +1833,38 @@ namespace Game
 			{
 				const AbilityId ability = AbilityOf(fx.Last);
 				const bool spear = ability == AbilityId::FrostSpear;
+				const float power = spear ? fx.Last.GetChargePower() : 0.0f;
+				const bool sticks = spear && SpearSticks(power);
 				glm::vec3 point = ProjectilePoint(fx.Last);
+				if (const std::optional<SpearFall> fall = SpearDescent(fx.Last))
+					point = fall->Tip;
+				if (ability == AbilityId::DarkBolt)
+					m_OrbFades.push_back(DarkOrb(fx.Last, point, fx.Age));
 				if (ability == AbilityId::ArcLightning)
 				{
 					m_ArcFades.push_back(EndArc(it->first, fx.Last));
 					m_Arcs.erase(it->first);
 					point = m_ArcFades.back().End;
+				}
+				bool landed = false;
+				if ((IsBasic(CreditOf(ability)) && ability != AbilityId::DarkBolt) || spear)
+				{
+					const Vec2 heading = FromAngle(fx.Last.Facing);
+					float nearest = BasicLandReach;
+					for (const EntityState& other : m_Client.GetEntities())
+					{
+						if ((other.Kind != EntityKind::Player && other.Kind != EntityKind::Dummy && !IsEnemyKind(other.Kind)) || other.Owner == fx.Last.Owner || other.Has(EntityFlags::Dead))
+							continue;
+						const Vec2 offset = other.Position - fx.Last.Position;
+						const float along = offset.x * heading.x + offset.y * heading.y;
+						const float across = std::abs(offset.x * heading.y - offset.y * heading.x);
+						if (along < -0.5f || along >= nearest || across > 0.9f)
+							continue;
+						nearest = along;
+						landed = true;
+						const Vec2 at = other.Position - heading * 0.3f;
+						point = glm::vec3(at.x, point.y, at.y);
+					}
 				}
 				const auto bodyNear = [&](const EntityState& other) { return (other.Kind == EntityKind::Player || other.Kind == EntityKind::Dummy) && other.Owner != fx.Last.Owner && !other.Has(EntityFlags::Dead) && LengthSquared(other.Position - fx.Last.Position) < 0.8f; };
 				const bool struck = ability == AbilityId::ObsidianBlades && ((fx.BladeStruck >= 0.0f && fx.Age - fx.BladeStruck < 0.1f) || std::any_of(m_Client.GetEntities().begin(), m_Client.GetEntities().end(), bodyNear));
@@ -1667,14 +1873,16 @@ namespace Game
 					if (!struck)
 						FadeBlade(fx, point);
 				}
+				else if (sticks)
+					ImpaleSpear(fx.Last, point, landed);
 				else if (const std::optional<Fx> impact = ProjectileImpactFor(ability))
-					m_Effects->Burst(*impact, point, glm::vec3(0.0f, 1.0f, 0.0f), spear ? 0.6f + 0.4f * fx.Last.GetScale() : 1.0f);
-				if (spear)
-					m_Effects->Impact(ability, Ground(fx.Last.Position), fx.Last.Facing, fx.Last.GetScale(), SpearIce, fx.Last.NetId, [this](const glm::vec2& point) { return GroundHeight(Vec2(point.x, point.y)); });
+					m_Effects->Burst(*impact, point, glm::vec3(0.0f, 1.0f, 0.0f), spear ? 0.6f + 0.4f * fx.Last.GetScale() : ability == AbilityId::EmberFlare ? 1.25f : ability == AbilityId::EmberBolt ? 0.75f : 1.0f);
+				if (ability == AbilityId::EmberFlare)
+					Rumble(point, 0.16f, fx.Last.Owner);
 				if (const auto path = m_SpearPaths.find(it->first); path != m_SpearPaths.end())
 				{
 					path->second.Last = fx.Last.Position;
-					m_Effects->Mark(FrostLane(path->second), SpearLaneSeconds, 0.01f, 1.0f, 1.0f, 0.25f, 1.2f);
+					m_Effects->Mark(FrostLane(path->second), SpearLaneSeconds, 0.0f, 1.0f, 1.0f, 0.25f, 1.2f);
 					m_SpearPaths.erase(path);
 				}
 			}
@@ -1714,6 +1922,17 @@ namespace Game
 			const auto [it, inserted] = m_ProjectileHeights.try_emplace(entity.NetId, Flight{ LaunchHeight(entity), true });
 			Flight& flight = it->second;
 			flight.Seen = true;
+			if (AbilityOf(entity) == AbilityId::FrostSpear)
+			{
+				if (inserted || std::abs(AngleBetween(flight.Facing, entity.Facing)) > 0.3f)
+				{
+					flight.Launch = flight.Height;
+					flight.Span = std::max(UnpackReach(entity.Ward), 0.5f);
+					flight.Facing = entity.Facing;
+				}
+				flight.Height = SpearDescent(entity).value_or(SpearFall{}).Tip.y;
+				continue;
+			}
 			if (inserted || IsOpenAir(entity.Position))
 				continue;
 			const float target = GroundHeight(entity.Position) + FlightLift(AbilityOf(entity));
@@ -1728,6 +1947,17 @@ namespace Game
 		std::erase_if(m_Arcs, [this](const auto& item) { return !m_Fx.contains(item.first); });
 		for (ArcFade& fade : m_ArcFades)
 			fade.Age += dt;
+		for (DarkOrbLook& orb : m_OrbFades)
+		{
+			orb.Age += dt;
+			orb.Time += dt;
+			orb.Ground += orb.Forward * (3.0f * std::exp(-9.0f * orb.Fade) * dt);
+			const float before = orb.Fade;
+			orb.Fade += dt / DarkFadeSeconds;
+			if (before < DarkPinch && orb.Fade >= DarkPinch)
+				m_Effects->Burst(Fx::DarkSnuff, orb.Ground + glm::vec3(0.0f, DarkOrbLift, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), orb.Scale);
+		}
+		std::erase_if(m_OrbFades, [](const DarkOrbLook& orb) { return orb.Fade >= 1.0f; });
 		for (BladeSlash& slash : m_BladeSlashes)
 			slash.Age += dt;
 		std::erase_if(m_BladeSlashes, [](const BladeSlash& slash) { return slash.Age >= ObsidianSlashSeconds; });
@@ -1741,6 +1971,7 @@ namespace Game
 		}
 		std::erase_if(m_BladeFades, [](const BladeFade& fade) { return fade.Age >= (fade.Stuck ? ObsidianStickSeconds : ObsidianFadeSeconds); });
 		UpdateSwordDebris(dt);
+		UpdateImpales(dt);
 		std::erase_if(m_ArcFades, [](const ArcFade& fade) { return fade.Age >= std::max(ArcFadeSeconds, ArcSparkSeconds); });
 		for (auto& [netId, body] : m_BodyHeights)
 			body.Seen = false;
@@ -1793,6 +2024,8 @@ namespace Game
 			}
 		}
 		std::erase_if(m_BodyHeights, [](const auto& item) { return !item.second.Seen; });
+		UpdateEnergyStreams(dt);
+		UpdateEclipseRings(dt);
 		UpdateAnimators(dt);
 		EmitContinuous(dt);
 		m_Effects->EndFrame();
@@ -1828,8 +2061,48 @@ namespace Game
 
 	glm::vec3 SessionState::ProjectilePoint(const EntityState& entity) const
 	{
+		if (const std::optional<SpearFall> fall = SpearDescent(entity))
+			return fall->Tip - SpearForward(entity.Facing, fall->Pitch) * SpearLead;
 		const auto it = m_ProjectileHeights.find(entity.NetId);
 		return { entity.Position.x, it != m_ProjectileHeights.end() ? it->second.Height : GroundHeight(entity.Position) + ProjectileHeight, entity.Position.y };
+	}
+
+	std::optional<SessionState::SpearFall> SessionState::SpearDescent(const EntityState& entity) const
+	{
+		const Level* level = m_Client.GetLevel();
+		if (!level || AbilityOf(entity) != AbilityId::FrostSpear)
+			return std::nullopt;
+		constexpr float Behind = 0.3f;
+		const Vec2 heading = FromAngle(entity.Facing);
+		const float left = UnpackReach(entity.Ward);
+		const float probe = Behind + left + 0.8f;
+		const Vec2 back = entity.Position - heading * Behind;
+		const float wall = CastSegment(*level, back, back + heading * probe, Block::Projectiles);
+		const auto it = m_ProjectileHeights.find(entity.NetId);
+		const bool known = it != m_ProjectileHeights.end() && it->second.Span > 0.0f;
+		const float launch = known ? it->second.Launch : LaunchHeight(entity);
+		const float span = known ? it->second.Span : std::max(left, 0.5f);
+		SpearFall fall;
+		fall.Walled = wall < 1.0f;
+		const float goal = fall.Walled ? std::max(wall * probe - Behind, 0.0f) : left + SpearLead;
+		fall.Point = entity.Position + heading * (fall.Walled ? goal - 0.25f : goal);
+		fall.Left = std::max(goal - SpearLead, 0.0f);
+		fall.Lands = fall.Walled || (!IsOpenAir(fall.Point) && IsSpellGround(*level, m_Client.GetPredictedArena(), fall.Point));
+		float floor = launch;
+		if (const float share = std::clamp((left + SpearLead - goal) / span, 0.0f, 1.0f); fall.Lands && share < 0.9f)
+			floor = launch + std::clamp((GroundHeight(fall.Point) + SpearHoldHeight - launch) / (1.0f - share), -SpearSlope * span, SpearSlope * span);
+		const auto at = [&](float ahead)
+		{
+			const Vec2 point = entity.Position + heading * ahead;
+			const float share = std::clamp((left + SpearLead - ahead) / span, 0.0f, 1.0f);
+			const float line = glm::mix(floor, launch, share);
+			return glm::vec3(point.x, IsOpenAir(point) ? line : std::max(line, GroundHeight(point) + 0.35f), point.y);
+		};
+		fall.Tip = at(std::min(SpearLead, fall.Walled ? goal + 0.25f : goal));
+		fall.Goal = at(goal);
+		fall.Pitch = -std::atan((launch - floor) / span);
+		fall.Lands &= fall.Walled || fall.Goal.y - GroundHeight(fall.Point) < SpearHoldHeight + 0.8f;
+		return fall;
 	}
 
 	glm::vec3 SessionState::EffectColor(const EntityState& entity) const
@@ -1901,10 +2174,71 @@ namespace Game
 		}
 	}
 
+	void SessionState::LingerAppeared(const EntityState& entity)
+	{
+		const Element element = Element(std::min<uint32_t>(entity.Tag & 0xFu, uint32_t(Element::Count) - 1u));
+		const bool grows = (entity.Tag & 0x10u) != 0;
+		const float life = float(entity.Charge) * 0.05f;
+		const float radius = entity.GetScale();
+		const glm::vec3 ground = Ground(entity.Position);
+		GroundDecal patch;
+		patch.Center = ground;
+		patch.Extent = glm::vec2(radius * 1.05f);
+		patch.Depth = 0.6f;
+		patch.Roughness = 0.95f;
+		patch.Params = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+		patch.Seed = entity.NetId ^ 0x7F4A7C15u;
+		float cooling = 0.0f;
+		switch (element)
+		{
+		case Element::Fire:
+			patch.Shape = DecalShape::Scorch;
+			patch.Color = glm::vec4(0.5f, 0.17f, 0.04f, 1.0f);
+			patch.Tint = glm::vec4(0.045f, 0.032f, 0.026f, 0.5f);
+			cooling = 0.35f;
+			break;
+		case Element::Cold:
+			patch.Shape = DecalShape::Frost;
+			patch.Color = glm::vec4(0.25f, 0.45f, 0.75f, 0.25f);
+			patch.Tint = glm::vec4(0.78f, 0.88f, 1.0f, 0.38f);
+			patch.Roughness = 0.35f;
+			break;
+		case Element::Lightning:
+			patch.Shape = DecalShape::Scorch;
+			patch.Color = glm::vec4(0.22f, 0.17f, 0.55f, 1.0f);
+			patch.Tint = glm::vec4(0.03f, 0.03f, 0.04f, 0.45f);
+			cooling = 0.4f;
+			break;
+		case Element::Poison:
+			patch.Shape = DecalShape::Scorch;
+			patch.Color = glm::vec4(0.2f, 0.45f, 0.08f, 1.0f);
+			patch.Tint = glm::vec4(0.05f, 0.07f, 0.03f, 0.5f);
+			cooling = 0.5f;
+			break;
+		default:
+			patch.Shape = DecalShape::Scorch;
+			patch.Color = glm::vec4(0.0f);
+			patch.Tint = glm::vec4(0.09f, 0.075f, 0.065f, 0.4f);
+			patch.Params = glm::vec4(0.0f);
+			break;
+		}
+		const float grown = grows ? std::min(1.0f + 0.25f * life / 0.5f, 2.0f) : 1.0f;
+		m_Effects->Mark(patch, life + 0.6f, 0.15f, 0.85f, grown, grows ? life : 0.3f, cooling);
+		m_Zones.push_back({ .Position = ground + glm::vec3(0.0f, 0.04f, 0.0f), .Radius = radius, .Grow = grown, .Life = life, .Key = entity.NetId, .Damages = element });
+	}
+
 	void SessionState::CometLanded(const glm::vec3& ground, float radius, float scale, uint32_t seed)
 	{
-		m_Effects->CometCrater(ground, radius);
-		m_FireballBursts.push_back({ .Ground = ground, .Radius = radius, .Seed = seed, .Comet = true });
+		constexpr float DustMemory = 2.5f;
+		constexpr float DustReach = 6.0f;
+		std::erase_if(m_CometDust, [this](const std::pair<glm::vec3, float>& dust) { return m_Time - dust.second > DustMemory || m_Time < dust.second; });
+		float crowd = 0.0f;
+		for (const auto& [place, time] : m_CometDust)
+			crowd += (1.0f - (m_Time - time) / DustMemory) * (1.0f - std::min(glm::distance(place, ground) / DustReach, 1.0f));
+		m_CometDust.push_back({ ground, m_Time });
+		const float smoke = std::clamp((scale < 0.9f ? 0.6f : 1.0f) / (1.0f + 0.8f * crowd), 0.2f, 1.0f);
+		m_Effects->CometCrater(ground, radius, smoke);
+		m_FireballBursts.push_back({ .Ground = ground, .Radius = radius, .Seed = seed, .Comet = true, .Smoke = smoke });
 		const auto unit = [seed](uint32_t index)
 		{
 			uint32_t x = seed * 0x9E3779B1u + index * 0x85EBCA77u + 0x27D4EB2Fu;
@@ -1996,43 +2330,6 @@ namespace Game
 	glm::vec3 SessionState::HandOf(const EntityState& body) const
 	{
 		return BodyBase(body, 1.0f) + Heading(body.Facing) * 0.35f + Heading(body.Facing - HalfPi) * 0.25f;
-	}
-
-	std::optional<glm::vec3> SessionState::LobPoint(const EntityState& entity, float age) const
-	{
-		const AbilityId ability = AbilityOf(entity);
-		const uint32_t index = ability == AbilityId::FirebombSkip ? 1u : ability == AbilityId::FirebombSkip2 ? 2u : 0u;
-		const float first = GetAbility(AbilityId::Firebomb).ImpactDelay;
-		const float hop = GetAbility(AbilityId::FirebombSkip).ImpactDelay - first;
-		const float start = index == 0 ? 0.0f : first + hop * float(index - 1);
-		const float end = index == 0 ? first : first + hop * float(index);
-		if (age < start || age >= end)
-			return std::nullopt;
-		const float t = (age - start) / (end - start);
-		const glm::vec3 target = Ground(entity.Position, 0.22f);
-		glm::vec3 from = Ground(entity.Position - FromAngle(entity.Facing) * FirebombSkipDistance, 0.22f);
-		float height = 0.85f;
-		if (index == 0)
-		{
-			const auto origin = m_Lobs.find(entity.NetId);
-			from = origin != m_Lobs.end() ? origin->second : target - Heading(entity.Facing) * 4.0f + glm::vec3(0.0f, 0.8f, 0.0f);
-			height = 1.3f + 0.12f * glm::length(target - from);
-		}
-		return glm::mix(from, target, t) + glm::vec3(0.0f, height * 4.0f * t * (1.0f - t), 0.0f);
-	}
-
-	void SessionState::DrawLob(WorldRenderer& renderer, const EntityState& entity, float age) const
-	{
-		const std::optional<glm::vec3> position = LobPoint(entity, age);
-		if (!position)
-			return;
-		const glm::vec3 ground = Ground(entity.Position);
-		renderer.Draw(MeshKind::Sphere, *position, glm::vec3(0.2f), { 0.11f, 0.085f, 0.075f }, m_Time * 7.0f, 0.15f, ground.y);
-		renderer.DrawTrail(uint64_t(entity.NetId) | (23ull << 40), *position, LobTrail());
-		const glm::vec3 fuse = *position + glm::vec3(0.0f, 0.23f, 0.0f);
-		DrawGlow(renderer, *position, 0.62f, { 0.55f, 0.17f, 0.04f });
-		DrawGlow(renderer, fuse, 0.42f, { 1.7f, 0.65f, 0.16f });
-		DrawStar(renderer, fuse, 0.2f + 0.07f * std::sin(m_Time * 41.0f + float(entity.NetId)), { 3.0f, 1.9f, 0.65f }, m_Time * 9.0f);
 	}
 
 	void SessionState::DrawThunder(WorldRenderer& renderer, const EntityState& entity, float age, bool pending) const
@@ -2478,7 +2775,7 @@ namespace Game
 			fx.SwordSwing = variant;
 			fx.SwordConfirmed = false;
 			const int8_t slot = self.CastSlot;
-			fx.SwordWindup = local && slot >= 0 ? SwingWindup(m_Client.GetTraits().Skills[size_t(slot)], variant) : GetAbility(variant).CastTime * (m_Client.FindPlayer(entity.Owner) && HasCard(m_Client.FindPlayer(entity.Owner)->Cards, CardId::ColossusBlade) ? ColossusPace : 1.0f);
+			fx.SwordWindup = local && slot >= 0 ? ComboWindup(m_Client.GetTraits().Skills[size_t(slot)], variant) : GetAbility(variant).CastTime * (m_Client.FindPlayer(entity.Owner) && HasCard(m_Client.FindPlayer(entity.Owner)->Cards, CardId::ColossusBlade) ? ColossusPace : 1.0f);
 		}
 		else if (!swinging && phase == SwordPhase::Windup)
 		{
@@ -2721,7 +3018,7 @@ namespace Game
 			if (piece.Age >= piece.Life && !piece.Burst)
 			{
 				piece.Burst = true;
-				m_Effects->Burst(Fx::SwordFade, piece.Position, glm::vec3(0.0f, 1.0f, 0.0f), 0.6f);
+				m_Effects->Burst(piece.Ice ? Fx::ShardChip : Fx::SwordFade, piece.Position, glm::vec3(0.0f, 1.0f, 0.0f), 0.6f);
 			}
 		}
 		std::erase_if(m_SwordPieces, [](const SwordPiece& piece) { return piece.Age >= piece.Life + SwordPieceFade; });
@@ -2744,6 +3041,11 @@ namespace Game
 			const glm::vec3 axis = Turn(piece.Heading, piece.Axis, piece.Angle);
 			const glm::vec3 helper = std::abs(axis.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
 			const float fade = std::clamp((piece.Age - piece.Life) / SwordPieceFade, 0.0f, 1.0f);
+			if (piece.Ice)
+			{
+				DrawIceSliver(renderer, m_SpellMeshes, { .Center = piece.Position, .Forward = axis, .Size = piece.Size, .Glow = 0.3f * std::exp(-piece.Age * 4.0f), .Dissolve = fade, .Ground = GroundHeight(Vec2(piece.Position.x, piece.Position.z)), .Variant = piece.Variant }, piece.Seed);
+				continue;
+			}
 			CrystalShardLook look;
 			look.Center = piece.Position;
 			look.Axis = axis;
@@ -2769,12 +3071,17 @@ namespace Game
 			look.Up = Turn(glm::normalize(glm::cross(spire.Axis, helper)), spire.Axis, spire.Yaw);
 			look.Cluster = spire.Cluster;
 			look.Size = spire.Size * pop * growth;
-			look.Glow = 0.25f + 0.75f * std::exp(-age * 5.0f);
+			look.Glow = (0.25f + 0.75f * std::exp(-age * 5.0f));
 			look.Fade = glm::smoothstep(0.45f, 1.0f, age / spire.Life);
 			look.Ground = spire.Base.y;
 			look.Variant = spire.Variant;
 			DrawCrystalShard(renderer, m_SpellMeshes, look, spire.Seed);
 		}
+		for (const EnergyStream& stream : m_EnergyStreams)
+			DrawEnergyArc(renderer, StreamArc(stream), stream.Seed);
+		for (const EclipseRing& ring : m_EclipseRings)
+			if (ring.Lit >= 0.0f)
+				DrawEclipseClose(renderer, ring.Look, ring.Close, glm::smoothstep(0.0f, EclipseFillSeconds * ring.Pace, ring.Lit), 1.0f - glm::smoothstep(0.0f, EclipseRingFade, ring.Gone));
 	}
 
 	void SessionState::EruptCrystals(const EntityState& strike)
@@ -3092,8 +3399,15 @@ namespace Game
 
 	void SessionState::OnEntityAppeared(const EntityState& entity)
 	{
+		if (entity.Kind == EntityKind::Effect && AbilityOf(entity) == AbilityId::RuneZone)
+		{
+			LingerAppeared(entity);
+			return;
+		}
 		if (entity.Kind == EntityKind::Projectile && AbilityOf(entity) == AbilityId::ArcLightning)
 			m_Arcs[entity.NetId] = ArcStart(entity);
+		if (const float recoil = entity.Kind == EntityKind::Projectile && entity.Owner != NoPlayer && entity.Owner == m_Client.GetPlayerId() ? BasicRecoil(AbilityOf(entity)) : 0.0f; recoil != 0.0f)
+			m_KickSpeed += glm::vec2(std::cos(entity.Facing), std::sin(entity.Facing)) * recoil;
 		if (entity.Kind == EntityKind::Ashling)
 		{
 			if (!entity.Has(EntityFlags::Dead))
@@ -3124,12 +3438,6 @@ namespace Game
 		}
 		if (entity.Kind == EntityKind::Effect && !entity.Has(EntityFlags::Pending) && AbilityOf(entity) == AbilityId::EarthSpike)
 			EruptSpike(entity);
-		if (entity.Kind == EntityKind::Effect && entity.Has(EntityFlags::Pending) && AbilityOf(entity) == AbilityId::Firebomb)
-			if (const EntityState* body = FindBody(entity.Owner))
-				m_Lobs[entity.NetId] = HandOf(*body);
-		if (entity.Kind == EntityKind::Effect && !entity.Has(EntityFlags::Pending) && CreditOf(AbilityOf(entity)) == AbilityId::Firebomb && AbilityOf(entity) != AbilityId::FirebombFlame)
-			if (const PlayerInfo* info = m_Client.FindPlayer(entity.Owner); info && HasCard(info->Cards, CardId::StickyFire))
-				m_Flames.push_back({ Ground(entity.Position, 0.05f), StickyFirstDelay + StickyInterval * float(StickyPulses - 1) + 0.25f, m_FlameKeys++ });
 		if (entity.Kind == EntityKind::Effect && !entity.Has(EntityFlags::Pending) && AbilityOf(entity) == AbilityId::Comet)
 			if (const PlayerInfo* info = m_Client.FindPlayer(entity.Owner); info && HasCard(info->Cards, CardId::Aftershock))
 				MoltenCrater(Ground(entity.Position), GetAbility(AbilityId::Comet).ImpactRadius * entity.GetScale() * MoltenRadius, entity.NetId);
@@ -3161,6 +3469,12 @@ namespace Game
 		{
 			CometLanded(Ground(entity.Position), def.ImpactRadius * scale, scale, entity.NetId);
 			return;
+		}
+		if (ability == AbilityId::Eclipse)
+		{
+			ThrowStones(Ground(entity.Position), def.ImpactRadius * scale, entity.NetId);
+			std::erase_if(m_EclipseRings, [&](const EclipseRing& ring) { return glm::length(glm::vec2(ring.Look.Ground.x, ring.Look.Ground.z) - glm::vec2(entity.Position.x, entity.Position.y)) < 0.6f; });
+			m_EclipseBursts.push_back({ .Ground = Ground(entity.Position), .Facing = entity.Facing, .Radius = def.ImpactRadius * scale, .Seed = entity.NetId });
 		}
 		const glm::vec3 forward = Heading(entity.Facing);
 		switch (def.Shape)
@@ -3207,11 +3521,22 @@ namespace Game
 			m_Effects->Trail(Fx::Campfire, (6ull << 40) | flame.Key, flame.Position, dt, flame.Scale);
 		}
 		std::erase_if(m_Flames, [](const Flame& flame) { return flame.Life <= 0.0f; });
+		for (LingerZone& zone : m_Zones)
+		{
+			zone.Age += dt;
+			const float radius = zone.Radius * (1.0f + (zone.Grow - 1.0f) * std::clamp(zone.Age / std::max(zone.Life, 0.1f), 0.0f, 1.0f));
+			const Fx fx = zone.Damages == Element::Fire ? Fx::LingerFire : zone.Damages == Element::Cold ? Fx::LingerFrost : zone.Damages == Element::Lightning ? Fx::LingerStorm : zone.Damages == Element::Poison ? Fx::LingerPoison : Fx::LingerDust;
+			m_Effects->Trail(fx, (9ull << 40) | zone.Key, zone.Position, dt, radius);
+		}
+		std::erase_if(m_Zones, [](const LingerZone& zone) { return zone.Age >= zone.Life; });
 		for (FireballBurst& burst : m_FireballBursts)
 			burst.Age += dt;
 		std::erase_if(m_FireballBursts, [](const FireballBurst& burst) { return burst.Age >= (burst.Comet ? CometBlastSmoke : FireballBlastLife(burst.Power)); });
+		for (EclipseLook& burst : m_EclipseBursts)
+			burst.Age += dt;
+		std::erase_if(m_EclipseBursts, [](const EclipseLook& burst) { return burst.Age >= EclipseBurstSeconds; });
 		UpdateCometChunks(dt);
-		if (const Level* level = m_Client.GetLevel(); level && level->Kind == MapKind::FrozenLake)
+		if (const Level* level = m_Client.GetLevel(); level && IsFrostMap(level->Kind))
 			m_Effects->Trail(Fx::Snowfall, 7ull << 40, m_CameraTarget + glm::vec3(0.0f, 4.5f, 1.5f), dt, 1.0f);
 		if (const Level* level = m_Client.GetLevel(); level && level->Kind == MapKind::FrozenLake && m_Client.GetSession().Mode == GameMode::Brawl)
 		{
@@ -3238,7 +3563,6 @@ namespace Game
 			else
 				m_LeviathanCalled = false;
 		}
-		std::erase_if(m_Lobs, [&](const auto& lob) { return !m_Client.FindEntity(lob.first); });
 		if (const Level* level = m_Client.GetLevel(); level && level->Kind == MapKind::StormPeak)
 		{
 			const BrawlStatus& brawl = m_Client.GetStatus().Brawl;
@@ -3308,6 +3632,19 @@ namespace Game
 			m_Effects->Trail(fx, (2ull << 40) | uint64_t(i), fire.Position, dt, fire.Scale);
 		}
 		UpdateSpikeStage(dt);
+		if (const EntityState* self = m_App.GetSettings().FireStage == 5 ? m_Client.FindEntity(m_Client.GetPlayerNetId()) : nullptr; self && std::fmod(m_Time, 3.0f) < dt)
+			for (uint32_t i = 0; i < 4; i++)
+			{
+				EntityState zone;
+				zone.NetId = 0x7A000000u + uint32_t(m_Time) * 4u + i;
+				zone.Kind = EntityKind::Effect;
+				zone.Variant = uint8_t(AbilityId::RuneZone);
+				zone.Position = self->Position + Vec2(-4.2f + 2.8f * float(i), -2.6f);
+				zone.Tag = uint16_t(i == 0 ? Element::Fire : i == 1 ? Element::Cold : i == 2 ? Element::Lightning : Element::Physical);
+				zone.Charge = 45;
+				zone.Scale = uint8_t(1.2f * 16.0f);
+				LingerAppeared(zone);
+			}
 		if (m_App.GetSettings().FireStage == 3)
 		{
 			glm::vec3 ground;
@@ -3381,13 +3718,15 @@ namespace Game
 					const glm::vec3 tint = ability == AbilityId::PurpleFireball ? FireballFlameTint(entity.GetChargePower()) : glm::vec3(1.0f);
 					m_Effects->Trail(*trail, entity.NetId, ProjectilePoint(entity), ChronoStep(entity, dt), IsChargedShot(ability) ? entity.GetScale() : 1.0f, tint);
 				}
+				if (ability == AbilityId::FrostSpear && entity.GetChargePower() >= 0.5f)
+					m_Effects->Trail(Fx::SpearBow, entity.NetId, ProjectilePoint(entity) + SpearForward(entity.Facing, SpearDescent(entity).value_or(SpearFall{}).Pitch) * (SpearLead - 0.05f), ChronoStep(entity, dt), entity.GetChargePower());
 				if (ability == AbilityId::FrostSpear && entity.GetScale() >= SpearLaneSize)
 				{
 					const auto [it, fresh] = m_SpearPaths.try_emplace(entity.NetId, SpearPath{ entity.Position, entity.Position, entity.Facing, entity.GetScale(), entity.NetId });
 					SpearPath& path = it->second;
 					if (!fresh && std::abs(AngleBetween(path.Facing, entity.Facing)) > 0.3f)
 					{
-						m_Effects->Mark(FrostLane(path), SpearLaneSeconds, 0.01f, 1.0f, 1.0f, 0.25f, 1.2f);
+						m_Effects->Mark(FrostLane(path), SpearLaneSeconds, 0.0f, 1.0f, 1.0f, 0.25f, 1.2f);
 						path = { path.Last, path.Last, entity.Facing, path.Size, path.Seed * 31u + 7u };
 					}
 					path.Last = entity.Position;
@@ -3407,7 +3746,8 @@ namespace Game
 						const float sign = n % 2u ? 1.0f : -1.0f;
 						const Vec2 out = Vec2(-along.y, along.x) * sign;
 						const Vec2 at = path.Start + along * (path.Grown + SpearLaneStep * 0.5f) + out * (path.Size * (0.06f + 0.1f * unit(1u)));
-						m_Effects->Spike(Ground(at), path.Size * (0.1f + 0.07f * unit(2u)), AngleOf(out) + 0.6f * (unit(3u) - 0.5f), 0.35f + 0.35f * unit(4u), n, SpearLaneSeconds * (0.8f + 0.2f * unit(5u)));
+						const float bite = std::clamp((path.Size - 1.0f) / (SpearFullSize - 1.0f), 0.0f, 1.0f);
+						m_Effects->Spike(Ground(at), (0.24f + 0.3f * bite) * (0.7f + 0.6f * unit(2u)), path.Facing + sign * (0.5f + 0.5f * unit(3u)), 0.4f + 0.3f * unit(4u), n, SpearLaneSeconds * (0.8f + 0.2f * unit(5u)), 0.05f);
 					}
 				}
 				break;
@@ -3419,9 +3759,6 @@ namespace Game
 					if (const float age = PendingAge(entity); age >= 0.0f)
 						m_Effects->Trail(Fx::MeteorTrail, entity.NetId, MeteorPoint(entity, delay > 0.0f ? std::clamp(age / delay, 0.0f, 1.0f) : 1.0f), ChronoStep(entity, dt));
 				}
-				else if (entity.Has(EntityFlags::Pending) && CreditOf(AbilityOf(entity)) == AbilityId::Firebomb)
-					if (const std::optional<glm::vec3> bomb = LobPoint(entity, AgeOf(entity.NetId)))
-						m_Effects->Trail(Fx::FireTrail, uint64_t(entity.NetId) | (5ull << 40), *bomb + glm::vec3(0.0f, 0.23f, 0.0f), dt, 0.55f);
 				break;
 			case EntityKind::Player:
 				if (entity.Has(EntityFlags::Attacking) && !entity.Has(EntityFlags::Dead) && entity.Variant < uint8_t(AbilityId::Count))
@@ -3434,8 +3771,12 @@ namespace Game
 				{
 					const auto fx = m_Fx.find(entity.NetId);
 					const IceSpearLook look = ChargingSpear(entity, fx != m_Fx.end() ? &fx->second : nullptr);
-					m_Effects->Trail(Fx::SpearAura, uint64_t(entity.NetId) | (6ull << 40), look.Center, dt, 0.6f + 0.4f * look.Size);
-					m_Effects->Converge(uint64_t(entity.NetId) | (7ull << 40), look.Center, 1.0f + 0.35f * look.Size, 24.0f + 64.0f * look.Power, 0.32f, dt, 0.8f + 0.25f * look.Size);
+					m_Effects->Trail(Fx::SpearAura, uint64_t(entity.NetId) | (6ull << 40), look.Center, dt, 0.8f + 0.5f * look.Power);
+					if (look.Power < 1.0f)
+					{
+						m_Effects->Trail(Fx::SpearDraw, uint64_t(entity.NetId) | (8ull << 40), BodyBase(entity, 0.05f), dt, 0.8f + 0.3f * look.Power);
+						m_Effects->Converge(uint64_t(entity.NetId) | (7ull << 40), look.Center + Heading(entity.Facing) * (0.3f * SpearSpan(look.Power)), 1.2f + 0.5f * look.Power, 40.0f + 70.0f * look.Power, 0.34f, dt, 1.0f + 0.4f * look.Power);
+					}
 				}
 				if (entity.Has(EntityFlags::Attacking) && !entity.Has(EntityFlags::Dead) && entity.Variant == uint8_t(AbilityId::PurpleFireball))
 				{
@@ -3525,7 +3866,8 @@ namespace Game
 		if (victim != m_Fx.end())
 		{
 			victim->second.Flash = HurtFlashSeconds;
-			victim->second.FlashColor = glm::mix(ElementColor(hit.Damages), glm::vec3(1.0f), FlashWhite);
+			const AbilityId basic = hit.Ability < uint8_t(AbilityId::Count) ? CreditOf(AbilityId(hit.Ability)) : AbilityId::Count;
+			victim->second.FlashColor = glm::mix(basic == AbilityId::DarkBolt ? SkillColor(basic) : ElementColor(hit.Damages), glm::vec3(1.0f), FlashWhite);
 		}
 		const Vec2 push = m_Client.GetPredictedState().Push;
 		const float shove = local ? Length(push) : 0.0f;
@@ -3539,6 +3881,8 @@ namespace Game
 				if (const auto it = m_Fx.find(attacker->NetId); it != m_Fx.end())
 					it->second.Stop = std::max(it->second.Stop, stop);
 		}
+		if (const float stop = hit.Ability < uint8_t(AbilityId::Count) ? BasicStop(AbilityId(hit.Ability)) : 0.0f; stop > 0.0f && victim != m_Fx.end())
+			victim->second.Stop = std::max(victim->second.Stop, stop);
 		if (!local)
 			return;
 		const float weight = std::min(hit.Damage > 0 ? float(hit.Damage) / HitTraumaDamage : shove / HitTraumaPush, 1.2f);
@@ -3623,7 +3967,7 @@ namespace Game
 				input.Windup = GetAbility(ability).CastTime;
 				const int8_t slot = m_Client.GetPredictedState().CastSlot;
 				if (entity.NetId == m_Client.GetPlayerNetId() && slot >= 0)
-					input.Windup = SwingWindup(m_Client.GetTraits().Skills[size_t(slot)], ability);
+					input.Windup = ComboWindup(m_Client.GetTraits().Skills[size_t(slot)], ability);
 			}
 			if (m_Chrono.Active && entity.Owner == m_Chrono.CasterId && m_Chrono.Clock < ChronoWake && !input.Dead)
 			{
@@ -3654,9 +3998,16 @@ namespace Game
 		input.Undead = true;
 		input.Attack = EnemyAttackAnim(entity.Kind);
 		input.Windup = def ? def->Windup : 0.5f;
+		const bool master = entity.Kind == EntityKind::Veyra || entity.Kind == EntityKind::Apprentice;
+		if (master)
+		{
+			input.Undead = false;
+			input.Alert = true;
+			input.FreeHand = look && look->FreeHand;
+		}
 		if (IsFighterKind(entity.Kind) && input.Attacking && entity.Variant < uint8_t(AbilityId::Count))
 		{
-			input.Attack = FighterAttackAnim(AbilityId(entity.Variant));
+			input.Attack = master ? PlayerAttackAnim(AbilityId(entity.Variant)) : FighterAttackAnim(AbilityId(entity.Variant));
 			if (const FighterMove* move = FindFighterMove(entity.Kind, AbilityId(entity.Variant)))
 				input.Windup = move->Windup;
 		}
@@ -3698,7 +4049,7 @@ namespace Game
 		if (entity.Has(EntityFlags::Burning))
 		{
 			const MapKind map = m_Client.GetSession().Map;
-			return map == MapKind::FrozenLake ? ElementColor(Element::Cold) : map == MapKind::StormPeak ? StormDeath : map == MapKind::SkyRuins ? glm::vec3(0.2f, 0.85f, 0.72f) : ElementColor(Element::Fire);
+			return IsFrostMap(map) ? ElementColor(Element::Cold) : map == MapKind::StormPeak ? StormDeath : map == MapKind::SkyRuins ? glm::vec3(0.2f, 0.85f, 0.72f) : ElementColor(Element::Fire);
 		}
 		if (fx.SinceHit < KillWindow && fx.HitElement != Element::Physical)
 			return ElementColor(fx.HitElement);
@@ -3898,9 +4249,12 @@ namespace Game
 		}
 		m_Effects->Draw(renderer, m_SpellMeshes);
 		DrawArcFades(renderer);
+		for (const DarkOrbLook& orb : m_OrbFades)
+			DrawDarkOrb(renderer, orb, SpellLightGain);
 		for (const BladeSlash& slash : m_BladeSlashes)
 			DrawBladeSlash(renderer, slash);
 		DrawSwordDebris(renderer);
+		DrawImpales(renderer);
 		for (const BladeFade& fade : m_BladeFades)
 		{
 			const float t = fade.Age / (fade.Stuck ? ObsidianStickSeconds : ObsidianFadeSeconds);
@@ -3917,7 +4271,8 @@ namespace Game
 		}
 		DrawSpikeRuins(renderer);
 		DrawSpikeShards(renderer);
-		DrawNovaFields(renderer);
+		for (const NovaField& field : m_NovaFields)
+			DrawNovaField(renderer, field);
 		DrawVoidWells(renderer);
 		DrawShields(renderer);
 		DrawWards(renderer);
@@ -3929,9 +4284,10 @@ namespace Game
 		m_Crawlers->DrawRemains(renderer, m_Time);
 		m_Crawlers->DrawTethers(renderer, m_Client.GetEntities(), m_Time);
 		m_Crawlers->DrawOrbs(renderer, m_Time);
-		if (const Level* level = m_Client.GetLevel(); level && m_Client.GetSession().Mode == GameMode::Hub)
-			if (const Station* rift = level->FindStation(StationKind::ShardRift))
-				m_Crawlers->DrawRift(renderer, Ground(rift->Position), m_Time, m_Station == StationKind::ShardRift);
+		DrawStarPool(renderer);
+		DrawShore(renderer);
+		if (m_GateStageSpot)
+			m_Crawlers->DrawGate(renderer, Ground(*m_GateStageSpot), std::min(std::fmod(m_GateStageClock, 7.0f) / GateRiseSeconds, 1.0f), std::fmod(m_GateStageClock, 7.0f) > 3.5f ? 1.0f : 0.0f, 0.0f, m_Time, 7u);
 		if (const Level* level = m_Client.GetLevel(); level && m_Client.GetSession().Mode == GameMode::Shardfall && level->BossArenaRadius > 0.0f)
 		{
 			const RunPhase phase = m_Client.GetStatus().Run.Phase;
@@ -3947,22 +4303,14 @@ namespace Game
 		{
 			const RunStatus& run = m_Client.GetStatus().Run;
 			const bool open = run.Cleared && run.Phase == RunPhase::Act;
-			const ActMap map = MakeActMap(m_Client.GetSession().Run.Seed, run.Act);
+			const int32_t near = NearGate();
 			for (uint8_t slot = 0; slot < DoorSlots; slot++)
 			{
-				if (!(level->DoorMask & (1u << slot)))
+				if (!open || m_GateRise[slot] <= 0.0f || !(level->DoorMask & (1u << slot)))
 					continue;
-				const glm::vec3 base = Ground(level->Doors[slot]);
-				const uint8_t target = run.Room != NoRoom ? DoorTarget(map, run.Room, slot) : NoRoom;
-				const glm::vec3 tone = RoomTone(map.At(target).Kind);
-				const float pulse = std::sin(m_Time * 2.5f + float(slot) * 1.7f);
-				if (open)
-				{
-					m_Crawlers->DrawRift(renderer, base, m_Time + float(slot) * 1.3f, run.Votes[slot] > 0);
-					DrawGroundRing(renderer, base, DoorRadius, tone, 1.1f + 0.3f * pulse + (run.Votes[slot] > 0 ? 0.3f : 0.0f), 0.05f);
-				}
-				else
-					DrawGroundRing(renderer, base, DoorRadius, tone * 0.5f, 0.45f, 0.03f, 14.0f, 0.15f);
+				const glm::vec3 base = Ground(DoorAt(level->Doors, run, slot));
+				const float entering = m_GateVote == slot ? 1.0f : run.Votes[slot] > 0 ? 0.5f : 0.0f;
+				m_Crawlers->DrawGate(renderer, base, m_GateRise[slot], near == int32_t(slot) ? 1.0f : 0.0f, entering, m_Time, 7u + slot * 31u + uint32_t(run.Room));
 			}
 			const RoomKind calm = CurrentRoomKind();
 			if ((calm == RoomKind::Shop || calm == RoomKind::Shrine) && level->Altars.size() == 2)
@@ -3993,10 +4341,12 @@ namespace Game
 		for (const FireballBurst& burst : m_FireballBursts)
 		{
 			if (burst.Comet)
-				DrawCometBlast(renderer, { .Ground = burst.Ground, .Radius = burst.Radius, .Age = burst.Age }, burst.Seed);
+				DrawCometBlast(renderer, { .Ground = burst.Ground, .Radius = burst.Radius, .Age = burst.Age, .Smoke = burst.Smoke }, burst.Seed);
 			else
 				DrawFireballBlast(renderer, { .Center = burst.Ground + glm::vec3(0.0f, FireballBlastHeight, 0.0f), .Ground = burst.Ground, .Radius = burst.Radius, .Power = burst.Power, .Age = burst.Age }, burst.Seed);
 		}
+		for (const EclipseLook& burst : m_EclipseBursts)
+			DrawEclipseBurst(renderer, burst);
 		DrawCometChunks(renderer);
 		const PlayerState& state = m_Client.GetPredictedState();
 		const EntityState* self = m_Client.FindEntity(m_Client.GetPlayerNetId());
@@ -4010,7 +4360,9 @@ namespace Game
 				{
 					const Vec2 point = GetGroundTarget(*level, self->Position, FromAngle(m_Aim), m_AimDistance, ability.Range);
 					const float radius = ability.ImpactRadius * m_Client.GetTraits().AreaScale * skill.AreaScale;
-					if (!DrawSpellMarkFor(renderer, ability.Id, Ground(point), radius, -1.0f, 1.0f, 7u))
+					if (ability.Id == AbilityId::Eclipse)
+						DrawEclipsePath(renderer, Ground(self->Position), Ground(point), 2.0f * GetAbility(AbilityId::EclipseSun).ProjectileRadius, radius * EclipseCore, 0.5f);
+					if (!DrawSpellMarkFor(renderer, ability.Id, Ground(point), radius, -1.0f, 1.0f, 7u, 1.0f, AngleOf(point - self->Position)))
 						DrawRuneCircle(renderer, { .Center = Ground(point), .Radius = radius, .Color = SpellTint(ability.Id), .Intensity = 0.6f, .Spin = 0.6f, .Seed = 7u });
 				}
 			}
@@ -4037,6 +4389,306 @@ namespace Game
 		return progress >= 0.0 && progress <= 1.0 ? float(progress) : -1.0f;
 	}
 
+	void SessionState::RiftMoments(EntityFx& fx, const EntityState& entity, uint8_t broken)
+	{
+		const RiftShape shape{ entity.Position, FromAngle(entity.Facing), entity.GetScale() };
+		fx.RiftRisen |= entity.Charge;
+		for (; fx.RiftRow < RiftRows && shape.GetRow(fx.RiftRow) <= fx.Age * RiftSpeed; fx.RiftRow++)
+		{
+			if ((entity.Charge & (1u << fx.RiftRow)) == 0)
+				continue;
+			const Vec2 point = shape.GetPoint(fx.RiftRow);
+			const float size = 0.55f + 1.1f * float(fx.RiftRow) / float(RiftRows - 1);
+			m_Effects->Burst(Fx::RiftRise, Ground(point, 0.1f), glm::vec3(0.0f, 1.0f, 0.0f), size * shape.Area);
+			Rumble(Ground(point), fx.RiftRow + 1 == RiftRows ? 0.14f : 0.03f, entity.Owner);
+		}
+		for (uint32_t row = 0; row < RiftRows; row++)
+			if ((broken & (1u << row)) != 0)
+				ShatterRow(shape, row, entity.NetId);
+	}
+
+	void SessionState::ImpaleSpear(const EntityState& spear, const glm::vec3& point, bool struck)
+	{
+		for (const SpearImpale& other : m_Impales)
+			if (other.Pinned && other.Owner == spear.Owner && other.Age < 0.15f && LengthSquared(other.Point - spear.Position) < 16.0f)
+				return;
+		const std::optional<SpearFall> fall = SpearDescent(spear);
+		const Level* level = m_Client.GetLevel();
+		if (!fall || !level)
+		{
+			m_Effects->Burst(Fx::SpearShatter, point, glm::vec3(0.0f, 1.0f, 0.0f), 1.6f);
+			return;
+		}
+		const glm::vec3 forward = SpearForward(spear.Facing, fall->Pitch);
+		SpearImpale impale;
+		impale.Power = spear.GetChargePower();
+		impale.Facing = spear.Facing;
+		impale.Pitch = fall->Pitch;
+		impale.Owner = spear.Owner;
+		impale.Seed = spear.NetId;
+		const float length = SpearSpan(impale.Power);
+		if (fall->Walled && fall->Left < SpearWallReach)
+		{
+			const glm::vec3 buried = fall->Goal + forward * (SpearBite * length);
+			impale.Walled = true;
+			impale.From = fall->Tip - forward * (0.5f * length);
+			impale.Stuck = buried - forward * (0.5f * length);
+			impale.Point = fall->Point;
+			impale.Carry = std::clamp(1.6f * glm::length(buried - fall->Tip) / SpearFullSpeed, 0.035f, 0.12f);
+			impale.Burst = impale.End = impale.Carry + SpearFuse;
+		}
+		else
+		{
+			const glm::vec3 tip = struck ? point : fall->Tip + forward * std::min(fall->Left, 0.35f);
+			impale.From = impale.Stuck = tip - forward * (0.5f * length);
+			impale.Point = Vec2(tip.x, tip.z) - FromAngle(spear.Facing) * 0.2f;
+			impale.Grounded = !IsOpenAir(impale.Point) && IsSpellGround(*level, m_Client.GetPredictedArena(), impale.Point) && tip.y - GroundHeight(impale.Point) < SpearHoldHeight + 0.8f;
+			impale.Carry = impale.Burst = impale.End = 1e-3f;
+		}
+		m_Impales.push_back(impale);
+	}
+
+	void SessionState::PinSpear(const EntityState& pin)
+	{
+		const glm::vec3 forward = Heading(pin.Facing);
+		const Vec2 heading = FromAngle(pin.Facing);
+		SpearImpale impale;
+		impale.Pinned = true;
+		impale.Walled = true;
+		impale.Facing = pin.Facing;
+		impale.Point = pin.Position;
+		impale.Stuck = Ground(pin.Position, SpearHoldHeight) + forward * (0.5f - 0.5f * SpearFullLength);
+		const float drive = SpearPinReach * float(pin.Charge) / 255.0f;
+		impale.From = impale.Stuck - forward * (drive + 0.2f);
+		impale.Carry = SpearPinCarry;
+		impale.Burst = SpearPinCarry;
+		impale.End = SpearPinSeconds;
+		impale.Owner = pin.Owner;
+		impale.Seed = pin.NetId;
+		m_Impales.push_back(impale);
+	}
+
+	void SessionState::BlastSpear(const SpearImpale& spear)
+	{
+		const glm::vec3 up(0.0f, 1.0f, 0.0f);
+		const glm::vec3 forward = Heading(spear.Facing);
+		const glm::vec3 ground = Ground(spear.Point);
+		const float lean = spear.Walled ? spear.Facing + Pi : spear.Facing;
+		const glm::vec3 spray = glm::normalize(Heading(lean) * 0.7f + up * 0.9f);
+		const auto random = [&](uint32_t index) { return float(SwordHash(spear.Seed, 64u + index) & 0xFFFFu) / 65535.0f; };
+		const bool full = spear.Power >= 0.999f;
+		const float size = full ? 1.0f : 0.35f + 0.35f * spear.Power;
+		const bool airborne = !spear.Walled;
+		if (airborne)
+		{
+			const glm::vec3 axis = SpearForward(spear.Facing, spear.Pitch);
+			const glm::vec3 heart = spear.Stuck + axis * (0.3f * SpearSpan(spear.Power));
+			m_Effects->Burst(Fx::SpearBlast, heart, axis, 0.5f + 0.5f * size);
+			if (full)
+				m_Effects->Burst(Fx::SpearShatter, heart, up, 1.3f);
+			if (spear.Grounded)
+				m_Effects->Burst(Fx::SpearPierce, heart, glm::normalize(axis * 0.45f - up), 0.5f + 0.7f * size);
+		}
+		else
+			m_Effects->Burst(Fx::SpearBlast, ground + up * 0.45f, spray, (spear.Pinned ? 0.85f : 1.1f) * size);
+		if (!spear.Pinned)
+			CrumbleSpear(spear);
+		Rumble(ground, (spear.Pinned ? 0.42f : 0.34f) * size * size, spear.Owner);
+		if (full)
+			m_App.GetGameAudio().PlaySpearBurst(spear.Point, spear.Pinned, spear.Owner == m_Client.GetPlayerId());
+		if (airborne && !spear.Grounded)
+			return;
+		const float sprout = airborne ? SpearSproutDelay : 0.0f;
+		GroundDecal frost;
+		frost.Center = ground;
+		frost.Extent = glm::vec2(SpearBurstRadius * 1.35f * size);
+		frost.Depth = 0.9f;
+		frost.Shape = DecalShape::Frost;
+		frost.Seed = spear.Seed;
+		frost.Color = glm::vec4(0.35f, 0.65f, 1.0f, 0.8f);
+		frost.Tint = glm::vec4(0.78f, 0.88f, 1.0f, 0.9f);
+		frost.Roughness = 0.3f;
+		frost.Params = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+		m_Effects->Mark(frost, 3.0f, 0.02f, 0.55f, 1.0f, 0.18f, 1.4f);
+		GroundDecal crack;
+		crack.Center = ground;
+		crack.Extent = glm::vec2(SpearBurstRadius * 1.25f * size);
+		crack.Depth = 0.9f;
+		crack.Shape = DecalShape::Cracks;
+		crack.Seed = spear.Seed * 7u + 3u;
+		crack.Color = glm::vec4(0.12f, 0.4f, 0.9f, 1.0f);
+		crack.Tint = glm::vec4(0.02f, 0.035f, 0.06f, 0.8f);
+		crack.Roughness = 0.6f;
+		crack.Params = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+		m_Effects->Mark(crack, 3.2f, 0.01f, 0.7f, 1.0f, 0.08f, 2.4f);
+		const auto spike = [&](uint32_t index, float angle, float radius, float height, float tilt, float delay)
+		{
+			const Vec2 at = spear.Point + FromAngle(angle) * (radius * size);
+			m_Effects->Spike(Ground(at), height * size, angle + 0.3f * (random(index * 8u + 5u) - 0.5f), tilt, uint32_t(random(index * 8u + 6u) * 997.0f), 1.15f + 0.45f * random(index * 8u + 7u), sprout + delay);
+		};
+		if (!spear.Pinned)
+			spike(0u, lean, 0.3f, 1.25f, 0.5f, 0.0f);
+		for (uint32_t i = 0; i < 6; i++)
+		{
+			const float side = (float(i) + 0.5f + 0.5f * (random(i * 8u) - 0.5f)) / 6.0f * 2.0f - 1.0f;
+			const float front = 1.0f - std::abs(side);
+			spike(1u + i, lean + side * 1.5f, 0.5f + 0.3f * front + 0.15f * random(i * 8u + 1u), (spear.Pinned ? 0.68f : 1.0f) * (0.6f + 0.5f * front) * (0.85f + 0.3f * random(i * 8u + 2u)), 0.55f + 0.2f * random(i * 8u + 3u), 0.012f + 0.02f * random(i * 8u + 4u));
+		}
+		const uint32_t fringe = full ? 9u : 5u;
+		for (uint32_t i = 0; i < fringe; i++)
+		{
+			const uint32_t key = 80u + i;
+			const float side = (float(i) + random(key * 8u)) / float(fringe) * 2.0f - 1.0f;
+			spike(key, lean + side * 2.4f, 0.95f + 0.4f * random(key * 8u + 1u), 0.26f + 0.24f * random(key * 8u + 2u), 0.6f + 0.35f * random(key * 8u + 3u), 0.035f + 0.04f * random(key * 8u + 4u));
+		}
+	}
+
+	void SessionState::CrumbleSpear(const SpearImpale& spear)
+	{
+		const glm::vec3 axis = SpearForward(spear.Facing, spear.Pitch);
+		const glm::vec3 up(0.0f, 1.0f, 0.0f);
+		const float throwBack = spear.Pinned ? -1.0f : 1.0f;
+		const float length = SpearSpan(spear.Power);
+		for (uint32_t k = 0; k < 11; k++)
+		{
+			const auto random = [&](uint32_t index) { return float(SwordHash(spear.Seed + 31u, k * 16u + index) & 0xFFFFu) / 65535.0f; };
+			const float place = (float(k) + random(0)) / 11.0f - 0.5f;
+			const glm::vec3 out = glm::normalize(Heading(6.2832f * random(1)) + up * 0.3f);
+			SwordPiece piece;
+			piece.Position = spear.Stuck + axis * (place * 0.8f * length) + out * 0.06f;
+			piece.Velocity = out * (1.0f + 2.4f * random(2)) + Heading(spear.Facing) * (throwBack * (0.8f + 2.6f * random(3))) + up * (1.6f + 3.4f * random(4));
+			piece.Axis = glm::normalize(glm::vec3(random(5) - 0.5f, random(6) - 0.5f, random(7) - 0.5f) + glm::vec3(0.0f, 1e-3f, 0.0f));
+			piece.Heading = glm::normalize(axis + out * 0.3f);
+			piece.Spin = (6.0f + 12.0f * random(8)) * (random(9) < 0.5f ? -1.0f : 1.0f);
+			piece.Size = (0.3f + 0.38f * random(10) * (1.0f - std::abs(place))) * (0.4f + 0.6f * spear.Power);
+			piece.Life = 0.6f + 0.6f * random(11);
+			piece.Variant = k;
+			piece.Seed = spear.Seed + k;
+			piece.Ice = true;
+			m_SwordPieces.push_back(piece);
+		}
+		if (spear.Pinned || spear.Power < 0.999f)
+		{
+			m_Effects->Burst(Fx::SpearShatter, spear.Stuck + axis * (0.2f * length), up, 1.1f);
+			m_App.GetGameAudio().PlaySpearCrumble(spear.Point);
+		}
+	}
+
+	void SessionState::PierceHit(const HitEvent& hit)
+	{
+		float power = 0.0f;
+		float facing = 0.0f;
+		bool found = false;
+		float nearest = 9.0f;
+		for (const auto& [netId, fx] : m_Fx)
+			if (const float gap = LengthSquared(fx.Last.Position - hit.Position); fx.Last.Kind == EntityKind::Projectile && AbilityOf(fx.Last) == AbilityId::FrostSpear && fx.Last.Owner == hit.Attacker && gap < nearest)
+			{
+				nearest = gap;
+				power = fx.Last.GetChargePower();
+				facing = fx.Last.Facing;
+				found = true;
+			}
+		if (!found)
+			return;
+		const glm::vec3 forward = Heading(facing);
+		const glm::vec3 body = Ground(hit.Position, 1.0f) + forward * 0.3f;
+		m_Effects->Burst(Fx::SpearPierce, body, glm::normalize(forward + glm::vec3(0.0f, 0.18f, 0.0f)), 0.5f + 0.6f * power);
+		if (power >= 0.6f)
+			ThrowIceChunks(Ground(hit.Position, 0.5f) + forward * 0.3f, glm::normalize(forward + glm::vec3(0.0f, 0.5f, 0.0f)), 1.0f, facing, 4, hit.Target * 31u + uint32_t(m_Time * 60.0f));
+	}
+
+	void SessionState::UpdateImpales(float dt)
+	{
+		for (SpearImpale& spear : m_Impales)
+		{
+			const float before = spear.Age;
+			spear.Age += dt;
+			const auto crossed = [&](float moment) { return before < moment && spear.Age >= moment; };
+			if (!spear.Pinned && spear.Burst > spear.Carry && crossed(spear.Carry))
+			{
+				const glm::vec3 forward = SpearForward(spear.Facing, spear.Pitch);
+				const glm::vec3 tip = spear.Stuck + forward * ((0.5f - SpearBite) * SpearSpan(spear.Power));
+				m_Effects->Burst(Fx::SpearSlam, tip, -forward);
+				m_Effects->Burst(Fx::SpearPierce, tip, glm::normalize(glm::vec3(0.0f, 0.5f, 0.0f) - forward), 0.6f);
+				Rumble(tip, 0.12f, spear.Owner);
+				m_App.GetGameAudio().PlaySpearStick(spear.Point);
+			}
+			if (crossed(spear.Burst))
+				BlastSpear(spear);
+			if (spear.Pinned && crossed(spear.End))
+				CrumbleSpear(spear);
+		}
+		std::erase_if(m_Impales, [](const SpearImpale& spear) { return spear.Age >= spear.End + SpearAfterglow; });
+	}
+
+	void SessionState::DrawImpales(WorldRenderer& renderer) const
+	{
+		for (const SpearImpale& spear : m_Impales)
+		{
+			const float since = spear.Age - spear.Burst;
+			if (since >= 0.0f)
+				renderer.DrawLight({ .Position = Ground(spear.Point, 0.8f), .Radius = 4.5f, .Color = SpearIce * (SpellLightGain * 0.42f * std::exp(-since * 7.0f)) });
+			if (spear.Age >= spear.End)
+				continue;
+			const float run = std::clamp(spear.Age / spear.Carry, 0.0f, 1.0f);
+			const float travel = spear.Pinned ? run : 1.0f - (1.0f - run) * (1.0f - run);
+			const float settle = std::max(spear.Age - spear.Carry, 0.0f);
+			IceSpearLook look;
+			look.Power = spear.Power;
+			look.Flying = true;
+			look.Facing = spear.Facing;
+			const float half = 0.5f * SpearSpan(spear.Power);
+			const float quiver = 0.07f * std::sin(settle * 75.0f) * std::exp(-settle * 14.0f);
+			look.Pitch = spear.Pitch + quiver;
+			look.Center = glm::mix(spear.From, spear.Stuck, travel) + SpearForward(spear.Facing, spear.Pitch) * half - SpearForward(spear.Facing, look.Pitch) * half;
+			look.Ground = GroundHeight(spear.Point);
+			const float strain = spear.Pinned ? (spear.Age - spear.End + 0.22f) / 0.22f : settle / std::max(spear.Burst - spear.Carry, 1e-3f);
+			look.Fracture = std::sqrt(std::clamp(1.8f * strain, 0.0f, 1.0f));
+			DrawIceSpear(renderer, m_SpellMeshes, look, m_Time, spear.Seed);
+			renderer.DrawLight({ .Position = look.Center + glm::vec3(0.0f, 0.4f, 0.0f), .Radius = 4.0f, .Color = SpearIce * (SpellLightGain * 0.28f) });
+		}
+	}
+
+	void SessionState::ThrowIceChunks(const glm::vec3& foot, const glm::vec3& axis, float height, float yaw, uint32_t count, uint32_t seed)
+	{
+		for (uint32_t k = 0; k < count; k++)
+		{
+			const auto random = [&](uint32_t index) { return float(SwordHash(seed, 8u + k * 16u + index) & 0xFFFFu) / 65535.0f; };
+			const float place = (float(k) + 0.6f * random(0)) / float(count) * 0.85f;
+			const glm::vec3 out = glm::normalize(Heading(yaw + 2.4f * (random(1) - 0.5f)) + glm::vec3(0.0f, 0.2f + 0.7f * random(2), 0.0f));
+			SwordPiece piece;
+			piece.Position = foot + axis * (height * place + 0.1f);
+			piece.Velocity = out * (1.8f + 2.6f * random(3));
+			piece.Axis = glm::normalize(glm::vec3(random(4) - 0.5f, random(5) - 0.5f, random(6) - 0.5f) + glm::vec3(0.0f, 1e-3f, 0.0f));
+			piece.Heading = glm::normalize(axis + out * 0.4f);
+			piece.Spin = (5.0f + 9.0f * random(7)) * (random(8) < 0.5f ? -1.0f : 1.0f);
+			piece.Size = (0.3f + 0.32f * random(9)) * std::min(0.35f + 0.6f * height, 1.2f) * (1.15f - 0.5f * place);
+			piece.Life = 0.5f + 0.6f * random(10);
+			piece.Variant = seed + k;
+			piece.Seed = seed + k;
+			piece.Ice = true;
+			m_SwordPieces.push_back(piece);
+		}
+	}
+
+	void SessionState::ShatterRow(const RiftShape& shape, uint32_t row, uint32_t seed)
+	{
+		std::vector<RiftSpike> spikes;
+		RiftSpikes(shape, row, seed, spikes);
+		for (size_t i = 0; i < spikes.size(); i++)
+		{
+			const RiftSpike& spike = spikes[i];
+			if (spike.Sprout && i % 2u == 0u)
+				continue;
+			const uint32_t base = SwordHash(seed + row * 977u, uint32_t(i));
+			const glm::vec3 foot = Ground(spike.Point);
+			const glm::vec3 axis = glm::vec3(0.0f, std::cos(spike.Lean), 0.0f) + Heading(spike.Yaw) * std::sin(spike.Lean);
+			m_Effects->Burst(Fx::RiftBreak, foot + axis * (0.45f * spike.Height), glm::vec3(0.0f, 1.0f, 0.0f), 0.5f + 0.4f * spike.Height);
+			ThrowIceChunks(foot, axis, spike.Height, spike.Yaw, spike.Sprout ? 1 : 3, base);
+		}
+		Rumble(Ground(shape.GetPoint(row)), 0.07f, NoPlayer);
+	}
+
 	void SessionState::DrawEntity(WorldRenderer& renderer, const EntityState& entity) const
 	{
 		const glm::vec3 base = Ground(entity.Position);
@@ -4055,6 +4707,10 @@ namespace Game
 		case EntityKind::GeodeBrute:
 		case EntityKind::MirrorMoth:
 		case EntityKind::LensWisp:
+		case EntityKind::IceDuelist:
+		case EntityKind::RimeArcher:
+		case EntityKind::Veyra:
+		case EntityKind::Apprentice:
 			DrawEnemy(renderer, entity);
 			break;
 		case EntityKind::ShardObelisk:
@@ -4219,6 +4875,13 @@ namespace Game
 			DrawObsidianCharge(renderer, entity);
 			return;
 		}
+		if (casting == AbilityId::Eclipse)
+		{
+			const auto fx = m_Fx.find(entity.NetId);
+			for (const bool sun : { true, false })
+				DrawEnergyArc(renderer, FormingArc(entity, fx != m_Fx.end() ? std::max(fx->second.EclipseAge, 0.0f) : 0.0f, sun), entity.NetId);
+			return;
+		}
 		const glm::vec3 glow = SpellTint(casting);
 		const float pulse = 0.6f + 0.4f * std::sin(m_Time * 14.0f);
 	}
@@ -4231,10 +4894,15 @@ namespace Game
 		const glm::vec3 base = BodyBase(caster);
 		IceSpearLook look;
 		look.Facing = caster.Facing;
-		look.Center = base + glm::vec3(0.0f, SpearHoldHeight + 0.05f * std::sin(m_Time * 3.1f + phase), 0.0f) + Heading(caster.Facing - HalfPi) * SpearHoldSide;
-		look.Pitch = -0.05f;
-		look.Roll = 0.4f * std::sin(m_Time * 1.7f + phase);
-		look.Size = SpearShot(power).Size;
+		const float tense = power * power;
+		const float shiver = power >= 1.0f ? 0.009f : 0.0f;
+		const glm::vec3 tremble(shiver * std::sin(m_Time * 83.0f), shiver * std::sin(m_Time * 71.0f + 1.0f), shiver * std::sin(m_Time * 97.0f + 2.0f));
+		look.Center = base + tremble + glm::vec3(0.0f, SpearHoldHeight + 0.05f * (1.0f - tense) * std::sin(m_Time * 3.1f + phase), 0.0f) + Heading(caster.Facing - HalfPi) * SpearHoldSide
+			+ Heading(caster.Facing) * (0.5f * SpearSpan(power) - 0.35f - 0.45f * power - 0.25f * tense);
+		EntityState flight{ .Kind = EntityKind::Projectile, .Position = caster.Position + FromAngle(caster.Facing) * GetAbility(AbilityId::FrostSpear).SpawnOffset, .Facing = caster.Facing, .Variant = uint8_t(AbilityId::FrostSpear), .Charge = caster.Charge };
+		flight.Ward = PackReach(SpearShot(power).Range);
+		look.Pitch = SpearDescent(flight).value_or(SpearFall{}).Pitch;
+		look.Roll = 0.3f * (1.0f - tense) * std::sin(m_Time * 1.7f + phase);
 		look.Grow = 1.0f - std::pow(1.0f - std::clamp(age / 0.2f, 0.0f, 1.0f), 3.0f);
 		look.Power = power;
 		look.Flash = fx && fx->SpearReady >= 0.0f ? std::exp(-fx->SpearReady * 7.0f) : 0.0f;
@@ -4275,11 +4943,7 @@ namespace Game
 			const float after = entity.GetChargePower();
 			const IceSpearLook look = ChargingSpear(entity, &fx);
 			if (before < 1.0f && after >= 1.0f)
-				m_Effects->Burst(Fx::SpearReady, look.Center, glm::vec3(0.0f, 1.0f, 0.0f), 0.5f + 0.3f * look.Size);
-			else
-				for (const float step : SpearCrownSteps)
-					if (before < step && after >= step)
-						m_Effects->Burst(Fx::SpearReady, look.Center - Heading(entity.Facing) * (0.2f * SpearLength * look.Size), glm::vec3(0.0f, 1.0f, 0.0f), 0.35f);
+				m_Effects->Burst(Fx::SpearReady, look.Center, glm::vec3(0.0f, 1.0f, 0.0f), 0.9f);
 			return;
 		}
 		if (was)
@@ -4288,7 +4952,19 @@ namespace Game
 			if (entity.Has(EntityFlags::Dashing) || entity.Has(EntityFlags::Stunned) || entity.Has(EntityFlags::Falling))
 				m_Effects->Burst(Fx::SpearCrack, look.Center, glm::vec3(0.0f, 1.0f, 0.0f), 0.3f + 0.2f * look.Size);
 			else
-				m_Effects->Burst(Fx::SpearRelease, look.Center, Heading(fx.Last.Facing), 0.6f + 0.4f * look.Size);
+			{
+				const glm::vec3 forward = Heading(fx.Last.Facing);
+				m_Effects->Burst(Fx::SpearRelease, look.Center, forward, 0.8f + 0.5f * look.Power);
+				if (look.Power >= 1.0f)
+				{
+					m_Effects->Burst(Fx::SpearPierce, look.Center - forward * 0.5f, -forward, 0.8f);
+				}
+				if (entity.NetId == m_Client.GetPlayerNetId())
+				{
+					m_KickSpeed -= glm::vec2(forward.x, forward.z) * (SpearRecoilKick * look.Power);
+					AddTrauma(0.05f + 0.13f * look.Power);
+				}
+			}
 		}
 		fx.SpearAge = -1.0f;
 		fx.SpearReady = -1.0f;
@@ -4299,10 +4975,9 @@ namespace Game
 		const auto fx = m_Fx.find(entity.NetId);
 		const IceSpearLook look = ChargingSpear(entity, fx != m_Fx.end() ? &fx->second : nullptr);
 		DrawIceSpear(renderer, m_SpellMeshes, look, m_Time, entity.NetId);
-		DrawRuneCircle(renderer, { .Center = base, .Radius = (0.75f + 0.35f * look.Power) * look.Grow, .Color = SpearIce, .Intensity = 0.3f + 0.45f * look.Power + 0.4f * look.Flash, .Spin = 1.6f, .Progress = look.Power, .Appear = look.Grow, .Seed = entity.NetId });
 		GroundDecal frost;
 		frost.Center = base;
-		frost.Extent = glm::vec2((0.5f + 1.0f * look.Power) * look.Grow);
+		frost.Extent = glm::vec2((0.6f + 1.3f * look.Power) * look.Grow);
 		frost.Depth = 0.6f;
 		frost.Shape = DecalShape::Frost;
 		frost.Color = glm::vec4(0.35f, 0.6f, 0.95f, 0.35f);
@@ -4311,7 +4986,7 @@ namespace Game
 		frost.Params = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
 		frost.Seed = entity.NetId;
 		renderer.DrawDecal(frost);
-		DrawGroundGlow(renderer, base, 1.1f + 0.4f * look.Power, SpearIce * (0.07f + 0.15f * look.Power + 0.15f * look.Flash), 1.0f);
+		DrawGroundGlow(renderer, base, 1.1f + 0.4f * look.Power, SpearIce * (0.05f + 0.07f * look.Power + 0.08f * look.Flash), 1.0f);
 		if (entity.NetId == m_Client.GetPlayerNetId())
 		{
 			const AbilityDef& spear = GetAbility(AbilityId::FrostSpear);
@@ -4466,6 +5141,415 @@ namespace Game
 			}
 		}
 		fx.ObsidianAge = -1.0f;
+	}
+
+	EclipseCourse SessionState::CourseOf(const EntityState& eclipse) const
+	{
+		const AbilityDef& def = GetAbility(AbilityId::Eclipse);
+		return GetEclipseCourse(glm::vec2(eclipse.Position.x, eclipse.Position.y), eclipse.Facing, def.ImpactDelay + UnpackLead(eclipse.Charge), def.ImpactRadius * eclipse.GetScale());
+	}
+
+	EnergyArc SessionState::StreamArc(const EnergyStream& stream) const
+	{
+		EnergyArc arc;
+		arc.Sun = stream.Sun;
+		arc.Travel = stream.Path.back().Distance;
+		arc.Surge = stream.Surge;
+		arc.Glow = stream.Glow;
+		const float length = arc.Travel - stream.Tail;
+		if (length < 0.04f)
+		{
+			arc.Size = 0.0f;
+			return arc;
+		}
+		size_t at = stream.Path.size() - 1;
+		for (size_t i = 0; i < arc.Points.size(); i++)
+		{
+			const float distance = arc.Travel - length * float(i) / float(arc.Points.size() - 1);
+			while (at > 1 && stream.Path[at - 1].Distance > distance)
+				at--;
+			const EnergyStream::Sample& near = stream.Path[at];
+			const EnergyStream::Sample& far = stream.Path[at > 0 ? at - 1 : 0];
+			arc.Points[i] = glm::mix(far.Position, near.Position, std::clamp((distance - far.Distance) / std::max(near.Distance - far.Distance, 1e-4f), 0.0f, 1.0f));
+		}
+		for (uint32_t pass = 0; pass < 3; pass++)
+		{
+			glm::vec3 previous = arc.Points.front();
+			for (size_t i = 1; i + 1 < arc.Points.size(); i++)
+			{
+				const glm::vec3 here = arc.Points[i];
+				arc.Points[i] = 0.25f * previous + 0.5f * here + 0.25f * arc.Points[i + 1];
+				previous = here;
+			}
+		}
+		if (stream.State == StreamState::Flying)
+			return arc;
+		if (stream.State == StreamState::Spent)
+		{
+			arc.Rest = 1.0f - std::clamp(stream.Ended / StreamSpendSeconds, 0.0f, 1.0f);
+			arc.Fade = 1.0f - arc.Rest;
+			return arc;
+		}
+		arc.Rest = std::clamp(length / std::max(stream.Length, 0.1f), 0.0f, 1.0f);
+		arc.Meld = glm::smoothstep(0.0f, 0.07f, stream.Ended);
+		if (stream.State == StreamState::Blocked)
+			arc.Flash = std::exp(-stream.Ended * 11.0f);
+		return arc;
+	}
+
+	void SessionState::StartStream(EnergyStream& stream, const EntityState& entity, const EclipseCourse* course)
+	{
+		stream.NetId = entity.NetId;
+		stream.Seed = entity.NetId;
+		stream.Sun = AbilityOf(entity) == AbilityId::EclipseSun;
+		stream.Last = entity;
+		glm::vec3 head = ProjectilePoint(entity);
+		if (course)
+		{
+			stream.Pace = std::clamp(course->Close / EclipseClose(GetAbility(AbilityId::Eclipse).Range), 0.45f, 1.0f);
+			if (IsEclipseNear(*course))
+			{
+				const glm::vec2 hand = EclipseSwing(*course, stream.Sun, 0.0f);
+				head = glm::vec3(hand.x, head.y, hand.y);
+			}
+		}
+		const EntityState* caster = course ? FindBody(entity.Owner) : nullptr;
+		if (caster && LengthSquared(caster->Position - entity.Position) < 1.8f * 1.8f)
+		{
+			EntityState aimed = *caster;
+			aimed.Facing = course->Axis;
+			const EnergyArc formed = FormingArc(aimed, GetAbility(AbilityId::Eclipse).CastTime, stream.Sun);
+			for (size_t i = 8; i-- > 0;)
+				stream.Path.push_back({ formed.Points[i], stream.Path.empty() ? 0.0f : stream.Path.back().Distance + glm::length(formed.Points[i] - stream.Path.back().Position) });
+		}
+		stream.Path.push_back({ head, stream.Path.empty() ? 0.0f : stream.Path.back().Distance + glm::length(head - stream.Path.back().Position) });
+	}
+
+	bool SessionState::HasPartner(const EnergyStream& stream) const
+	{
+		return std::any_of(m_EnergyStreams.begin(), m_EnergyStreams.end(), [&](const EnergyStream& other) { return other.Eclipse == stream.Eclipse && other.Sun != stream.Sun && (other.State == StreamState::Flying || other.State == StreamState::Ring); });
+	}
+
+	void SessionState::FeedStream(EnergyStream& stream, const EntityState& entity, float step)
+	{
+		glm::vec3 head = ProjectilePoint(entity);
+		const EntityState* eclipse = nullptr;
+		if (stream.Eclipse != 0)
+			for (const EntityState& other : m_Client.GetEntities())
+				if (other.NetId == stream.Eclipse && other.Has(EntityFlags::Pending))
+					eclipse = &other;
+		const float before = eclipse ? Length(stream.Last.Position - eclipse->Position) : 0.0f;
+		stream.Last = entity;
+		bool contact = false;
+		const bool paired = eclipse && HasPartner(stream);
+		const EclipseCourse course = eclipse ? CourseOf(*eclipse) : EclipseCourse{};
+		const float ring = eclipse ? GroundHeight(eclipse->Position) + EclipseHeight : 0.0f;
+		if (eclipse && IsEclipseNear(course))
+		{
+			const float t = std::clamp(AgeOf(eclipse->NetId) / (EclipseSwingContact * course.Seconds), 0.0f, 1.0f);
+			const glm::vec2 point = EclipseSwing(course, stream.Sun, t);
+			head = glm::vec3(point.x, glm::mix(head.y, ring, t * t), point.y);
+			stream.Glow = t;
+			contact = paired && t >= 1.0f;
+		}
+		else if (paired)
+		{
+			const float edge = course.Ring - 0.06f;
+			const float gap = Length(entity.Position - eclipse->Position);
+			contact = gap <= edge;
+			const float rest = contact ? edge : gap;
+			if (contact)
+			{
+				const float t = std::clamp((before - edge) / std::max(before - gap, 1e-3f), 0.0f, 1.0f);
+				const glm::vec3& previous = stream.Path.back().Position;
+				head.x = glm::mix(previous.x, head.x, t);
+				head.z = glm::mix(previous.z, head.z, t);
+			}
+			head.y = glm::mix(head.y, ring, 1.0f - glm::smoothstep(course.Ring, course.Ring + 1.6f, rest));
+			stream.Glow = 1.0f - glm::smoothstep(course.Ring, course.Ring + 2.0f, rest);
+		}
+		const float moved = glm::length(head - stream.Path.back().Position);
+		if (moved > 3.0f)
+		{
+			stream.Path = { { head, stream.Path.back().Distance } };
+			stream.Tail = stream.Path.back().Distance;
+		}
+		else if (moved > 1e-3f)
+		{
+			stream.Path.push_back({ head, stream.Path.back().Distance + moved });
+			stream.Surge += moved;
+			if (step > 1e-4f)
+				stream.Speed = glm::mix(stream.Speed, moved / step, 0.3f);
+		}
+		stream.Surge += StreamSurge * step;
+		stream.Tail = std::max(stream.Tail, stream.Path.back().Distance - EnergyArcLength);
+		if (contact)
+			EndStream(stream, StreamState::Ring);
+	}
+
+	void SessionState::EndStream(EnergyStream& stream, StreamState state)
+	{
+		stream.State = state;
+		stream.Ended = 0.0f;
+		stream.Length = stream.Path.back().Distance - stream.Tail;
+		if (state == StreamState::Ring)
+			return;
+		const EntityState* owner = FindBody(stream.Last.Owner);
+		if (owner && LengthSquared(owner->Position - stream.Last.Position) < 1.0f)
+			return;
+		const bool blocked = state == StreamState::Blocked;
+		m_Effects->Burst(Fx::EclipseBreak, stream.Path.back().Position, blocked ? glm::normalize(WorldUp * 0.35f - Heading(stream.Last.Facing)) : WorldUp, blocked ? 1.2f : 0.5f, stream.Sun ? SunGold : MoonViolet);
+	}
+
+	void SessionState::LoseStream(EnergyStream& stream)
+	{
+		const Vec2 from = stream.Last.Position;
+		const Vec2 heading = FromAngle(stream.Last.Facing);
+		for (const EntityState& other : m_Client.GetEntities())
+			if (other.NetId == stream.Eclipse && other.Has(EntityFlags::Pending) && HasPartner(stream))
+			{
+				const EclipseCourse course = CourseOf(other);
+				if (AgeOf(other.NetId) > course.Seconds - std::min(0.12f, 0.3f * course.Seconds) && Length(other.Position - from) < course.Ring + 1.2f)
+				{
+					const glm::vec2 point = IsEclipseNear(course) ? EclipseSwing(course, stream.Sun, 1.0f) : EclipseCoursePoint(course, stream.Sun, course.Ring);
+					const glm::vec3 head(point.x, GroundHeight(other.Position) + EclipseHeight, point.y);
+					stream.Path.push_back({ head, stream.Path.back().Distance + glm::length(head - stream.Path.back().Position) });
+					EndStream(stream, StreamState::Ring);
+					return;
+				}
+			}
+		constexpr float Probe = 1.1f;
+		float ahead = Probe;
+		if (const Level* level = m_Client.GetLevel())
+			ahead *= CastSegment(*level, from, from + heading * Probe, Block::Projectiles);
+		for (const EntityState& other : m_Client.GetEntities())
+		{
+			if ((other.Kind != EntityKind::Player && other.Kind != EntityKind::Dummy && !IsEnemyKind(other.Kind)) || other.Owner == stream.Last.Owner || other.Has(EntityFlags::Dead))
+				continue;
+			const Vec2 offset = other.Position - from;
+			const float along = offset.x * heading.x + offset.y * heading.y;
+			if (along > -0.3f && along - 0.6f < ahead && std::abs(offset.x * heading.y - offset.y * heading.x) < 1.2f)
+				ahead = std::max(along - 0.6f, 0.0f);
+		}
+		if (ahead >= Probe)
+		{
+			EndStream(stream, StreamState::Spent);
+			return;
+		}
+		if (const float reach = std::max(ahead - 0.08f, 0.0f); reach > 0.01f)
+			stream.Path.push_back({ stream.Path.back().Position + Heading(stream.Last.Facing) * reach, stream.Path.back().Distance + reach });
+		EndStream(stream, StreamState::Blocked);
+	}
+
+	void SessionState::EclipseHit(const HitEvent& hit)
+	{
+		const bool core = std::any_of(m_EclipseBursts.begin(), m_EclipseBursts.end(), [&](const EclipseLook& burst) { return Length(hit.Position - Vec2(burst.Ground.x, burst.Ground.z)) <= burst.Radius * EclipseCore + PlayerRadius + 0.15f; });
+		const auto victim = m_Fx.find(hit.Target);
+		if (!core || victim == m_Fx.end())
+			return;
+		victim->second.Stop = std::max(victim->second.Stop, EclipseCoreStop);
+		victim->second.Flash = HurtFlashSeconds;
+		victim->second.FlashColor = SunCore;
+		const glm::vec3 chest = Ground(hit.Position, BarHeight(victim->second.Last) * 0.5f);
+		m_Effects->Burst(Fx::EclipseCore, chest, WorldUp, 1.0f, SunGold);
+		if (hit.Attacker == m_Client.GetPlayerId())
+			AddTrauma(EclipseCoreTrauma);
+	}
+
+	void SessionState::UpdateEnergyStreams(float dt)
+	{
+		for (EnergyStream& stream : m_EnergyStreams)
+			stream.Seen = false;
+		const auto find = [&](uint32_t netId) { return std::find_if(m_EnergyStreams.begin(), m_EnergyStreams.end(), [&](const EnergyStream& stream) { return stream.NetId == netId; }); };
+		for (const EntityState& entity : m_Client.GetEntities())
+		{
+			if (entity.Kind != EntityKind::Projectile || CreditOf(AbilityOf(entity)) != AbilityId::Eclipse)
+				continue;
+			auto it = find(entity.NetId);
+			if (it != m_EnergyStreams.end() && it->State == StreamState::Flying && std::abs(AngleBetween(it->Last.Facing, entity.Facing)) > 1.2f)
+			{
+				EndStream(*it, StreamState::Blocked);
+				it->NetId = 0;
+				it = m_EnergyStreams.end();
+			}
+			if (it == m_EnergyStreams.end())
+			{
+				EnergyStream stream;
+				const EntityState* eclipse = EclipseFor(entity, EclipseArcReach);
+				EclipseCourse course;
+				if (eclipse)
+				{
+					course = CourseOf(*eclipse);
+					const glm::vec2 expected = EclipseCoursePoint(course, AbilityOf(entity) == AbilityId::EclipseSun, Length(eclipse->Position - entity.Position));
+					if (LengthSquared(Vec2(expected.x, expected.y) - entity.Position) > 1.0f)
+						eclipse = nullptr;
+				}
+				StartStream(stream, entity, eclipse ? &course : nullptr);
+				stream.Eclipse = eclipse ? eclipse->NetId : 0;
+				m_EnergyStreams.push_back(std::move(stream));
+				continue;
+			}
+			it->Seen = true;
+			if (it->State == StreamState::Flying)
+				FeedStream(*it, entity, ChronoStep(entity, dt));
+		}
+		for (EnergyStream& stream : m_EnergyStreams)
+		{
+			if (stream.State == StreamState::Flying)
+			{
+				if (!stream.Seen)
+					LoseStream(stream);
+				continue;
+			}
+			const float step = ChronoStep(stream.Last, dt);
+			stream.Ended += step;
+			const float flow = step * std::max(stream.Speed, stream.Length / (StreamDrainSeconds * stream.Pace));
+			stream.Surge += StreamSurge * step;
+			if (stream.State == StreamState::Spent)
+			{
+				const float coast = step * stream.Speed * std::exp(-stream.Ended * 9.0f);
+				if (coast > 1e-3f)
+					stream.Path.push_back({ stream.Path.back().Position + Heading(stream.Last.Facing) * coast, stream.Path.back().Distance + coast });
+				stream.Tail += coast;
+				continue;
+			}
+			stream.Surge += flow;
+			stream.Tail = std::min(stream.Tail + flow, stream.Path.back().Distance);
+		}
+		for (EnergyStream& stream : m_EnergyStreams)
+		{
+			size_t stale = 0;
+			while (stale + 2 < stream.Path.size() && stream.Path[stale + 1].Distance < stream.Tail)
+				stale++;
+			stream.Path.erase(stream.Path.begin(), stream.Path.begin() + std::ptrdiff_t(stale));
+		}
+		std::erase_if(m_EnergyStreams, [](const EnergyStream& stream) { return !stream.Seen && stream.State != StreamState::Flying && (stream.State == StreamState::Spent ? stream.Ended >= StreamSpendSeconds : stream.Tail >= stream.Path.back().Distance); });
+	}
+
+	void SessionState::UpdateEclipseRings(float dt)
+	{
+		for (EclipseRing& ring : m_EclipseRings)
+			ring.Seen = false;
+		const AbilityDef& def = GetAbility(AbilityId::Eclipse);
+		for (const EntityState& entity : m_Client.GetEntities())
+		{
+			if (entity.Kind != EntityKind::Effect || !entity.Has(EntityFlags::Pending) || AbilityOf(entity) != AbilityId::Eclipse)
+				continue;
+			const EclipseCourse course = CourseOf(entity);
+			auto it = std::find_if(m_EclipseRings.begin(), m_EclipseRings.end(), [&](const EclipseRing& ring) { return ring.NetId == entity.NetId; });
+			if (it == m_EclipseRings.end())
+			{
+				m_EclipseRings.push_back({ .Look = { .Ground = Ground(entity.Position), .Facing = entity.Facing, .Radius = def.ImpactRadius * entity.GetScale(), .Contact = HalfPi - EclipseContact(course), .Seed = entity.NetId }, .NetId = entity.NetId, .Pace = std::clamp(course.Close / EclipseClose(def.Range), 0.45f, 1.0f) });
+				it = std::prev(m_EclipseRings.end());
+			}
+			it->Seen = true;
+			const float time = AgeOf(entity.NetId) - course.Seconds;
+			it->Close = std::clamp(time / course.Close, 0.0f, 1.0f);
+			if (it->Broken > 0.0f || std::any_of(m_EnergyStreams.begin(), m_EnergyStreams.end(), [&](const EnergyStream& stream) { return stream.Eclipse == entity.NetId && stream.State == StreamState::Blocked; }))
+				it->Broken += ChronoStep(entity, dt);
+			const auto poured = std::count_if(m_EnergyStreams.begin(), m_EnergyStreams.end(), [&](const EnergyStream& stream) { return stream.Eclipse == entity.NetId && stream.State == StreamState::Ring; });
+			if (it->Lit >= 0.0f)
+				it->Lit += ChronoStep(entity, dt);
+			else if (poured == std::ptrdiff_t(std::size(EclipseBlades)) || time > 0.25f * course.Close)
+				it->Lit = 0.0f;
+		}
+		for (EclipseRing& ring : m_EclipseRings)
+			ring.Gone = ring.Seen ? 0.0f : ring.Gone + dt;
+		std::erase_if(m_EclipseRings, [](const EclipseRing& ring) { return ring.Gone >= (ring.Lit >= 0.0f ? EclipseRingFade : 1e-6f); });
+	}
+
+	EnergyArc SessionState::FormingArc(const EntityState& caster, float age, bool sun) const
+	{
+		const float cast = GetAbility(AbilityId::Eclipse).CastTime;
+		const float progress = std::clamp(age / cast, 0.0f, 1.0f);
+		const float sign = sun ? 1.0f : -1.0f;
+		const glm::vec3 base = BodyBase(caster, EclipseArcHeight);
+		EnergyArc arc;
+		arc.Sun = sun;
+		for (size_t i = 0; i < arc.Points.size(); i++)
+		{
+			const float at = std::max(progress - 0.75f * float(i) / float(arc.Points.size() - 1), -0.2f);
+			const float rest = 1.0f - at;
+			arc.Points[i] = base + Heading(caster.Facing + sign * (EclipseBow + 2.3f * rest * rest)) * (0.62f + 0.16f * rest) + WorldUp * (0.25f * rest * at);
+		}
+		arc.Size = 0.35f + 0.65f * progress;
+		arc.Glow = 0.2f + 0.6f * progress;
+		arc.Travel = 0.8f * progress;
+		arc.Surge = age * StreamSurge;
+		arc.Fade = 1.0f - glm::smoothstep(0.0f, 0.35f, progress);
+		return arc;
+	}
+
+	void SessionState::EclipseMoments(EntityFx& fx, const EntityState& entity, float dt)
+	{
+		const auto casting = [](const EntityState& state) { return state.Has(EntityFlags::Attacking) && state.Variant == uint8_t(AbilityId::Eclipse) && !state.Has(EntityFlags::Dead); };
+		const bool was = casting(fx.Last);
+		if (casting(entity))
+		{
+			fx.EclipseAge = was && fx.EclipseAge >= 0.0f ? fx.EclipseAge + dt : 0.0f;
+			return;
+		}
+		if (was && (entity.Has(EntityFlags::Dashing) || entity.Has(EntityFlags::Stunned) || entity.Has(EntityFlags::Falling) || entity.Has(EntityFlags::Dead)))
+			for (const bool sun : { true, false })
+			{
+				const EnergyArc arc = FormingArc(fx.Last, std::max(fx.EclipseAge, 0.0f), sun);
+				EnergyStream& stream = m_EnergyStreams.emplace_back();
+				stream.Sun = sun;
+				stream.Seed = entity.NetId;
+				stream.Last = fx.Last;
+				stream.Speed = 0.0f;
+				for (size_t i = arc.Points.size(); i-- > 0;)
+					stream.Path.push_back({ arc.Points[i], stream.Path.empty() ? 0.0f : stream.Path.back().Distance + glm::length(arc.Points[i] - stream.Path.back().Position) });
+				stream.State = StreamState::Spent;
+				stream.Length = stream.Path.back().Distance;
+				m_Effects->Burst(Fx::EclipseBreak, arc.Points.front(), WorldUp, 0.5f, sun ? SunGold : MoonViolet);
+			}
+		fx.EclipseAge = -1.0f;
+	}
+
+	const EntityState* SessionState::EclipseFor(const EntityState& blade, float reach) const
+	{
+		const EntityState* nearest = nullptr;
+		float best = reach * reach;
+		for (const EntityState& other : m_Client.GetEntities())
+			if (const float gap = LengthSquared(other.Position - blade.Position); other.Kind == EntityKind::Effect && other.Has(EntityFlags::Pending) && other.Owner == blade.Owner && AbilityOf(other) == AbilityId::Eclipse && gap < best)
+			{
+				best = gap;
+				nearest = &other;
+			}
+		return nearest;
+	}
+
+	void SessionState::ThrowStones(const glm::vec3& ground, float radius, uint32_t seed)
+	{
+		const auto unit = [seed](uint32_t index)
+		{
+			uint32_t x = seed * 0x9E3779B1u + index * 0x85EBCA77u + 0x165667B1u;
+			x ^= x >> 15;
+			x *= 0x2C1B3C6Du;
+			x ^= x >> 12;
+			x *= 0x297A2D39u;
+			x ^= x >> 15;
+			return float(x & 0xFFFFu) / 65535.0f;
+		};
+		constexpr uint32_t Stones = 16;
+		for (uint32_t i = 0; i < Stones; i++)
+		{
+			const uint32_t k = i * 16u;
+			const glm::vec3 out = Heading(6.2832f * (float(i) + 0.7f * unit(k)) / float(Stones));
+			CometChunk stone;
+			stone.Position = ground + out * (radius * (0.3f + 0.3f * unit(k + 1u))) + WorldUp * 0.15f;
+			stone.Velocity = out * (1.8f + 3.6f * unit(k + 2u)) + WorldUp * (3.0f + 4.2f * unit(k + 3u));
+			stone.Axis = glm::normalize(glm::vec3(unit(k + 4u) * 2.0f - 1.0f, 0.6f, unit(k + 5u) * 2.0f - 1.0f));
+			stone.Angle = 6.2832f * unit(k + 6u);
+			stone.Spin = (5.0f + 7.0f * unit(k + 7u)) * (unit(k + 8u) < 0.5f ? -1.0f : 1.0f);
+			stone.Size = 0.09f + 0.19f * unit(k + 9u) * unit(k + 9u);
+			stone.Life = 1.4f + 0.6f * unit(k + 10u);
+			stone.Key = uint64_t(m_CometChunkKeys++) | (27ull << 40);
+			stone.Mesh = uint8_t((seed + i) % uint32_t(m_ChunkMeshes.size()));
+			stone.Cold = true;
+			m_CometChunks.push_back(stone);
+		}
 	}
 
 	void SessionState::DrawObsidianCharge(WorldRenderer& renderer, const EntityState& entity) const
@@ -5048,7 +6132,7 @@ namespace Game
 			return float(x & 0xFFFFu) / 65535.0f;
 		};
 		uint32_t count = 0;
-		const auto add = [&](uint32_t key, float angle, float radius, float small, float big, float lean, float stand, uint32_t variant, bool fang, bool main)
+		const auto add = [&](uint32_t key, float angle, float radius, float small, float big, float lean, float stand, uint32_t variant, bool fang, bool main, bool sprout = false)
 		{
 			if (count >= spikes.size())
 				return;
@@ -5065,6 +6149,7 @@ namespace Game
 			spike.Variant = variant;
 			spike.Fang = fang;
 			spike.Main = main;
+			spike.Sprout = sprout;
 		};
 		const uint32_t arms = NovaArmCount(field.Seed);
 		for (uint32_t arm = 0; arm < arms; arm++)
@@ -5072,10 +6157,25 @@ namespace Game
 			const uint32_t key = arm * 32u;
 			const float angle = NovaArmAngle(field.Seed, arm);
 			const float between = angle + Pi / float(arms);
-			add(key, angle + 0.06f * (unit(key) - 0.5f), reach * (0.47f + 0.15f * unit(key + 4u)), 0.7f + 0.2f * unit(key + 5u), 1.5f + 0.45f * unit(key + 6u), 0.88f + 0.14f * unit(key + 7u), 0.6f + 0.16f * unit(key + 8u), uint32_t(unit(key + 9u) * 2.99f), true, true);
-			add(key + 10u, between + 0.15f * (unit(key + 10u) - 0.5f), reach * (0.3f + 0.08f * unit(key + 11u)), 0.3f + 0.08f * unit(key + 12u), 0.95f + 0.3f * unit(key + 13u), 0.75f, 0.5f + 0.15f * unit(key + 14u), Clusters[uint32_t(unit(key + 15u) * 2.99f)], false, false);
+			add(key, angle + 0.06f * (unit(key) - 0.5f), reach * (0.47f + 0.15f * unit(key + 4u)), 0.7f + 0.2f * unit(key + 5u), 1.05f + 0.32f * unit(key + 6u), 0.88f + 0.14f * unit(key + 7u), 0.42f + 0.16f * unit(key + 8u), uint32_t(unit(key + 9u) * 2.99f), true, true);
+			add(key + 10u, between + 0.15f * (unit(key + 10u) - 0.5f), reach * (0.3f + 0.08f * unit(key + 11u)), 0.3f + 0.08f * unit(key + 12u), 0.7f + 0.22f * unit(key + 13u), 0.75f, 0.28f + 0.16f * unit(key + 14u), Clusters[uint32_t(unit(key + 15u) * 2.99f)], false, false);
 			if (arm % 2 == 0)
-				add(key + 20u, between + 0.2f * (unit(key + 20u) - 0.5f), reach * (0.72f + 0.08f * unit(key + 21u)), 0.26f + 0.08f * unit(key + 22u), 0.8f + 0.25f * unit(key + 23u), 1.0f, 0.8f + 0.1f * unit(key + 24u), uint32_t(unit(key + 25u) * 2.99f), true, false);
+				add(key + 20u, between + 0.2f * (unit(key + 20u) - 0.5f), reach * (0.72f + 0.08f * unit(key + 21u)), 0.26f + 0.08f * unit(key + 22u), 0.62f + 0.2f * unit(key + 23u), 1.0f, 0.58f + 0.12f * unit(key + 24u), uint32_t(unit(key + 25u) * 2.99f), true, false);
+		}
+		for (uint32_t arm = 0; arm < arms; arm++)
+		{
+			const uint32_t key = 1024u + arm * 32u;
+			const float angle = NovaArmAngle(field.Seed, arm);
+			const float between = angle + Pi / float(arms);
+			const auto sprout = [&](uint32_t salt, float at, float from, float range, float big)
+			{
+				const float radius = from + range * unit(key + salt);
+				add(key + salt, at + 0.16f * (unit(key + salt + 4u) - 0.5f), reach * radius, 0.2f + 0.1f * unit(key + salt + 5u), big * (0.8f + 0.4f * unit(key + salt + 6u)), 0.7f, 0.3f + 0.3f * unit(key + salt + 7u), uint32_t(unit(key + salt + 8u) * 3.99f), false, false, true);
+			};
+			sprout(0u, between, 0.5f, 0.12f, 0.62f);
+			sprout(10u, arm % 2u == 0u ? angle : between, 0.76f, 0.1f, 0.48f);
+			if (arm % 2u == 1u)
+				sprout(20u, angle, 0.18f, 0.1f, 0.5f);
 		}
 		return count;
 	}
@@ -5093,6 +6193,8 @@ namespace Game
 			for (uint32_t i = 0; i < count; i++)
 			{
 				const NovaSpike& spike = spikes[i];
+				if (spike.Sprout)
+					continue;
 				const uint64_t bit = 1ull << i;
 				if (field.Erupt < 0.0f && spike.Main && (field.Popped & bit) == 0 && field.Age >= spike.Appear)
 				{
@@ -5105,6 +6207,8 @@ namespace Game
 					const glm::vec3 out = Heading(spike.Angle);
 					const glm::vec3 axis = glm::normalize(up * std::cos(spike.Stand) + out * std::sin(spike.Stand));
 					const glm::vec3 middle = Ground(spike.Point + FromAngle(spike.Angle) * (0.12f * spike.Big)) + axis * (0.45f * spike.Big);
+					if (spike.Main)
+						ThrowIceChunks(Ground(spike.Point), axis, spike.Big, spike.Angle, 2, field.Seed + i * 613u);
 					if (spike.Fang)
 						m_Effects->Burst(Fx::NovaShatter, middle, glm::normalize(out * 0.6f + up * 0.8f), std::max(spike.Big / 1.6f, 0.5f));
 					else
@@ -5144,7 +6248,7 @@ namespace Game
 		std::erase_if(m_NovaFields, [](const NovaField& field) { return field.Erupt >= 0.0f ? field.Erupt >= NovaEruptLife : field.Age >= FrostNovaWindow + NovaFadeSeconds + 0.1f; });
 	}
 
-	void SessionState::DrawNovaFields(WorldRenderer& renderer) const
+	void SessionState::DrawNovaField(WorldRenderer& renderer, const NovaField& field) const
 	{
 		const auto smooth = [](float edge0, float edge1, float x)
 		{
@@ -5153,81 +6257,79 @@ namespace Game
 		};
 		const glm::vec3 up(0.0f, 1.0f, 0.0f);
 		std::array<NovaSpike, MaxNovaSpikes> spikes;
-		for (const NovaField& field : m_NovaFields)
-		{
-			const float t = field.Age;
-			const float e = field.Erupt;
-			const bool erupted = e >= 0.0f;
-			const float reach = GetAbility(AbilityId::GlacialNova).Reach * field.Scale;
-			const glm::vec3 ground = Ground(field.Position);
-			const float front = 1.0f - std::pow(1.0f - std::clamp(t / NovaSpreadSeconds, 0.0f, 1.0f), 2.2f);
-			const bool brittle = IsNovaBrittle(t);
-			const float ready = erupted ? 0.0f : NovaRipeness(t) * (1.0f - smooth(FrostNovaWindow - 0.3f, FrostNovaWindow, t));
-			const float snap = !erupted && brittle ? std::exp(-(t - FrostNovaRipe) * 7.0f) : 0.0f;
-			const float pulse = 0.5f + 0.5f * std::sin(m_Time * (brittle ? 11.0f : 5.0f) + float(field.Seed % 61u)) + 2.0f * snap;
-			const float fade = erupted ? 1.0f - smooth(NovaEruptLife - NovaFrostFade, NovaEruptLife, e) : 1.0f - smooth(FrostNovaWindow, FrostNovaWindow + NovaFadeSeconds, t);
-			const float flare = erupted ? std::exp(-e * 4.0f) : std::exp(-t * 3.5f);
-			GroundDecal frost;
-			frost.Center = ground;
-			frost.Extent = glm::vec2(reach * NovaDecalBox);
-			frost.Depth = 0.9f;
-			frost.Shape = DecalShape::Nova;
-			frost.Seed = field.Seed;
-			frost.Color = glm::vec4(NovaIce, fade);
-			frost.Tint = glm::vec4(0.6f, 0.76f, 1.0f, 0.85f * fade);
-			frost.Roughness = 0.3f;
-			frost.Params = glm::vec4(0.22f + 0.55f * flare + 0.1f * ready * pulse, front, erupted ? smooth(0.0f, 0.12f, e) : 0.0f, reach);
-			renderer.DrawDecal(frost);
-			GroundDecal light;
-			light.Center = ground;
-			light.Extent = glm::vec2(reach * 0.9f);
-			light.Shape = DecalShape::Glow;
-			light.Color = glm::vec4(NovaIce * ((0.06f + 0.04f * ready * pulse) * fade + (erupted ? 0.25f : 0.15f) * flare), 1.0f);
-			renderer.DrawDecal(light);
-			renderer.DrawLight({ .Position = ground + up * 0.7f, .Radius = reach * 1.4f, .Color = NovaIce * (SpellLightGain * ((0.04f + 0.02f * ready * pulse) * fade + (erupted ? 0.3f : 0.15f) * flare)) });
+		const float t = field.Age;
+		const float e = field.Erupt;
+		const bool erupted = e >= 0.0f;
+		const float reach = GetAbility(AbilityId::GlacialNova).Reach * field.Scale;
+		const glm::vec3 ground = Ground(field.Position);
+		const float front = 1.0f - std::pow(1.0f - std::clamp(t / NovaSpreadSeconds, 0.0f, 1.0f), 2.2f);
+		const bool brittle = IsNovaBrittle(t);
+		const float ready = erupted ? 0.0f : NovaRipeness(t) * (1.0f - smooth(FrostNovaWindow - 0.3f, FrostNovaWindow, t));
+		const float snap = !erupted && brittle ? std::exp(-(t - FrostNovaRipe) * 7.0f) : 0.0f;
+		const float pulse = 0.5f + 0.5f * std::sin(m_Time * (brittle ? 11.0f : 5.0f) + float(field.Seed % 61u)) + 2.0f * snap;
+		const float fade = erupted ? 1.0f - smooth(NovaEruptLife - NovaFrostFade, NovaEruptLife, e) : 1.0f - smooth(FrostNovaWindow, FrostNovaWindow + NovaFadeSeconds, t);
+		const float flare = erupted ? std::exp(-e * 4.0f) : std::exp(-t * 3.5f);
+		GroundDecal frost;
+		frost.Center = ground;
+		frost.Extent = glm::vec2(reach * NovaDecalBox);
+		frost.Depth = 0.9f;
+		frost.Shape = DecalShape::Nova;
+		frost.Seed = field.Seed;
+		frost.Color = glm::vec4(NovaIce, fade);
+		frost.Tint = glm::vec4(0.8f, 0.9f, 1.0f, 0.92f * fade);
+		frost.Roughness = 0.3f;
+		frost.Params = glm::vec4(0.22f + 0.55f * flare + 0.1f * ready * pulse, front, erupted ? smooth(0.0f, 0.12f, e) : 0.0f, reach);
+		renderer.DrawDecal(frost);
+		GroundDecal light;
+		light.Center = ground;
+		light.Extent = glm::vec2(reach * 0.9f);
+		light.Shape = DecalShape::Glow;
+		light.Color = glm::vec4(NovaIce * ((0.06f + 0.04f * ready * pulse) * fade + (erupted ? 0.25f : 0.15f) * flare), 1.0f);
+		renderer.DrawDecal(light);
+		renderer.DrawLight({ .Position = ground + up * 0.7f, .Radius = reach * 1.4f, .Color = NovaIce * (SpellLightGain * ((0.04f + 0.02f * ready * pulse) * fade + (erupted ? 0.3f : 0.15f) * flare)) });
 
-			const uint32_t count = NovaSpikes(field, spikes);
-			for (uint32_t i = 0; i < count; i++)
+		const uint32_t count = NovaSpikes(field, spikes);
+		for (uint32_t i = 0; i < count; i++)
+		{
+			const NovaSpike& spike = spikes[i];
+			const float since = std::max(t - spike.Appear, 0.0f);
+			const float rise = t >= spike.Appear ? std::max(SpikeThrust(since), 0.0f) : 0.0f;
+			IceClusterLook look;
+			look.Yaw = spike.Angle;
+			look.Variant = spike.Variant;
+			look.Fang = spike.Fang;
+			look.Sprout = spike.Sprout;
+			look.Lean = spike.Lean;
+			look.Scale = spike.Small * rise;
+			look.Sink = spike.Small * 0.35f * (1.0f - std::min(rise, 1.0f));
+			look.Frost = 0.35f;
+			look.Glow = 0.9f * std::exp(-since * 6.0f);
+			Vec2 point = spike.Point;
+			if (!erupted)
 			{
-				const NovaSpike& spike = spikes[i];
-				const float since = std::max(t - spike.Appear, 0.0f);
-				const float rise = t >= spike.Appear ? std::max(SpikeThrust(since), 0.0f) : 0.0f;
-				IceClusterLook look;
-				look.Yaw = spike.Angle;
-				look.Variant = spike.Variant;
-				look.Fang = spike.Fang;
-				look.Lean = spike.Lean;
-				look.Scale = spike.Small * rise;
-				look.Sink = spike.Small * 0.35f * (1.0f - std::min(rise, 1.0f));
-				look.Frost = 0.35f;
-				look.Glow = 0.9f * std::exp(-since * 6.0f);
-				Vec2 point = spike.Point;
-				if (!erupted)
-				{
-					const float thaw = smooth(FrostNovaWindow, FrostNovaWindow + NovaThawSeconds, t);
-					look.Glow += ((brittle ? 0.6f : 0.3f) + 0.2f * std::sin(m_Time * (brittle ? 11.0f : 5.0f) + spike.Angle * 3.0f) + 1.2f * snap) * ready * (spike.Main ? 1.0f : 0.6f);
-					look.Melt = thaw;
-					look.Sink += spike.Small * 0.3f * thaw;
-					look.Frost += (brittle ? 0.2f : 0.0f) + 0.3f * thaw;
-				}
-				else
-				{
-					const float lift = std::max(SpikeThrust(std::max(e - spike.Burst, 0.0f) * 0.9f), 0.0f);
-					const float stood = std::min(lift, 1.0f);
-					const float shatter = smooth(spike.Break, spike.Break + NovaShatterSeconds, e);
-					look.Scale = (look.Scale + (spike.Big * std::min(0.6f + 0.4f * field.Strength, 1.08f) - look.Scale) * lift) * (1.0f - 0.1f * shatter);
-					look.Lean = spike.Lean + (spike.Stand - spike.Lean) * stood;
-					look.Sink *= 1.0f - stood;
-					look.Glow = 0.25f + 0.6f * std::exp(-std::max(e - spike.Burst, 0.0f) * 5.0f) + 0.8f * smooth(spike.Break - 0.1f, spike.Break, e);
-					look.Frost = 0.15f + 0.35f * smooth(spike.Break - 0.15f, spike.Break, e);
-					look.Melt = shatter;
-					point += FromAngle(spike.Angle) * (0.12f * spike.Big * stood);
-				}
-				if (look.Melt >= 1.0f)
-					continue;
-				look.Base = Ground(point);
-				DrawIceCluster(renderer, m_SpellMeshes, look);
+				const float thaw = smooth(FrostNovaWindow, FrostNovaWindow + NovaThawSeconds, t);
+				look.Glow += ((brittle ? 0.6f : 0.3f) + 0.2f * std::sin(m_Time * (brittle ? 11.0f : 5.0f) + spike.Angle * 3.0f) + 1.2f * snap) * ready * (spike.Main ? 1.0f : 0.6f);
+				look.Melt = thaw;
+				look.Sink += spike.Small * 0.3f * thaw;
+				look.Frost += (brittle ? 0.2f : 0.0f) + 0.3f * thaw;
 			}
+			else
+			{
+				const float lift = std::max(SpikeThrust(std::max(e - spike.Burst, 0.0f) * 0.9f), 0.0f);
+				const float stood = std::min(lift, 1.0f);
+				const float shatter = smooth(spike.Break, spike.Break + NovaShatterSeconds, e);
+				look.Scale = (look.Scale + (spike.Big * std::min(0.6f + 0.4f * field.Strength, 1.08f) - look.Scale) * lift) * (1.0f - 0.1f * shatter);
+				look.Lean = spike.Lean + (spike.Stand - spike.Lean) * stood;
+				look.Sink *= 1.0f - stood;
+				look.Glow = 0.25f + 0.6f * std::exp(-std::max(e - spike.Burst, 0.0f) * 5.0f) + 0.8f * smooth(spike.Break - 0.1f, spike.Break, e);
+				look.Frost = 0.15f + 0.35f * smooth(spike.Break - 0.15f, spike.Break, e);
+				look.Melt = shatter;
+				point += FromAngle(spike.Angle) * (0.12f * spike.Big * stood);
+			}
+			if (look.Melt >= 1.0f)
+				continue;
+			look.Base = Ground(point);
+			DrawIceCluster(renderer, m_SpellMeshes, look);
 		}
 	}
 
@@ -5562,7 +6664,15 @@ namespace Game
 			tint = glm::vec4(glm::vec3(tint) * glm::vec3(1.35f, 0.6f, 0.5f), tint.a);
 		const bool flier = entity.Kind == EntityKind::MirrorMoth || entity.Kind == EntityKind::LensWisp;
 		const glm::vec3 body = base + glm::vec3(0.0f, flier ? FlierHover + 0.08f * std::sin(m_Time * 3.1f + float(entity.NetId)) : 0.0f, 0.0f);
-		const CharacterPose pose = DrawCharacterModel(renderer, *m_Characters, *look, *animator, body, entity.Facing, look->Scale * size, tint, (elite ? 0.12f : 0.0f) + (fighter ? 0.06f : 0.0f), ShadeSight(entity, glm::vec4(0.0f)), HitLight(entity));
+		ModelDissolve rise{};
+		if (fighter && entity.Has(EntityFlags::Pending) && !entity.Has(EntityFlags::Dead))
+		{
+			const float span = m_Client.GetSession().Run.Master != MasterId::None ? MasterRiseSeconds : SproutSeconds;
+			const float t = std::clamp(AgeOf(entity.NetId) / span, 0.0f, 1.0f);
+			rise = { .Amount = 1.0f - t * (2.0f - t), .Edge = glm::vec3(0.45f, 0.8f, 1.0f) * DissolveGlow, .Scale = 4.0f, .Sweep = -BodyHeight, .Seed = float(entity.NetId % 251u) };
+			DrawGlow(renderer, base + glm::vec3(0.0f, 0.08f, 0.0f), (0.5f + 0.5f * t) * size, glm::vec3(0.5f, 0.85f, 1.3f) * (1.0f - 0.6f * t));
+		}
+		const CharacterPose pose = DrawCharacterModel(renderer, *m_Characters, *look, *animator, body, entity.Facing, look->Scale * size, tint, (elite ? 0.12f : 0.0f) + (fighter && entity.Kind != EntityKind::Veyra ? 0.06f : 0.0f), ShadeSight(entity, glm::vec4(0.0f)), HitLight(entity), rise);
 		if (fighter)
 			DrawFighterAura(renderer, entity, body, size);
 		if (fighter && attacking && entity.Variant < uint8_t(AbilityId::Count))
@@ -5605,8 +6715,26 @@ namespace Game
 				DrawGlow(renderer, tip, 0.25f + 0.25f * progress, glm::vec3(1.4f, 1.2f, 3.0f));
 				break;
 			case AbilityId::GlacialEruption:
-				DrawSectorTelegraph(renderer, base, entity.Facing, ability.Reach * area, Pi, glm::vec3(0.5f, 0.85f, 1.0f), heat, progress);
+				if (entity.Warded())
+				{
+					const int32_t heart = FindHeartMove(entity.Kind);
+					const float reach = ability.Reach * (heart >= 0 ? FindFighterKit(entity.Kind)->Moves[size_t(heart)].Area : 1.0f);
+					DrawSpellMarkFor(renderer, AbilityId::CrystalRain, base, reach, progress, 1.0f, entity.NetId);
+					DrawGlow(renderer, tip, 0.25f + 0.3f * progress, glm::vec3(1.0f, 1.8f, 2.6f));
+					break;
+				}
+				DrawSectorTelegraph(renderer, base, entity.Facing, ability.Reach * area * (entity.Has(EntityFlags::Roaring) ? ChampionRoarArea : 1.0f), Pi, glm::vec3(0.5f, 0.85f, 1.0f), heat, progress);
 				DrawGlow(renderer, tip, 0.25f + 0.25f * progress, glm::vec3(1.2f, 2.2f, 3.0f));
+				break;
+			case AbilityId::FrostSpear:
+				DrawLaneTelegraph(renderer, base + Heading(entity.Facing) * 0.5f, entity.Facing, 11.0f, 0.36f, glm::vec3(0.5f, 0.85f, 1.0f), heat * 0.75f, progress);
+				DrawGlow(renderer, tip, 0.2f + 0.3f * progress, glm::vec3(1.2f, 2.2f, 3.0f));
+				break;
+			case AbilityId::EmberBolt:
+				DrawGlow(renderer, tip, 0.18f + 0.3f * progress, glm::vec3(3.0f, 1.3f, 0.35f) * heat);
+				break;
+			case AbilityId::CrystalRain:
+				DrawGlow(renderer, tip, 0.3f + 0.35f * progress, glm::vec3(1.2f, 2.2f, 3.0f));
 				break;
 			case AbilityId::BruteSlam:
 				DrawSectorTelegraph(renderer, base, entity.Facing, ability.Reach * area, Pi, EnemyDanger, heat, progress);
@@ -5702,7 +6830,7 @@ namespace Game
 		}
 		if (entity.Has(EntityFlags::Shell))
 			DrawGroundRing(renderer, Ground(entity.Position), radius + 0.18f, { 1.0f, 0.62f, 0.25f }, 0.7f + 0.3f * pulse, 0.05f, 6.0f, 0.06f);
-		if (entity.Has(EntityFlags::Warded))
+		if (entity.Has(EntityFlags::Warded) && entity.Kind != EntityKind::Veyra)
 		{
 			const glm::vec3 ward(0.55f, 0.8f, 1.6f);
 			DrawFloatingRing(renderer, chest, radius + 0.5f, ward * (0.9f + 0.4f * pulse), 0.03f);
@@ -5755,9 +6883,9 @@ namespace Game
 			DrawGroundRing(renderer, base, (kit ? FindEnemyDef(EntityKind::ShardObelisk)->Radius : 0.55f) * size + 0.22f, EliteGold, 1.2f, 0.035f, 10.0f, 0.08f);
 	}
 
-	bool SessionState::DrawSpellMarkFor(WorldRenderer& renderer, AbilityId ability, const glm::vec3& base, float radius, float progress, float age, uint32_t seed, float fade) const
+	bool SessionState::DrawSpellMarkFor(WorldRenderer& renderer, AbilityId ability, const glm::vec3& base, float radius, float progress, float age, uint32_t seed, float fade, float yaw) const
 	{
-		SpellMark mark{ .Center = base, .Radius = radius, .Progress = progress, .Fade = fade, .Seed = seed };
+		SpellMark mark{ .Center = base, .Radius = radius, .Yaw = yaw, .Progress = progress, .Fade = fade, .Seed = seed };
 		const bool aiming = progress < 0.0f;
 		switch (ability)
 		{
@@ -5773,19 +6901,24 @@ namespace Game
 			mark.Intensity = aiming ? 0.4f : 0.5f + 0.2f * progress;
 			mark.Appear = aiming ? 1.0f : std::clamp(age / 0.05f, 0.0f, 1.0f);
 			break;
+		case AbilityId::CrystalRain:
+			mark.Kind = SpellMarkKind::Frost;
+			mark.Color = { 0.45f, 0.8f, 1.0f };
+			mark.Intensity = aiming ? 0.4f : 0.5f + 0.3f * progress;
+			mark.Appear = aiming ? 1.0f : std::clamp(age / 0.15f, 0.0f, 1.0f);
+			break;
 		case AbilityId::GravityWell:
 			mark.Kind = SpellMarkKind::Void;
 			mark.Color = { 0.55f, 0.22f, 1.0f };
 			mark.Intensity = aiming ? 0.4f : 0.45f + 0.2f * progress;
 			mark.Appear = aiming ? 1.0f : std::clamp(age / 0.12f, 0.0f, 1.0f);
 			break;
-		case AbilityId::Firebomb:
-		case AbilityId::FirebombSkip:
-		case AbilityId::FirebombSkip2:
-			mark.Kind = SpellMarkKind::Firebomb;
-			mark.Color = { 1.0f, 0.5f, 0.14f };
-			mark.Intensity = (aiming ? 0.45f : 0.5f + 0.25f * progress) * (ability == AbilityId::Firebomb ? 1.0f : 0.75f);
-			mark.Appear = aiming ? 1.0f : std::clamp(age / 0.15f, 0.0f, 1.0f);
+		case AbilityId::Eclipse:
+			mark.Kind = SpellMarkKind::Eclipse;
+			mark.Color = glm::vec3(1.0f);
+			mark.Inner = radius * EclipseCore;
+			mark.Intensity = aiming ? 0.45f : 0.32f + 0.08f * progress;
+			mark.Appear = aiming ? 1.0f : std::clamp(0.5f + age / 0.15f, 0.0f, 1.0f);
 			break;
 		case AbilityId::GeodeToss:
 			mark.Kind = SpellMarkKind::Comet;
@@ -5811,13 +6944,13 @@ namespace Game
 		const glm::vec3 base = Ground(entity.Position);
 		const AbilityDef& def = GetAbility(AbilityOf(entity));
 		const AbilityId ability = AbilityOf(entity);
-		if (DrawSpellMarkFor(renderer, ability, base, def.ImpactRadius * entity.GetScale(), progress, PendingAge(entity), entity.NetId))
+		if (DrawSpellMarkFor(renderer, ability, base, def.ImpactRadius * entity.GetScale(), progress, PendingAge(entity), entity.NetId, 1.0f, entity.Facing))
 			return;
 		const bool storm = ability == AbilityId::StormStrike;
 		const glm::vec3 color = storm ? StormTelegraph : EffectColor(entity);
 		const float scale = entity.GetScale();
 		const float appear = std::clamp(PendingAge(entity) / 0.3f, 0.0f, 1.0f);
-		const float dim = ability == AbilityId::Firebomb || storm ? 0.7f : ability == AbilityId::FirebombSkip || ability == AbilityId::FirebombSkip2 ? 0.5f : 1.0f;
+		const float dim = storm ? 0.7f : 1.0f;
 		const float surge = storm ? 1.0f + 0.5f * glm::smoothstep(0.7f, 1.0f, progress) : 1.0f;
 		const float intensity = (0.75f + 0.35f * progress) * dim * surge;
 		switch (def.Shape)
@@ -5915,10 +7048,13 @@ namespace Game
 			const float size = entity.GetScale();
 			const float power = std::clamp((size - 1.0f) / (SpearFullSize - 1.0f), 0.0f, 1.0f);
 			IceSpearLook look;
-			look.Center = center;
+			const SpearFall fall = SpearDescent(entity).value_or(SpearFall{});
+			look.Pitch = fall.Pitch;
+			if (!fall.Walled && SpearSticks(entity.GetChargePower()))
+				look.Fracture = std::sqrt(std::clamp(1.0f - fall.Left / (SpearStrain * SpearShot(power).Speed), 0.0f, 1.0f));
+			look.Center = center + SpearForward(entity.Facing, look.Pitch) * (SpearLead - 0.5f * SpearSpan(power));
 			look.Facing = entity.Facing;
-			look.Roll = m_Time * 5.0f + float(entity.NetId % 97u);
-			look.Size = size;
+			look.Roll = 0.15f * std::sin(m_Time * 9.0f + float(entity.NetId % 97u));
 			look.Power = power;
 			look.Ground = base.y;
 			look.Flying = true;
@@ -5930,10 +7066,12 @@ namespace Game
 				live.Last = entity.Position;
 				renderer.DrawDecal(FrostLane(live));
 			}
-			DrawGroundGlow(renderer, base, 0.6f + 0.5f * power, SpearIce * (0.22f + 0.25f * power), 1.0f);
-			renderer.DrawLight({ .Position = center, .Radius = 3.0f + power, .Color = SpearIce * (SpellLightGain * (0.6f + 0.6f * power)) });
+			DrawGroundGlow(renderer, base, 0.6f + 0.5f * power, SpearIce * (0.1f + 0.1f * power), 1.0f);
+			renderer.DrawLight({ .Position = center, .Radius = 3.0f + power, .Color = SpearIce * (SpellLightGain * (0.35f + 0.3f * power)) });
 			return;
 		}
+		if (DrawBasicProjectile(renderer, entity, center, base))
+			return;
 		if (ability == AbilityId::PurpleFireball)
 		{
 			const float power = entity.GetChargePower();
@@ -5966,6 +7104,13 @@ namespace Game
 			DrawGroundGlow(renderer, base, 0.35f, tone, 0.35f);
 			return;
 		}
+		if (CreditOf(ability) == AbilityId::Eclipse)
+		{
+			const bool ended = std::any_of(m_EnergyStreams.begin(), m_EnergyStreams.end(), [&](const EnergyStream& stream) { return stream.NetId == entity.NetId && stream.State != StreamState::Flying; });
+			if (!ended)
+				DrawGroundGlow(renderer, base, 1.1f, ability == AbilityId::EclipseSun ? SunGold : MoonViolet, 0.16f);
+			return;
+		}
 		if (ability == AbilityId::ObsidianBlades)
 		{
 			DrawBlade(renderer, entity, center, base);
@@ -5984,8 +7129,77 @@ namespace Game
 		renderer.DrawTrail(uint64_t(entity.NetId) | (20ull << 40), center, ProjectileTrail(ability));
 	}
 
+	DarkOrbLook SessionState::DarkOrb(const EntityState& entity, const glm::vec3& center, float age) const
+	{
+		const float scale = entity.GetScale();
+		const float field = GetAbility(AbilityId::DarkField).ImpactRadius * scale;
+		const Vec2 at(center.x, center.z);
+		const glm::vec3 heading = Heading(entity.Facing);
+		const float middle = GroundHeight(at);
+		const float step = 0.6f * field;
+		constexpr int Reach = 2;
+		float floor = 0.0f;
+		float slopeX = 0.0f;
+		float slopeZ = 0.0f;
+		float weight = 0.0f;
+		for (int i = -Reach; i <= Reach; i++)
+		{
+			const float along = 0.25f * field * float(i);
+			const Vec2 spot = at + Vec2(heading.x * along, heading.z * along);
+			const float base = GroundHeight(spot);
+			if (std::abs(base - middle) >= step)
+				continue;
+			std::array<Vec2, 8> rim;
+			std::array<float, 8> heights;
+			for (size_t k = 0; k < rim.size(); k++)
+			{
+				const float angle = 0.25f * Pi * float(k);
+				rim[k] = Vec2(std::cos(angle), std::sin(angle)) * field;
+				const float there = GroundHeight(spot + rim[k]);
+				heights[k] = std::abs(there - base) < step ? there : base;
+			}
+			const float x = (heights[0] - heights[4]) / (2.0f * field);
+			const float z = (heights[2] - heights[6]) / (2.0f * field);
+			float top = base;
+			for (size_t k = 0; k < rim.size(); k++)
+				top = std::max(top, heights[k] - x * rim[k].x - z * rim[k].y);
+			floor += top;
+			slopeX += x;
+			slopeZ += z;
+			weight += 1.0f;
+		}
+		return { .Ground = { center.x, floor / weight, center.z }, .Normal = glm::normalize(glm::vec3(-slopeX / weight, 1.0f, -slopeZ / weight)), .Forward = heading, .Scale = scale, .Field = field, .Age = age, .Time = m_Time, .Seed = entity.NetId };
+	}
+
+	bool SessionState::DrawBasicProjectile(WorldRenderer& renderer, const EntityState& entity, const glm::vec3& center, const glm::vec3& base) const
+	{
+		const AbilityId ability = AbilityOf(entity);
+		if (ability != AbilityId::DarkBolt)
+			return false;
+		DrawDarkOrb(renderer, DarkOrb(entity, center, AgeOf(entity.NetId)), SpellLightGain);
+		return true;
+	}
+
+	bool SessionState::DrawBasicEffect(WorldRenderer& renderer, const EntityState& entity) const
+	{
+		const AbilityId ability = AbilityOf(entity);
+		const AbilityDef& def = GetAbility(ability);
+		const glm::vec3 base = Ground(entity.Position);
+		const float age = AgeOf(entity.NetId);
+		const float scale = entity.GetScale();
+		if (ability == AbilityId::FrostRift)
+		{
+			const auto fx = m_Fx.find(entity.NetId);
+			DrawRift(renderer, m_SpellMeshes, { .Shape = { entity.Position, FromAngle(entity.Facing), scale }, .Rows = entity.Charge, .Risen = fx != m_Fx.end() ? fx->second.RiftRisen : entity.Charge, .Age = age, .Seed = entity.NetId }, [this](Vec2 point) { return GroundHeight(point); }, SpellLightGain);
+			return true;
+		}
+		return false;
+	}
+
 	void SessionState::DrawEffect(WorldRenderer& renderer, const EntityState& entity) const
 	{
+		if (DrawBasicEffect(renderer, entity))
+			return;
 		const glm::vec3 base = Ground(entity.Position);
 		const AbilityId ability = AbilityOf(entity);
 		const AbilityDef& def = GetAbility(ability);
@@ -6001,6 +7215,14 @@ namespace Game
 			DrawSpikeTelegraph(renderer, base, entity.Facing, std::clamp(age / BloomDelay, 0.0f, 1.0f), scale, entity.NetId);
 			return;
 		}
+		if (entity.Has(EntityFlags::Pending) && ability == AbilityId::Eclipse)
+		{
+			const float delay = def.ImpactDelay + UnpackLead(entity.Charge);
+			const auto ring = std::find_if(m_EclipseRings.begin(), m_EclipseRings.end(), [&](const EclipseRing& other) { return other.NetId == entity.NetId; });
+			const float broken = ring != m_EclipseRings.end() ? ring->Broken : 0.0f;
+			DrawSpellMarkFor(renderer, ability, base, def.ImpactRadius * scale, std::clamp(age / delay, 0.0f, 1.0f), age, entity.NetId, 1.0f - glm::smoothstep(0.0f, 0.18f, broken), entity.Facing);
+			return;
+		}
 		if (entity.Has(EntityFlags::Pending))
 		{
 			const float pending = PendingAge(entity);
@@ -6010,8 +7232,6 @@ namespace Game
 			DrawTelegraph(renderer, entity, progress);
 			if (ability == AbilityId::Comet)
 				DrawMeteor(renderer, entity, progress);
-			if (CreditOf(ability) == AbilityId::Firebomb)
-				DrawLob(renderer, entity, pending);
 			if (ability == AbilityId::StormStrike)
 				DrawThunder(renderer, entity, pending, true);
 			return;
@@ -6027,9 +7247,9 @@ namespace Game
 			DrawEarthSpike(renderer, m_SpellMeshes, SpikeLook(entity));
 			return;
 		}
-		if (CreditOf(ability) == AbilityId::GlacialNova)
+		if (CreditOf(ability) == AbilityId::GlacialNova || ability == AbilityId::SpearPin)
 			return;
-		if (ability == AbilityId::PurpleFireball)
+		if (ability == AbilityId::PurpleFireball || ability == AbilityId::Eclipse)
 			return;
 		if (CreditOf(ability) == AbilityId::CrystalSword)
 		{
@@ -6135,6 +7355,8 @@ namespace Game
 			DrawConnecting();
 			return;
 		}
+		if (m_App.GetSettings().ShotRelative)
+			return;
 		ui.SetLayer(UiLayer::World);
 		const GameStatus& status = m_Client.GetStatus();
 		DrawLavaWarning();
@@ -6146,12 +7368,14 @@ namespace Game
 		{
 			DrawOverlay();
 			DrawStatus();
+			DrawShoreLesson();
 			DrawHud();
 			DrawRunStreak();
-			DrawPerfectDodge();
 		}
 		if (m_App.GetSettings().ChronoStage == 2)
 			DrawChronoCards();
+		if (m_App.GetSettings().ArtStage)
+			DrawArtStage();
 		DrawConnectionWarning();
 		DrawBanner();
 		ui.SetLayer(UiLayer::Windows);
@@ -6458,6 +7682,8 @@ namespace Game
 			const float cap = float(std::max(local.MaxHealth, 1)) / (1.0f + BloodMagicHealth) * BloodMagicOverheal;
 			const float shield = mine && local.BloodShield > 0 ? float(local.BloodShield) / std::max(cap, 1.0f) : 0.0f;
 			healthBar(bar, fraction, trail, color, edge, shield, entity.Has(EntityFlags::BloodShield));
+			if (enemy && IsFighterKind(entity.Kind) && (entity.Poise > 0 || entity.Has(EntityFlags::Staggered)))
+				DrawStaggerLine(draw, { bar.X, bar.Bottom() + 2.5f, bar.W, 2.5f }, entity);
 			if (const PlayerTraits& traits = m_Client.GetTraits(); mine && traits.MaxMana > 0.0f)
 			{
 				const float mana = std::clamp(m_Client.GetPredictedState().Mana / traits.MaxMana, 0.0f, 1.0f);
@@ -6555,7 +7781,9 @@ namespace Game
 			if (const std::optional<glm::vec2> point = screen(Ground(self->Position)))
 			{
 				const SkillTraits& skill = m_Client.GetTraits().Skills[size_t(state.CastSlot)];
-				const float progress = skill.CastTime > 0.0f ? 1.0f - std::clamp(state.CastTimer / skill.CastTime, 0.0f, 1.0f) : 1.0f;
+				const AbilityId step = self->Variant < uint8_t(AbilityId::Count) && CreditOf(AbilityId(self->Variant)) == skill.Ability ? AbilityId(self->Variant) : skill.Ability;
+				const float castTime = ComboWindup(skill, step);
+				const float progress = castTime > 0.0f ? 1.0f - std::clamp(state.CastTimer / castTime, 0.0f, 1.0f) : 1.0f;
 				const UiColor color = WithAlpha(SkillColor(skill.Ability));
 				const UiRect bar = UiRect::Centered({ point->x + 11.0f, point->y + 30.0f }, { 116.0f, 9.0f });
 				draw.Rect(bar.Expand(1.5f), { .Fill = Rgba(0.0f, 0.0f, 0.0f, 0.8f), .Radius = 5.0f, .Border = WithAlpha(color, 0.6f), .BorderWidth = 1.0f });
@@ -6741,7 +7969,9 @@ namespace Game
 		if (mode == GameMode::Brawl)
 			second = boardKey + " scoreboard   " + key(Action::Spellbook) + " spellbook   ";
 		else if (mode == GameMode::Shardfall)
-			second = key(Action::Interact) + " interact   " + boardKey + " scoreboard   " + key(Action::ActMap) + " route   ";
+			second = key(Action::Interact) + " interact   " + key(Action::Upgrades) + " upgrades   " + key(Action::Grimoire) + " grimoire   " + key(Action::ActMap) + " route   " + boardKey + " scoreboard   ";
+		else if (mode == GameMode::Tutorial)
+			second = key(Action::Interact) + " interact   ";
 		else
 			second = key(Action::Interact) + " interact   " + key(Action::Spellbook) + " spellbook   " + boardKey + " scoreboard   ";
 		second += debugKeys + menuKey + " menu";
@@ -7002,6 +8232,12 @@ namespace Game
 			subtitle = rooms ? "Step onto the guardian stone in the cobbled ring when you are ready" : "The waves are spent. Step onto the guardian stone in the cobbled ring";
 			break;
 		case RunPhase::Boss:
+			if (const MasterDef& master = GetMaster(m_Client.GetSession().Run.Master); master.Id != MasterId::None)
+			{
+				title = master.SanctumName;
+				subtitle = Format("%s, %s   %u %s", master.Name, master.Title, unsigned(run.Alive), run.Alive == 1 ? "enemy" : "enemies");
+				break;
+			}
 			title = Format("Act %s Guardian", act);
 			subtitle = Format("%u of %u guardians left   %u %s", unsigned(run.Guardians), unsigned(GuardianCount), unsigned(run.Alive), run.Alive == 1 ? "enemy" : "enemies");
 			break;
@@ -7045,6 +8281,17 @@ namespace Game
 				draw.Rect({ meter.X, meter.Y, meter.W * run.Momentum, meter.H }, { .Fill = Lighten(surge, 0.25f), .FillBottom = Darken(surge, 0.2f), .Glow = WithAlpha(surge, 0.35f), .GlowSize = 5.0f, .Chamfer = 2.0f });
 			draw.TextAligned({ meter.X - 130.0f, below, 122.0f, 18.0f }, Format("Momentum \xC3\x97%.2f", double(1.0f + MomentumShards * run.Momentum)), Theme::Floating(13.5f, run.Momentum > 0.0f ? Lighten(surge, 0.2f) : Theme::Muted, UiFont::Body), { 1.0f, 0.5f });
 			below += 20.0f;
+			if (rules.Master != MasterId::None)
+			{
+				const UiColor lore = Hex(0x9FD8E8);
+				const uint16_t goal = InsightGoal(run.InsightLevel);
+				const UiRect gauge{ bar.Right() - 110.0f, below + 6.0f, 110.0f, 5.0f };
+				draw.Rect(gauge.Expand(1.5f), { .Fill = Rgba(0.0f, 0.0f, 0.02f, 0.7f), .Border = WithAlpha(lore, 0.3f), .BorderWidth = 1.0f, .Chamfer = 2.0f });
+				if (run.Insight > 0)
+					draw.Rect({ gauge.X, gauge.Y, gauge.W * std::clamp(float(run.Insight) / float(goal), 0.0f, 1.0f), gauge.H }, { .Fill = Lighten(lore, 0.25f), .FillBottom = Darken(lore, 0.2f), .Glow = WithAlpha(lore, 0.35f), .GlowSize = 5.0f, .Chamfer = 2.0f });
+				draw.TextAligned({ gauge.X - 130.0f, below, 122.0f, 18.0f }, Format("Insight %u / %u", unsigned(run.Insight), unsigned(goal)), Theme::Floating(13.5f, run.Insight > 0 ? Lighten(lore, 0.2f) : Theme::Muted, UiFont::Body), { 1.0f, 0.5f });
+				below += 20.0f;
+			}
 		}
 		RunRules plain = rules;
 		plain.Seed = 0;
@@ -7174,21 +8421,27 @@ namespace Game
 		const glm::vec2 manaCenter(plate.Right() + OrbRadius + 8.0f, size.y - 18.0f - OrbRadius);
 		const CardId apex = brawlDamage ? HeldApex(local.Brawl.Cards) : CardId::Count;
 		const bool blood = brawlDamage && traits.MaxMana <= 0.0f && traits.BloodRate > 0.0f;
+		const bool pyre = session.Mode == GameMode::Shardfall && HasPath(local.Run.Path, PathNode::PyreLord);
 		if (blood)
 			orb(manaCenter.x, healthFraction, Hex(0xFF4D6A), Hex(0x2A0410), Hex(0xFF3355), GetCard(CardId::BloodMagic).Name, 2.1f, 0.0f);
+		else if (pyre)
+			orb(manaCenter.x, healthFraction, Hex(0xFFA24D), Hex(0x3A1004), Hex(0xFF7A3D), GetPathNode(PathNode::PyreLord).Name, 2.1f, 0.0f);
 		else if (traits.MaxMana > 0.0f)
-			orb(manaCenter.x, manaFraction, Hex(0x7FA8FF), Hex(0x13135E), Theme::Astral, std::to_string(int(state.Mana)) + " / " + std::to_string(int(traits.MaxMana)), 2.1f, 0.0f);
-		if (session.Mode == GameMode::Shardfall && traits.OvercastCost > 0.0f)
+			orb(manaCenter.x, manaFraction, Hex(0x7FA8FF), Hex(0x13135E), Theme::Astral, std::to_string(int(state.Mana)) + " / " + std::to_string(int(traits.MaxMana)), 2.1f, m_ManaShort);
+		if (session.Mode == GameMode::Shardfall)
 		{
-			if (ui.Interact(Ui::MakeId("manaorb"), UiRect::Centered(manaCenter, glm::vec2(OrbRadius * 2.0f))).Hovered)
-				ui.Tooltip().Header("Mana", Hex(0x7FA8FF), std::nullopt, UiIcon::Droplets).Text("Spells are free. Mana lets you overcast: press a spell that is still recharging to cast it anyway.").Pair("Price", Format("up to %.0f, less the closer the spell is to ready", double(traits.OvercastCost))).Pair("Refills", Format("%.0f per basic hit, %.0f per kill, %.0f per perfect dodge, %.0f a second", double(RunBasicMana), double(RunKillMana), double(RunPerfectMana), double(traits.ManaRegen))).Muted("Blinks, wards and shields cannot be overcast.");
+			const bool hovered = ui.Interact(Ui::MakeId("manaorb"), UiRect::Centered(manaCenter, glm::vec2(OrbRadius * 2.0f))).Hovered;
+			if (hovered && pyre)
+				ui.Tooltip().Header(GetPathNode(PathNode::PyreLord).Name, Hex(0xFFA24D), std::nullopt, UiIcon::DrippingBlade).Text(GetPathNode(PathNode::PyreLord).Text).Muted("Spells never take your last point of health.");
+			else if (hovered)
+				ui.Tooltip().Header("Mana", Hex(0x7FA8FF), std::nullopt, UiIcon::Droplets).Text("Every spell costs mana, your basic one too. Cooldowns are short: mana decides how fast you cast.").Pair("Refills", Format("%.0f a second, %.0f per kill", double(traits.ManaRegen), double(RunKillMana))).Muted("Dodging is free.");
 		}
 		else if ((brawlDamage || session.Mode == GameMode::Hub) && ui.Interact(Ui::MakeId("manaorb"), UiRect::Centered(manaCenter, glm::vec2(OrbRadius * 2.0f))).Hovered)
 		{
 			if (blood)
-				ui.Tooltip().Header(GetCard(CardId::BloodMagic).Name, Hex(0xFF4D6A), std::nullopt, IconFor(CardId::BloodMagic)).Text(GetCard(CardId::BloodMagic).Description).Muted("Spells never take your last point of health.");
+				ui.Tooltip().Header(GetCard(CardId::BloodMagic).Name, Hex(0xFF4D6A), CardId::BloodMagic).Text(GetCard(CardId::BloodMagic).Description).Muted("Spells never take your last point of health.");
 			else
-				ui.Tooltip().Header("Mana", Hex(0x7FA8FF), std::nullopt, UiIcon::Droplets).Text("Every spell costs mana, " + std::string(GetAbility(BrawlBasic).Name) + " too. Dodging is free.").Muted("You regain " + std::to_string(int(traits.ManaRegen)) + " mana per second.");
+				ui.Tooltip().Header("Mana", Hex(0x7FA8FF), std::nullopt, UiIcon::Droplets).Text("Every spell costs mana, your basic one too. Dodging is free.").Muted("You regain " + std::to_string(int(traits.ManaRegen)) + " mana per second.");
 		}
 		char label[48] = "";
 		UiColor tone = Theme::Text;
@@ -7270,7 +8523,7 @@ namespace Game
 
 		const float buffY = plate.Y - 40.0f;
 
-		float noticeY = buffY - 10.0f;
+		float noticeY = buffY - (m_Client.GetSession().Mode == GameMode::Tutorial ? 206.0f : 10.0f);
 		for (auto it = m_Notices.rbegin(); it != m_Notices.rend(); ++it)
 		{
 			const float alpha = std::clamp((NoticeSeconds - it->Age) / 0.6f, 0.0f, 1.0f) * std::clamp(it->Age / 0.15f, 0.0f, 1.0f);
@@ -7305,7 +8558,7 @@ namespace Game
 			const bool brawlOut = status.Mode == GameMode::Brawl;
 			const std::string killer = local.KilledBy != NoPlayer ? PlayerName(local.KilledBy) : std::string();
 			const bool slain = brawlDamage && !killer.empty();
-			draw.TextAligned({ 0.0f, size.y * 0.3f, size.x, 64.0f }, brawlOut ? (slain ? "Slain" : TermsFor(status.Map).Out) : IsPvpMode(status.Mode) ? "Slain" : status.Mode == GameMode::Shardfall ? "Down" : "You Died", died, { 0.5f, 0.5f });
+			draw.TextAligned({ 0.0f, size.y * 0.3f, size.x, 64.0f }, brawlOut ? (slain ? "Slain" : TermsFor(status.Map).Out) : IsPvpMode(status.Mode) ? "Slain" : status.Mode == GameMode::Shardfall ? "Down" : status.Mode == GameMode::Tutorial ? "Beaten" : "You Died", died, { 0.5f, 0.5f });
 			char respawn[160];
 			respawn[0] = 0;
 			if (brawlOut)
@@ -7340,7 +8593,7 @@ namespace Game
 				else if (local.Run.Revives > 0)
 					std::snprintf(respawn, sizeof(respawn), "Your one revive is rising: %u%%", revive);
 				else
-					std::snprintf(respawn, sizeof(respawn), "No revives left");
+					std::snprintf(respawn, sizeof(respawn), "You have fallen");
 			}
 			else if (local.RespawnTime > 0.0f)
 				std::snprintf(respawn, sizeof(respawn), "Respawning in %.1f", double(local.RespawnTime));
@@ -7366,6 +8619,8 @@ namespace Game
 		const bool editing = CanEditSpells();
 		const UiPayload* drag = ui.GetDrag();
 		const bool dragging = drag && (drag->Type == SpellPayload || drag->Type == KeyPayload);
+		const bool shardfall = m_Client.GetSession().Mode == GameMode::Shardfall;
+		const bool reordering = shardfall && drag && drag->Type == RunSlotPayload;
 		const float beckon = 0.55f + 0.45f * std::sin(m_Time * 6.0f);
 		const CardMask cards = m_Client.GetSession().Mode == GameMode::Brawl ? m_Client.GetLocalPlayer().Brawl.Cards : 0;
 		for (uint32_t slot = 0; slot <= shown; slot++)
@@ -7375,12 +8630,23 @@ namespace Game
 			const UiRect rect{ area.X + float(slot) * (slotSize + gap), area.Y, slotSize, slotSize };
 			const UiId abilityId = Ui::MakeId("ability", slot);
 			const UiInteraction interaction = ui.Interact(abilityId, rect);
-			const bool spellSlot = editing && slot >= 1 && slot <= BrawlSlots;
+			const bool spellSlot = editing && slot <= BrawlSlots;
 			if (spellSlot)
 			{
-				ui.OfferDrag(abilityId, KeyPayload, int(slot - 1));
-				AcceptSpellDrop(rect, slot - 1, interaction.Clicked);
-				if (dragging || m_SelectedSpell)
+				if (slot > 0)
+					ui.OfferDrag(abilityId, KeyPayload, int(slot - 1));
+				const bool basicHeld = drag && drag->Type == SpellPayload ? IsBasic(AbilityId(drag->Value)) : !dragging && m_SelectedSpell && IsBasic(*m_SelectedSpell);
+				AcceptSpellDrop(rect, slot, interaction.Clicked);
+				if ((dragging || m_SelectedSpell) && basicHeld == (slot == 0))
+					draw.Shadow(rect, 10.0f, 14.0f, WithAlpha(Theme::Astral, (rect.Contains(ui.GetMouse()) ? 0.85f : 0.4f) * beckon), { 0.0f, 0.0f });
+			}
+			if (shardfall && slot >= 1 && slot < AbilitySlots)
+			{
+				if (!skill.IsEmpty())
+					ui.OfferDrag(abilityId, RunSlotPayload, int(slot));
+				if (const std::optional<int> dropped = ui.AcceptDrop(rect, RunSlotPayload); dropped && uint32_t(*dropped) != slot)
+					m_Client.SwapRunSpells(uint32_t(*dropped), slot);
+				if (reordering)
 					draw.Shadow(rect, 10.0f, 14.0f, WithAlpha(Theme::Astral, (rect.Contains(ui.GetMouse()) ? 0.85f : 0.4f) * beckon), { 0.0f, 0.0f });
 			}
 			const bool empty = skill.IsEmpty();
@@ -7413,7 +8679,8 @@ namespace Game
 			{
 				const UiColor top = active ? Lighten(color, 0.55f) : Hex(0x8A86A0);
 				const UiColor bottom = active ? color : Hex(0x4A4760);
-				draw.Icon(IconFor(skill.Ability), rect.Shrink(10.0f), { .Color = top, .ColorBottom = bottom, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
+				if (!draw.Art(skill.Ability, rect.Shrink(2.5f), { .Chamfer = 8.5f, .Saturation = active ? 1.0f : 0.2f, .Brightness = active ? 1.0f : 0.5f, .Hover = interaction.Hovered ? 0.5f : 0.0f }))
+					draw.Icon(IconFor(skill.Ability), rect.Shrink(10.0f), { .Color = top, .ColorBottom = bottom, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
 			}
 			if (ready < 1.0f)
 			{
@@ -7532,12 +8799,6 @@ namespace Game
 				const UiColor tone = overloaded ? Hex(0xE3D4FF) : covered ? Hex(0x9DBBFF) : affordable ? Hex(0xFF6F7F) : Theme::Danger;
 				draw.TextAligned(rect.Shrink(5.0f, 3.0f), overloaded ? std::string("free") : std::string(cost), Theme::Floating(13.0f, tone), { 1.0f, 1.0f });
 			}
-			if (!empty && !dodge && CanOvercast(state, traits, slot))
-			{
-				const UiColor tone = Hex(0x8FB4FF);
-				draw.Rect(rect.Expand(2.0f), { .Border = WithAlpha(tone, 0.5f + 0.3f * std::sin(m_Time * 5.0f)), .BorderWidth = 1.4f, .Glow = WithAlpha(tone, 0.18f), .GlowSize = 8.0f, .Chamfer = 11.0f });
-				draw.TextAligned(rect.Shrink(5.0f, 3.0f), Format("%.0f", double(OvercastPrice(state, traits, slot))), Theme::Floating(13.0f, Lighten(tone, 0.2f)), { 1.0f, 1.0f });
-			}
 			if (!empty && !dodge && cards != 0)
 			{
 				const UiColor glow = WithAlpha(ApexColor(m_Time + float(slot) * 0.8f));
@@ -7546,15 +8807,19 @@ namespace Game
 				if (HasCard(cards, CardId::UnstableArcana) && slot >= 1)
 					draw.Rect(rect.Expand(2.5f), { .Border = WithAlpha(glow, 0.85f), .BorderWidth = 1.4f, .Glow = WithAlpha(glow, 0.2f), .GlowSize = 8.0f, .Chamfer = 11.0f });
 			}
-			if (interaction.Hovered && !dragging)
+			if (interaction.Hovered && !dragging && !reordering)
 			{
 				UiTooltip& tooltip = ui.Tooltip();
 				if (dodge)
 					tooltip.Muted(m_Client.GetSession().Mode != GameMode::Shardfall ? "Dodge roll on Space, it cancels a cast without spending its mana" : "Dodge roll on Space, it cancels a cast and leaves the spell ready").Space(4.0f);
 				else
 					DescribeBrawlSpell(tooltip, skill.Ability);
+				if (shardfall && !dodge && slot >= 1 && !skill.IsEmpty())
+					tooltip.Space(2.0f).Muted("Drag onto another key to swap spells.");
 			}
 		}
+		if (reordering)
+			DrawDraggedSpell();
 	}
 
 	void SessionState::DrawConnectionWarning()
@@ -7646,7 +8911,7 @@ namespace Game
 
 		const GameMode mode = m_Client.GetSession().Mode;
 		const bool canReturn = mode != GameMode::Hub && (!IsPvpMode(mode) || m_Server || m_Client.GetStatus().Match == MatchPhase::Ended);
-		const char* returnLabel = mode == GameMode::Shardfall ? "Abandon the Run" : IsPvpMode(mode) && m_Client.GetStatus().Match != MatchPhase::Ended ? "End the Match" : "Return to the Sun's Cradle";
+		const char* returnLabel = mode == GameMode::Tutorial ? "Skip the Tutorial" : mode == GameMode::Shardfall ? "Abandon the Run" : IsPvpMode(mode) && m_Client.GetStatus().Match != MatchPhase::Ended ? "End the Match" : "Return to the Sun's Cradle";
 		const bool canInvite = m_App.GetSteam().HasLobby(m_LobbyTicket);
 		const bool canBook = mode == GameMode::Hub;
 		const float count = 6.0f + (canReturn ? 1.0f : 0.0f) + (canInvite ? 1.0f : 0.0f) + (canBook ? 1.0f : 0.0f);
@@ -7911,9 +9176,36 @@ namespace Game
 
 	void SessionState::DrawFireStage(WorldRenderer& renderer) const
 	{
-		if (m_App.GetSettings().FireStage == 4)
+		if (m_App.GetSettings().FireStage >= 4)
 		{
-			DrawSpikeStage(renderer);
+			if (m_App.GetSettings().FireStage == 4)
+				DrawSpikeStage(renderer);
+			if (const EntityState* self = m_App.GetSettings().FireStage == 6 && !m_App.GetSettings().BasicStage ? m_Client.FindEntity(m_Client.GetPlayerNetId()) : nullptr)
+				for (uint32_t i = 0; i < 6; i++)
+				{
+					IceSpearLook look;
+					look.Power = i < 5 ? 0.25f * float(i) : std::clamp(std::fmod(m_Time * 0.6f, 1.6f), 0.0f, 1.0f);
+					look.Center = Ground(self->Position + Vec2(i % 2u == 0u ? -1.3f : 1.3f, -2.1f + 1.15f * float(i / 2u)), 1.0f);
+					look.Ground = look.Center.y - 1.0f;
+					look.Roll = 0.25f * std::sin(m_Time);
+					look.Flying = i == 4;
+					DrawIceSpear(renderer, m_SpellMeshes, look, m_Time, 900u + i);
+				}
+			if (const EntityState* self = m_App.GetSettings().FireStage == 8 ? m_Client.FindEntity(m_Client.GetPlayerNetId()) : nullptr)
+			{
+				const RiftShape shape{ self->Position + Vec2(-5.6f, -2.2f), Normalize(Vec2(1.0f, 0.12f)), 1.0f };
+				const float age = m_App.GetSettings().StageTime >= 0.0f ? m_App.GetSettings().StageTime : RiftReach / RiftSpeed + 0.5f;
+				DrawRift(renderer, m_SpellMeshes, { .Shape = shape, .Rows = 0xFF, .Age = age, .Seed = 77u }, [this](Vec2 point) { return GroundHeight(point); }, SpellLightGain);
+				DrawNovaField(renderer, { .Position = self->Position + Vec2(4.4f, -1.4f), .Seed = 91u, .Age = FrostNovaRipe, .Erupt = 0.32f, .Strength = 1.0f });
+				DrawNovaField(renderer, { .Position = self->Position + Vec2(-2.6f, 3.4f), .Seed = 35u, .Age = 0.6f });
+			}
+			if (const EntityState* self = m_App.GetSettings().FireStage == 7 ? m_Client.FindEntity(m_Client.GetPlayerNetId()) : nullptr)
+				for (uint32_t i = 0; i < 6; i++)
+				{
+					constexpr float Fades[] = { 0.12f, 0.28f, 0.4f, 0.5f, 0.58f, 0.75f };
+					const Vec2 at = self->Position + Vec2(-3.1f + 3.1f * float(i % 3u), i < 3u ? -2.4f : 2.2f);
+					DrawDarkOrb(renderer, { .Ground = Ground(at), .Forward = { 0.0f, 0.0f, 1.0f }, .Field = GetAbility(AbilityId::DarkField).ImpactRadius, .Age = 1.0f + m_Time, .Time = m_Time, .Fade = Fades[i], .Seed = 900u + i }, SpellLightGain);
+				}
 			return;
 		}
 		if (m_App.GetSettings().FireStage == 3)

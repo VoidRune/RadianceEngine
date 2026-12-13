@@ -10,7 +10,7 @@ namespace Game
 {
 	namespace
 	{
-		constexpr std::array<uint32_t, GrassRenderer::Kinds> Capacity = { 340000, 160000, 32768, 65536, 16384, 8192 };
+		constexpr std::array<uint32_t, GrassRenderer::Kinds> Capacity = { 560000, 160000, 32768, 65536, 16384, 8192 };
 		constexpr uint32_t SpikeFlorets = 12;
 		constexpr uint32_t FernRows = 10;
 		constexpr uint32_t FernFronds = 6;
@@ -19,8 +19,6 @@ namespace Game
 		constexpr float MaxBladeHeight = 0.6f;
 		constexpr glm::vec2 WindHeading{ 0.83f, 0.55f };
 		constexpr float WindStrength = 0.2f;
-		constexpr float LodStart = 16.5f;
-		constexpr float LodEnd = 19.0f;
 		constexpr float RegrowSeconds = 30.0f;
 		constexpr float CoolSeconds = 1.5f;
 		constexpr float ThawSeconds = 9.0f;
@@ -35,12 +33,14 @@ namespace Game
 			float Width = 0.032f;
 			uint32_t Near = 4;
 			uint32_t Far = 3;
+			float LodStart = 16.5f;
+			float LodEnd = 19.0f;
 		};
 
 		constexpr GrassLook Looks[] = {
 			{},
 			{ 0.075f, 0.046f, 3, 2 },
-			{ 0.05f, 0.032f, 4, 3 },
+			{ 0.05f, 0.032f, 4, 3, 1e9f, 2e9f },
 		};
 		static_assert(std::size(Looks) == size_t(GrassQuality::Count));
 
@@ -397,7 +397,7 @@ namespace Game
 			frame.Draws[kind] = glm::uvec4(range.y, range.x, BaseOf(kind), Capacity[kind]);
 		}
 		frame.Counts = glm::uvec4(look.Near, look.Far, uint32_t(m_Stamps.size()), uint32_t(m_Pushers.size()));
-		frame.Grid = glm::vec4(look.Spacing, (look.Spacing / 0.05f) * (look.Spacing / 0.05f), LodStart, LodEnd);
+		frame.Grid = glm::vec4(look.Spacing, (look.Spacing / 0.05f) * (look.Spacing / 0.05f), look.LodStart, look.LodEnd);
 		frame.Field = glm::vec4(m_FieldOrigin, 1.0f / m_FieldStep, 0.0f);
 		frame.FieldSize = glm::vec4(float(m_FieldSize.x), float(m_FieldSize.y), 1.0f / float(m_FieldSize.x), 1.0f / float(m_FieldSize.y));
 		frame.Effects = glm::vec4(m_FieldOrigin, 2.0f / m_FieldStep, m_Delta);

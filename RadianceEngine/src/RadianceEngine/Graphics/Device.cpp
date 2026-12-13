@@ -4,6 +4,8 @@
 #include <RadianceEngine/Core/Log.h>
 #include <algorithm>
 #include <format>
+#include <string_view>
+#include <vector>
 
 namespace Rdn
 {
@@ -19,6 +21,27 @@ namespace Rdn
 				driverProperties.pNext = &rayTracingProperties;
 			VkPhysicalDeviceProperties2 properties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
 			properties.pNext = &driverProperties;
+
+			uint32_t extensionCount = 0;
+			vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &extensionCount, nullptr);
+			std::vector<VkExtensionProperties> extensions(extensionCount);
+			vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &extensionCount, extensions.data());
+			auto supports = [&extensions](std::string_view name)
+			{
+				return std::ranges::any_of(extensions, [name](const VkExtensionProperties& extension) { return name == extension.extensionName; });
+			};
+			VkPhysicalDeviceShaderSMBuiltinsPropertiesNV nvidiaCores{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SM_BUILTINS_PROPERTIES_NV };
+			VkPhysicalDeviceShaderCorePropertiesAMD amdCores{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CORE_PROPERTIES_AMD };
+			if (supports(VK_NV_SHADER_SM_BUILTINS_EXTENSION_NAME))
+			{
+				nvidiaCores.pNext = properties.pNext;
+				properties.pNext = &nvidiaCores;
+			}
+			if (supports(VK_AMD_SHADER_CORE_PROPERTIES_EXTENSION_NAME))
+			{
+				amdCores.pNext = properties.pNext;
+				properties.pNext = &amdCores;
+			}
 			vkGetPhysicalDeviceProperties2(physicalDevice, &properties);
 
 			VkPhysicalDeviceMemoryProperties memoryProperties;
@@ -30,6 +53,9 @@ namespace Rdn
 			result.Name = properties.properties.deviceName;
 			result.Driver = std::format("{} {}", driverProperties.driverName, driverProperties.driverInfo);
 			result.ApiVersion = properties.properties.apiVersion;
+			result.VendorId = properties.properties.vendorID;
+			result.DeviceId = properties.properties.deviceID;
+			result.ShaderUnits = nvidiaCores.shaderSMCount > 0 ? nvidiaCores.shaderSMCount : amdCores.shaderEngineCount * amdCores.shaderArraysPerEngineCount * amdCores.computeUnitsPerShaderArray;
 			result.Integrated = properties.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
 			result.Discrete = properties.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
 			for (uint32_t i = 0; i < memoryProperties.memoryHeapCount; i++)

@@ -26,14 +26,6 @@ namespace Game
 			const float t3 = t2 * t;
 			return 0.5f * (2.0f * p1 + (p2 - p0) * t + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t2 + (3.0f * p1 - p0 - 3.0f * p2 + p3) * t3);
 		}
-
-		struct Node
-		{
-			glm::vec3 Position{ 0.0f };
-			float Age = 0.0f;
-			float Distance = 0.0f;
-			float Strength = 1.0f;
-		};
 	}
 
 	TrailRenderer::TrailRenderer(Rdn::Device& device, Rdn::ResourceAllocator& allocator)
@@ -81,6 +73,7 @@ namespace Game
 		m_DepthSampler = std::make_unique<Rdn::Sampler>();
 		m_Allocator.CreateSampler(m_DepthSampler.get(), Rdn::SamplerDesc{ .MinFilter = Rdn::Filter::Nearest, .MagFilter = Rdn::Filter::Nearest, .AddressMode = Rdn::SamplerAddressMode::ClampToEdge });
 		m_Trails.reserve(MaxTrails);
+		m_Ribbons.reserve(MaxTrails);
 		m_Vertices.reserve(MaxVertices);
 		m_Styles.reserve(MaxTrails);
 	}
@@ -124,6 +117,7 @@ namespace Game
 			}
 		}
 		m_Time = time;
+		m_Ribbons.clear();
 		for (Trail& trail : m_Trails)
 		{
 			if (trail.Released < 0.0f && !trail.Fed)
@@ -183,9 +177,26 @@ namespace Game
 		trail->Fed = true;
 	}
 
+	void TrailRenderer::Weave(std::span<const glm::vec3> points, const TrailStyle& style, uint32_t seed, float strength)
+	{
+		if (!Enabled || !m_Pipeline || points.size() < 2 || m_Ribbons.size() >= MaxTrails)
+			return;
+		Ribbon& ribbon = m_Ribbons.emplace_back();
+		ribbon.Style = style;
+		ribbon.Seed = seed;
+		ribbon.Count = uint32_t(std::min(points.size(), size_t(MaxPoints)));
+		float distance = 0.0f;
+		for (uint32_t i = 0; i < ribbon.Count; i++)
+		{
+			distance += i > 0 ? glm::length(points[i] - points[i - 1]) : 0.0f;
+			ribbon.Nodes[i] = { points[i], float(i) / float(ribbon.Count - 1), distance, strength };
+		}
+	}
+
 	void TrailRenderer::Clear()
 	{
 		m_Trails.clear();
+		m_Ribbons.clear();
 	}
 
 	uint32_t TrailRenderer::Build(const Trail& trail, uint32_t index, uint32_t budget)
@@ -218,9 +229,14 @@ namespace Game
 			const float fade = saturated ? std::min(float(fromOldest) / float(SaturatedFade), 1.0f) : 1.0f;
 			open = push(At(trail, k), fade);
 		}
+		return Build(std::span<const Node>(nodes.data(), count), style, index, budget);
+	}
+
+	uint32_t TrailRenderer::Build(std::span<const Node> nodes, const TrailStyle& style, uint32_t index, uint32_t budget)
+	{
+		const uint32_t count = uint32_t(nodes.size());
 		if (count < 2)
 			return 0;
-
 		const size_t first = m_Vertices.size();
 		const bool smooth = budget >= count * 4;
 		float head = 0.0f;
@@ -269,15 +285,24 @@ namespace Game
 		return uint32_t(end - first);
 	}
 
+	void TrailRenderer::AddStyle(const TrailStyle& style, uint32_t seed)
+	{
+		m_Styles.push_back({
+			.Core = style.Core,
+			.Look = glm::vec4(float(style.Look), style.Emission, style.Additive, std::max(style.Soft, 1e-3f)),
+			.Pattern = glm::vec4(style.Tiling, style.Scroll, float(seed & 0xFFFFu), style.Look == TrailLook::Plasma ? 0.5f * style.Width : style.Ripple),
+		});
+	}
+
 	void TrailRenderer::Render(Rdn::RenderGraph& graph, Rdn::RGImage scene, Rdn::RGImage emission, Rdn::RGImage depth, Rdn::Extent2D extent, uint32_t frameIndex, const WorldCamera& camera)
 	{
 		m_LastVertices = 0;
 		if (!Enabled)
 		{
-			m_Trails.clear();
+			Clear();
 			return;
 		}
-		if (!m_Pipeline || m_Trails.empty())
+		if (!m_Pipeline || (m_Trails.empty() && m_Ribbons.empty()))
 			return;
 		m_Order.resize(m_Trails.size());
 		for (uint32_t i = 0; i < m_Order.size(); i++)
@@ -290,20 +315,23 @@ namespace Game
 		});
 		m_Vertices.clear();
 		m_Styles.clear();
-		for (const uint32_t i : m_Order)
+		for (const Ribbon& ribbon : m_Ribbons)
 		{
 			const uint32_t budget = MaxVertices - uint32_t(m_Vertices.size());
 			if (budget < 2)
 				break;
+			if (Build(std::span<const Node>(ribbon.Nodes.data(), ribbon.Count), ribbon.Style, uint32_t(m_Styles.size()), budget) > 0)
+				AddStyle(ribbon.Style, ribbon.Seed);
+		}
+		for (const uint32_t i : m_Order)
+		{
+			const uint32_t budget = MaxVertices - uint32_t(m_Vertices.size());
+			if (budget < 2 || m_Styles.size() >= MaxTrails)
+				break;
 			const Trail& trail = m_Trails[i];
 			if (Build(trail, uint32_t(m_Styles.size()), budget) == 0)
 				continue;
-			const TrailStyle& style = trail.Style;
-			m_Styles.push_back({
-				.Core = style.Core,
-				.Look = glm::vec4(float(style.Look), style.Emission, style.Additive, std::max(style.Soft, 1e-3f)),
-				.Pattern = glm::vec4(style.Tiling, style.Scroll, float(trail.Seed & 0xFFFFu), style.Ripple),
-			});
+			AddStyle(trail.Style, trail.Seed);
 		}
 		const uint32_t vertices = uint32_t(m_Vertices.size());
 		if (vertices < 2)

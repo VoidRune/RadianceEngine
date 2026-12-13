@@ -28,6 +28,7 @@ namespace Game
 		uint32_t Flags = 0;
 		uint8_t Charge = 0;
 		uint8_t Ward = 0;
+		uint8_t Poise = 0;
 		uint16_t CastX = 0;
 		uint16_t CastY = 0;
 		uint16_t CastAim = 0;

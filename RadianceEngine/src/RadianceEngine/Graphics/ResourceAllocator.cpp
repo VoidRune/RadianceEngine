@@ -329,15 +329,20 @@ namespace Rdn
             return;
         }
 
-        VmaBuffer staging = CreateVmaBuffer(toVk(m_Allocator), size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, HostAccess::SequentialWrite);
-        VK_CHECK(vmaCopyMemoryToAllocation(toVk(m_Allocator), data, staging.Allocation, 0, size));
-
-        m_Device->ImmediateSubmit([&](CommandBuffer& cmd) {
-            cmd.CopyBuffer(fromVk(staging.Buffer), buffer->GetHandle(), size);
-            cmd.Barrier(GlobalBarrier{
-                .SrcStage = PipelineStage::AllTransfer, .DstStage = PipelineStage::AllCommands,
-                .SrcAccess = AccessMask::TransferWrite, .DstAccess = AccessMask::MemoryRead | AccessMask::MemoryWrite });
-        });
+        constexpr uint64_t ChunkSize = 32ull << 20;
+        const uint64_t stagingSize = std::min(size, ChunkSize);
+        VmaBuffer staging = CreateVmaBuffer(toVk(m_Allocator), stagingSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, HostAccess::SequentialWrite);
+        for (uint64_t offset = 0; offset < size; offset += stagingSize)
+        {
+            const uint64_t chunk = std::min(stagingSize, size - offset);
+            VK_CHECK(vmaCopyMemoryToAllocation(toVk(m_Allocator), static_cast<const uint8_t*>(data) + offset, staging.Allocation, 0, chunk));
+            m_Device->ImmediateSubmit([&](CommandBuffer& cmd) {
+                cmd.CopyBuffer(fromVk(staging.Buffer), buffer->GetHandle(), chunk, 0, offset);
+                cmd.Barrier(GlobalBarrier{
+                    .SrcStage = PipelineStage::AllTransfer, .DstStage = PipelineStage::AllCommands,
+                    .SrcAccess = AccessMask::TransferWrite, .DstAccess = AccessMask::MemoryRead | AccessMask::MemoryWrite });
+            });
+        }
         buffer->m_SyncState = {};
 
         vmaDestroyBuffer(toVk(m_Allocator), staging.Buffer, staging.Allocation);

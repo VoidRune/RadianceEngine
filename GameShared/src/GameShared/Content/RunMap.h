@@ -35,7 +35,7 @@ namespace Game
 		None,
 		Spell,
 		Rank,
-		Card,
+		Boon,
 		Cache,
 		Treasure,
 		Rune,
@@ -57,7 +57,7 @@ namespace Game
 	}
 
 	inline constexpr const char* RoomKindNames[] = { "", "Fight", "Champion", "Rest", "Shop", "Shrine", "Guardian" };
-	inline constexpr const char* RoomRewardNames[] = { "", "New spell", "Rank up", "Card", "Shard cache", "Champion's chest", "Rune" };
+	inline constexpr const char* RoomRewardNames[] = { "", "New spell", "Rank up", "Boon", "Shard cache", "Champion's chest", "Rune" };
 	inline constexpr const char* RoomMedalNames[] = { "", "Bronze", "Silver", "Gold" };
 	static_assert(std::size(RoomKindNames) == size_t(RoomKind::Count));
 	static_assert(std::size(RoomRewardNames) == size_t(RoomReward::Count));
@@ -181,11 +181,11 @@ namespace Game
 				map.Rooms[RoomIndex(layer, i)].Next |= uint8_t(1u << j);
 			}
 		}
-		constexpr RoomReward Rewards[] = { RoomReward::Rune, RoomReward::Card, RoomReward::Rank, RoomReward::Spell, RoomReward::Cache };
+		constexpr RoomReward Rewards[] = { RoomReward::Rune, RoomReward::Boon, RoomReward::Rank, RoomReward::Spell, RoomReward::Cache };
 		constexpr uint32_t RewardWeights[] = { 28, 22, 20, 18, 12 };
 		const auto rollReward = [&](uint8_t layer)
 		{
-			RoomReward reward = RoomReward::Card;
+			RoomReward reward = RoomReward::Boon;
 			for (uint32_t attempt = 0; attempt < 4; attempt++)
 			{
 				uint32_t roll = random.Below(100);
@@ -289,7 +289,11 @@ namespace Game
 	inline constexpr float MomentumDecay = 0.015f;
 	inline constexpr float MomentumShards = 0.5f;
 	inline constexpr float DoorRadius = 2.0f;
-	inline constexpr float DoorHoldSeconds = 1.0f;
+	inline constexpr float DoorHoldSeconds = 0.55f;
+	inline constexpr float DoorReach = 3.0f;
+	inline constexpr float DoorLeave = 5.0f;
+	inline constexpr float DoorSpacing = 5.0f;
+	inline constexpr float DoorRise = 6.0f;
 	inline constexpr float AltarRadius = 1.8f;
 	inline constexpr float RestHeal = 0.3f;
 	inline constexpr float RoomReviveHealth = 0.25f;

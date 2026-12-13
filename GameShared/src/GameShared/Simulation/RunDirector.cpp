@@ -13,6 +13,17 @@ namespace Game
 {
 	namespace
 	{
+		bool IsExplosion(AbilityId ability)
+		{
+			switch (ability)
+			{
+			case AbilityId::Comet: case AbilityId::Aftershock: case AbilityId::PurpleFireball: case AbilityId::RuneBlast: case AbilityId::RubyBurst:
+				return true;
+			default:
+				return false;
+			}
+		}
+
 		constexpr float BudgetRate = 0.85f;
 		constexpr float BudgetReserve = 40.0f;
 		constexpr float KillRefund = 0.6f;
@@ -28,7 +39,7 @@ namespace Game
 		constexpr float SpellOfferWeight = 1.0f;
 		constexpr float SpellOfferPerSlot = 0.5f;
 		constexpr float RankOfferWeight = 1.5f;
-		constexpr float CardOfferWeight = 2.0f;
+		constexpr float BoonOfferWeight = 2.5f;
 		constexpr float RuneOfferWeight = 1.5f;
 		constexpr int32_t CrumbleDamage = 1000000;
 
@@ -50,7 +61,7 @@ namespace Game
 		void GainMana(PlayerController& controller, float amount)
 		{
 			if (controller.State.Alive)
-				controller.State.Mana = std::min(controller.Traits.MaxMana, controller.State.Mana + amount * controller.Traits.ManaRegen / RunManaRegen);
+				controller.State.Mana = std::min(controller.Traits.MaxMana, controller.State.Mana + amount);
 		}
 
 		uint64_t SpellBit(AbilityId spell)
@@ -96,6 +107,31 @@ namespace Game
 			return chosen;
 		}
 
+		bool Dry(const Level& level, Vec2 position, float radius)
+		{
+			const float reach = radius * 0.8f;
+			for (const Vec2 offset : { Vec2(0.0f, 0.0f), Vec2(reach, 0.0f), Vec2(-reach, 0.0f), Vec2(0.0f, reach), Vec2(0.0f, -reach) })
+				if (IsHazardLiquid(level.Map.GetTerrain(int32_t(std::floor(position.x + offset.x)), int32_t(std::floor(position.y + offset.y)))))
+					return false;
+			return true;
+		}
+
+		Vec2 PartyCenter(World& world, Vec2 fallback)
+		{
+			EntityRegistry& entities = world.GetEntities();
+			Vec2 sum;
+			uint32_t count = 0;
+			entities.Each<PlayerController>([&](Entity entity, PlayerController& controller)
+			{
+				if (const Transform* transform = entities.TryGet<Transform>(entity); transform && controller.State.Alive)
+				{
+					sum += transform->Position;
+					count++;
+				}
+			});
+			return count > 0 ? sum / float(count) : fallback;
+		}
+
 		std::string ChampionText(uint8_t affixes)
 		{
 			std::string names;
@@ -118,7 +154,7 @@ namespace Game
 		m_Status.Waves = UsesEncounters() ? ActEncounters : 0;
 	}
 
-	void RunDirector::OnPlayerSpawned(uint32_t playerId, const BrawlSpells& chosen)
+	void RunDirector::OnPlayerSpawned(uint32_t playerId, const BrawlSpells& chosen, PathMask path, AbilityId basic)
 	{
 		if (playerId >= MaxPlayers)
 			return;
@@ -126,12 +162,194 @@ namespace Game
 		seat = RunSeat{};
 		seat.Present = true;
 		seat.Rng.Seed(MixSeed(m_Rules.Seed, 0x0FFEu, playerId));
-		seat.Loadout = MakeRunLoadout(chosen);
+		seat.Loadout = MakeRunLoadout(chosen, basic);
 		seat.Loadout.Revives = SoloRevives;
+		seat.Loadout.Path = SanitizePath(path);
+		if (HasPath(seat.Loadout.Path, PathNode::SecondLook))
+		{
+			seat.Loadout.Rerolls += PathLookRerolls;
+			seat.Loadout.Banishes++;
+		}
+		if (HasPath(seat.Loadout.Path, PathNode::Gambler))
+			seat.Gamble = PathGambles;
 		if (m_Rules.AllRunes)
 			seat.Loadout.Runes = (RuneMask(1) << uint32_t(RuneId::Count)) - 1;
 		seat.Loadout.Offers = uint8_t(m_Started ? std::min<uint32_t>(m_Rules.StartLevel - 1u + m_Status.Rooms, MaxBankedOffers) : 0u);
+		if (HasPath(seat.Loadout.Path, PathNode::Quarry))
+		{
+			seat.Loadout.Offers++;
+			seat.Focused.push_back({ RunCardKind::Rank, CardRarity::Common });
+		}
 		m_Revision++;
+	}
+
+	float RunDirector::PoiseScale(uint32_t attacker, uint8_t ability) const
+	{
+		if (!HasNode(attacker, PathNode::HeavyHand))
+			return 1.0f;
+		const AbilityId spell = CreditOf(AbilityId(ability));
+		return spell < AbilityId::Count && IsHeavySpell(spell) ? PathHeavyPoise : 1.0f;
+	}
+
+	bool RunDirector::IsRooted(uint32_t playerId) const
+	{
+		return HasNode(playerId, PathNode::Rooted) && m_Status.RunClock <= m_Seats[playerId].RootedUntil;
+	}
+
+	void RunDirector::UpdateRooted(World& world, float dt)
+	{
+		world.GetEntities().Each<PlayerController>([&](Entity entity, PlayerController& controller)
+		{
+			if (controller.PlayerId >= MaxPlayers || !HasNode(controller.PlayerId, PathNode::Rooted))
+				return;
+			RunSeat& seat = m_Seats[controller.PlayerId];
+			const Transform* transform = world.GetEntities().TryGet<Transform>(entity);
+			if (!transform || !controller.State.Alive)
+			{
+				seat.StillFor = 0.0f;
+				seat.RootedUntil = -1e9f;
+				return;
+			}
+			if (LengthSquared(transform->Position - seat.StillAt) > PathRootedDrift * PathRootedDrift)
+			{
+				seat.StillAt = transform->Position;
+				seat.StillFor = 0.0f;
+			}
+			else if ((seat.StillFor += dt) >= PathRootedDelay)
+				seat.RootedUntil = m_Status.RunClock + PathRootedHold;
+		});
+	}
+
+	void RunDirector::Refill(PlayerController& controller, float mana)
+	{
+		if (HasNode(controller.PlayerId, PathNode::PyreLord))
+			m_Seats[controller.PlayerId].Siphon += mana * PathPyreBlood;
+		else
+			GainMana(controller, mana);
+	}
+
+	void RunDirector::UpdateSiphon(World& world, float dt)
+	{
+		for (uint32_t id = 0; id < MaxPlayers; id++)
+		{
+			RunSeat& seat = m_Seats[id];
+			if (!seat.Present || !HasPath(seat.Loadout.Path, PathNode::PyreLord))
+				continue;
+			Health* health = world.GetEntities().TryGet<Health>(world.FindPlayer(id));
+			if (!health || health->IsDead() || health->Current >= health->Max)
+			{
+				seat.Siphon = 0.0f;
+				seat.Drip = 0.0f;
+				continue;
+			}
+			const float rate = PathPyreRate + PathPyreLeechRate * float(Count(id, BoonId::ManaLeech));
+			seat.Siphon = std::min(seat.Siphon, rate * PathPyreBank);
+			const float sip = std::min(seat.Siphon, rate * dt);
+			seat.Siphon -= sip;
+			seat.Drip += sip;
+			const int32_t heal = int32_t(seat.Drip);
+			seat.Drip -= float(heal);
+			health->Current = std::min(health->Max, health->Current + heal);
+		}
+	}
+
+	void RunDirector::FireEmbers(World& world, uint32_t playerId, Vec2 origin, Entity except, uint32_t shots, float reach, uint8_t depth)
+	{
+		std::vector<std::pair<float, Vec2>> prey;
+		world.GetEntities().Each<Enemy>([&](Entity entity, Enemy& enemy)
+		{
+			const Transform* transform = world.GetEntities().TryGet<Transform>(entity);
+			const Health* health = world.GetEntities().TryGet<Health>(entity);
+			if (entity == except || !transform || !health || health->IsDead() || enemy.Sprout > 0.0f || !enemy.Awake)
+				return;
+			if (const float distance = LengthSquared(transform->Position - origin); distance <= reach * reach)
+				prey.push_back({ distance, transform->Position });
+		});
+		std::sort(prey.begin(), prey.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+		for (uint32_t shot = 0; shot < shots && !prey.empty(); shot++)
+			CastFor(world, playerId, BoltOf(m_Seats[playerId].Loadout.Basic), origin, prey[shot % prey.size()].second, PathEmberShare, 0.04f * float(shot), depth);
+	}
+
+	void RunDirector::SelfBlast(World& world, uint32_t owner, Vec2 center, float radius)
+	{
+		if (!HasNode(owner, PathNode::BlastRadius) || m_Crumbling || m_Status.RunClock < m_Seats[owner].BlastReady)
+			return;
+		const Entity player = world.FindPlayer(owner);
+		const Transform* transform = world.GetEntities().TryGet<Transform>(player);
+		const PlayerController* controller = world.GetEntities().TryGet<PlayerController>(player);
+		if (!transform || !controller || !controller->State.Alive || controller->State.Invulnerable > 0.0f)
+			return;
+		const float reach = radius + PlayerRadius;
+		if (LengthSquared(transform->Position - center) > reach * reach)
+			return;
+		const Health* health = world.GetEntities().TryGet<Health>(player);
+		const int32_t price = health ? std::min(PathBlastSelf, health->Current - 1) : 0;
+		if (price <= 0)
+			return;
+		m_Seats[owner].BlastReady = m_Status.RunClock + PathBlastSpacing;
+		ApplyDamage(world, player, { .Amount = price, .Damages = Element::Fire, .Ability = uint8_t(AbilityId::RuneBlast), .Unmitigated = true });
+	}
+
+	void RunDirector::OnImpact(World& world, AbilityId ability, Vec2 center, float radius, int32_t damage, uint32_t owner, Entity source, uint8_t depth)
+	{
+		if (owner >= MaxPlayers || m_Crumbling)
+			return;
+		const AbilityId spell = CreditOf(ability);
+		if (spell != AbilityId::Comet && spell != AbilityId::PurpleFireball)
+			return;
+		SelfBlast(world, owner, center, radius);
+		if (HasNode(owner, PathNode::ScorchedEarth))
+			world.SpawnLinger(center, 0.0f, radius * LingerRadius, damage, Element::Fire, owner, source, Team::Players, 0, depth, PathScorchShare);
+	}
+
+	float RunDirector::BiasSpell(const RunLoadout& loadout, AbilityId spell) const
+	{
+		const auto path = [&](PathNode node) { return HasPath(loadout.Path, node); };
+		float weight = 1.0f;
+		const AbilityDef& def = GetAbility(spell);
+		if (path(PathNode::Kindled) && def.Damages == Element::Fire)
+			weight *= PathBias;
+		if (path(PathNode::Demolitionist) && def.Kind == AbilityKind::Ground)
+			weight *= PathBias;
+		if (path(PathNode::Bedrock) && IsBedrockSpell(spell))
+			weight *= PathBias;
+		if (path(PathNode::CloseQuarters) && IsCloseSpell(spell))
+			weight *= PathBias;
+		return weight;
+	}
+
+	float RunDirector::BiasBoon(const RunLoadout& loadout, const BoonDef& boon) const
+	{
+		const auto path = [&](PathNode node) { return HasPath(loadout.Path, node); };
+		float weight = 1.0f;
+		if (path(PathNode::StormFront) && (boon.Family == BoonFamily::Volley || boon.Family == BoonFamily::Slinger))
+			weight *= PathBias;
+		if (path(PathNode::Kindled) && boon.Family == BoonFamily::Pyre)
+			weight *= PathBias;
+		if (path(PathNode::CloseQuarters) && boon.Family == BoonFamily::Arcane)
+			weight *= PathBias;
+		if (path(PathNode::QuickStudy) && (boon.Id == BoonId::QuickHands || boon.Id == BoonId::Efficiency || boon.Id == BoonId::ManaLeech))
+			weight *= PathStrongBias;
+		if (path(PathNode::Collector) && HasBoon(loadout.Boons, boon.Id))
+			weight *= PathStrongBias;
+		return weight;
+	}
+
+	float RunDirector::BiasRune(const RunLoadout& loadout, RuneId rune) const
+	{
+		const auto path = [&](PathNode node) { return HasPath(loadout.Path, node); };
+		const RuneDef& def = GetRune(rune);
+		float weight = 1.0f;
+		if (path(PathNode::Gemcutter) && def.Kind == RuneKind::Trigger)
+			weight *= PathStrongBias;
+		const bool area = rune == RuneId::Linger || rune == RuneId::Enlarge || rune == RuneId::Encore || rune == RuneId::Starfall;
+		if (path(PathNode::Demolitionist) && (area || rune == RuneId::Combustion))
+			weight *= PathStrongBias;
+		if (path(PathNode::Quarry) && (area || rune == RuneId::Multicast))
+			weight *= PathStrongBias;
+		if (path(PathNode::QuickStudy) && rune == RuneId::Quickcast)
+			weight *= PathStrongBias;
+		return weight;
 	}
 
 	void RunDirector::OnPlayerRemoved(uint32_t playerId)
@@ -184,6 +402,8 @@ namespace Game
 		}
 		m_Status.RunClock += dt;
 		m_Status.PhaseClock += dt;
+		UpdateRooted(world, dt);
+		UpdateSiphon(world, dt);
 		switch (m_Status.Phase)
 		{
 		case RunPhase::Act:
@@ -225,16 +445,18 @@ namespace Game
 		}
 		Arrive(world, dt, players);
 		Recycle(world, dt);
+		UpdateHazards(world, dt);
+		UpdateStillness(world, dt);
 		UpdateDowned(world, dt);
 		UpdateCards(world, dt);
-		UpdateSigils(world, dt);
 		UpdateRunes(world, dt);
+		UpdateAutocast(world, dt);
 		m_Status.Fighting = !CanArrange(world);
 	}
 
 	void RunDirector::OnKilled(World& world, const EnemyDef& def, Entity entity, const Enemy& enemy, Vec2 position, uint64_t seed, uint32_t attacker)
 	{
-		m_Orbs.Drop(position, def.Worth * (enemy.Elite ? EliteWorth : 1u), seed);
+		GainShards(world, def.Worth * (enemy.Elite ? EliteWorth : 1u));
 		m_Budget = std::min(m_Budget + float(def.Cost) * KillRefund, BudgetReserve);
 		if (std::find(m_Members.begin(), m_Members.end(), entity) != m_Members.end())
 			m_LastFall = position;
@@ -242,29 +464,34 @@ namespace Game
 			m_Seats[attacker].Kills++;
 		if (!m_Crumbling && attacker < MaxPlayers)
 			if (PlayerController* killer = world.GetEntities().TryGet<PlayerController>(world.FindPlayer(attacker)))
-				GainMana(*killer, RunKillMana);
-		if (attacker < MaxPlayers && !m_Crumbling && Has(attacker, CardId::Vampirism) && m_Seats[attacker].Sips < RunVampirismKills)
-			if (Health* health = world.GetEntities().TryGet<Health>(world.FindPlayer(attacker)); health && !health->IsDead() && health->Current < health->Max)
-			{
-				m_Seats[attacker].Sips++;
-				health->Current++;
-			}
-		if (const Health* health = world.GetEntities().TryGet<Health>(entity); health && enemy.Chill > 0.0f && Has(attacker, CardId::Shatter))
-			ShatterAt(world, position, std::max(1, int32_t(std::lround(float(health->Max) * ShatterShare))), attacker);
-		for (RunSeat& seat : m_Seats)
-			if (seat.Grudge == entity)
-				seat.Grudge = {};
-		if (const float pyre = enemy.BurnBy < MaxPlayers ? SigilPower(m_Seats[enemy.BurnBy].Loadout, SigilId::EmberPyre) : 0.0f; pyre > 0.0f && enemy.Burn > 0.0f && !m_Crumbling)
+				Refill(*killer, RunKillMana);
+		if (const int32_t heal = VampirismHeal * int32_t(Count(attacker, BoonId::Vampirism)); heal > 0 && !m_Crumbling)
+			if (Health* health = world.GetEntities().TryGet<Health>(world.FindPlayer(attacker)); health && !health->IsDead())
+				health->Current = std::min(health->Max, health->Current + heal);
+		if (HasNode(attacker, PathNode::VolatileDead) && !m_Crumbling)
 			if (const Health* health = world.GetEntities().TryGet<Health>(entity))
-				PyreAt(world, position, std::max(1, int32_t(std::lround(float(health->Max) * EmberPyreShare * pyre))), enemy.BurnBy);
-		if (const float hungry = attacker < MaxPlayers ? SigilPower(m_Seats[attacker].Loadout, SigilId::HungryComet) : 0.0f; hungry > 0.0f)
-			if (PlayerController* controller = world.GetEntities().TryGet<PlayerController>(world.FindPlayer(attacker)))
-				if (const int32_t slot = FindRunSlot(m_Seats[attacker].Loadout, AbilityId::Comet); slot >= 0)
-					controller->State.Cooldowns[size_t(slot)] = std::max(controller->State.Cooldowns[size_t(slot)] - HungryCometRefund * hungry, 0.0f);
+				m_Blasts.push_back({ position, std::max(PathVolatileFloor, int32_t(std::lround(float(health->Max) * PathVolatileShare))), attacker, CombustionDelay });
+		if (const Health* health = world.GetEntities().TryGet<Health>(entity); health && (enemy.Chill > 0.0f || enemy.Rime > 0.0f) && Count(attacker, BoonId::Shatter) > 0 && !m_Crumbling)
+			ShatterAt(world, position, std::max(1, int32_t(std::lround(float(health->Max) * ShatterShare))), attacker);
+		if (Count(enemy.BurnBy, BoonId::EmberPyre) > 0 && enemy.Burn > 0.0f && !m_Crumbling)
+			if (const Health* health = world.GetEntities().TryGet<Health>(entity))
+				PyreAt(world, position, std::max(1, int32_t(std::lround(float(health->Max) * EmberPyreShare))), enemy.BurnBy);
 		if (!m_Crumbling)
 			DropPickups(world, def, enemy, std::find(m_Guardians.begin(), m_Guardians.end(), entity) != m_Guardians.end(), position);
 		if (m_Crumbling)
 			return;
+		if (m_Rules.Master != MasterId::None && IsFighterKind(enemy.Type) && enemy.Type != EntityKind::Veyra)
+		{
+			m_Status.Insight = uint16_t(m_Status.Insight + (enemy.Champion ? InsightChampion : 1u));
+			if (m_Status.Insight >= InsightGoal(m_Status.InsightLevel))
+			{
+				m_Status.Insight = uint16_t(m_Status.Insight - InsightGoal(m_Status.InsightLevel));
+				m_Status.InsightLevel++;
+				GrantOffers(world, 1);
+				Announce(world, "Insight: you read the fight. A card for everyone", true);
+			}
+			m_Revision++;
+		}
 		if (HasAffix(enemy.Affixes, EliteAffix::Volatile))
 		{
 			AbilityContext context;
@@ -280,42 +507,28 @@ namespace Game
 		}
 	}
 
-	uint8_t RunDirector::Stack(uint32_t playerId, CardId card) const
+	uint8_t RunDirector::Count(uint32_t playerId, BoonId boon) const
 	{
-		if (playerId >= MaxPlayers)
-			return 0;
-		const RunLoadout& loadout = m_Seats[playerId].Loadout;
-		if (!HasCard(RunCardsOf(loadout), card))
-			return 0;
-		return std::max<uint8_t>(StackOf(loadout.Cards, loadout.Second, loadout.Third, card), 1);
+		return playerId < MaxPlayers ? StackOf(m_Seats[playerId].Loadout.Boons, boon) : uint8_t(0);
 	}
 
 	int32_t RunDirector::ShapeDealt(Entity target, Enemy& enemy, uint32_t attacker, uint8_t ability, int32_t amount)
 	{
 		if (attacker >= MaxPlayers || amount <= 0)
 			return amount;
-		const RunSeat& seat = m_Seats[attacker];
 		float scaled = float(amount);
-		if (const float grudge = SigilPower(seat.Loadout, SigilId::Grudge); grudge > 0.0f && seat.Grudge == target)
-			scaled *= 1.0f + grudge;
-		if (const float engine = SigilPower(seat.Loadout, SigilId::MomentumEngine); engine > 0.0f)
-			scaled *= 1.0f + MomentumEngineDamage * engine * m_Status.Momentum;
-		if (HasCurse(seat.Loadout, CurseId::GlassPact))
-			scaled *= GlassPactDealt;
-		if (Has(attacker, CardId::GlassCannon))
-			scaled *= GlassCannonDamageDealt;
-		if (Has(attacker, CardId::Brittle) && enemy.Chill > 0.0f)
-			scaled *= BrittleScale;
-		if (Has(attacker, CardId::Conductive) && CreditOf(AbilityId(ability)) == AbilityId::EmberBolt && enemy.Mark > 0.0f && enemy.MarkBy == attacker)
-		{
-			scaled *= ConductiveScale;
-			enemy.Mark = 0.0f;
-			enemy.MarkBy = NoPlayer;
-		}
+		if (const uint8_t brittle = Count(attacker, BoonId::Brittle); brittle > 0 && (enemy.Chill > 0.0f || enemy.Rime > 0.0f))
+			scaled *= 1.0f + BrittleDamage * float(brittle);
+		if (Count(attacker, BoonId::AbsoluteZero) > 0 && enemy.Chill > 0.0f && enemy.Stun > 0.0f)
+			scaled *= FrozenDamage;
+		if (Count(attacker, BoonId::GiantSlayer) > 0 && (enemy.Elite || enemy.Champion || enemy.Type == EntityKind::Veyra))
+			scaled *= GiantSlayerDamage;
 		if (enemy.Shock > 0.0f)
 			scaled *= 1.0f + enemy.ShockBonus;
-		if (enemy.Stagger > 0.0f)
+		if (enemy.Stagger > 0.0f || enemy.Exposed > 0.0f)
 			scaled *= FighterStaggerDamage;
+		if (HasNode(attacker, PathNode::BlastRadius) && IsExplosion(AbilityId(ability)))
+			scaled *= PathBlastDamage;
 		return std::max(1, int32_t(std::lround(scaled)));
 	}
 
@@ -325,25 +538,19 @@ namespace Game
 		if (id >= MaxPlayers || amount <= 0)
 			return amount;
 		RunSeat& seat = m_Seats[id];
-		if (!unmitigated && seat.WardUp)
-		{
-			seat.WardUp = false;
-			seat.WardSpent = true;
-			const Transform* transform = world.GetEntities().TryGet<Transform>(target);
-			const Replicated* replicated = world.GetEntities().TryGet<Replicated>(target);
-			if (transform && replicated)
-				world.RecordHit({ .Target = replicated->NetId, .Position = transform->Position, .Damage = 0, .OnPlayer = true, .Guarded = true });
-			return 0;
-		}
+		seat.Hurt = true;
 		float scaled = float(amount);
 		if (!unmitigated)
 		{
-			scaled *= (Has(id, CardId::GlassCannon) ? GlassCannonDamageTaken : 1.0f) * (Has(id, CardId::HeavyRobes) ? HeavyRobesDamageTaken : 1.0f);
-			scaled *= (HasCurse(seat.Loadout, CurseId::GlassPact) ? GlassPactTaken : 1.0f) * (HasCurse(seat.Loadout, CurseId::BrittleBones) ? BrittleTaken : 1.0f);
+			scaled *= (Count(id, BoonId::GlassCannon) > 0 ? GlassCannonTaken : 1.0f) * (Count(id, BoonId::IronWill) > 0 ? IronWillTaken : 1.0f);
+			scaled *= HasNode(id, PathNode::KnifesEdge) ? PathKnifeTaken : 1.0f;
+			scaled *= IsRooted(id) ? PathRootedTaken : 1.0f;
 		}
-		int32_t result = std::max(1, int32_t(std::lround(scaled)));
 		const Health* health = world.GetEntities().TryGet<Health>(target);
-		if (const float wind = SigilPower(seat.Loadout, SigilId::SecondWind); health && controller.State.Alive && result >= health->Current && float(seat.Winds) < wind)
+		if (!unmitigated && health && HasNode(id, PathNode::GlassEdge))
+			scaled = float(std::max(1, (health->Max + 3) / 4));
+		int32_t result = std::max(1, int32_t(std::lround(scaled)));
+		if (health && controller.State.Alive && result >= health->Current && Count(id, BoonId::SecondWind) > 0 && seat.Winds == 0)
 		{
 			seat.Winds++;
 			result = std::max(health->Current - 1, 0);
@@ -353,15 +560,26 @@ namespace Game
 			world.Notify(id, "Second Wind: you refuse to fall", true);
 			m_Revision++;
 		}
-		if (Has(id, CardId::BloodPact))
-			GainMana(controller, float(result) * BloodPactMana);
 		return result;
+	}
+
+	float RunDirector::ChillScale(uint32_t attacker) const
+	{
+		return Count(attacker, BoonId::Cryomancy) > 0 ? CryomancyChill : 1.0f;
+	}
+
+	float RunDirector::CastScale(uint32_t playerId, float healthFraction, float manaBefore, float maxMana) const
+	{
+		const float well = HasNode(playerId, PathNode::PyreLord) ? healthFraction : maxMana > 0.0f ? manaBefore / maxMana : 0.0f;
+		return (Count(playerId, BoonId::Brimming) > 0 && well >= BrimShare ? BrimDamage : 1.0f) * (IsRooted(playerId) ? PathRootedDealt : 1.0f);
 	}
 
 	void RunDirector::AfterDealt(World& world, Entity target, uint32_t attacker, uint8_t ability, int32_t dealt, RuneMask runes, uint8_t depth, bool killed)
 	{
 		if (attacker >= MaxPlayers || dealt <= 0)
 			return;
+		if (!m_Crumbling && HasNode(attacker, PathNode::PyreLord))
+			m_Seats[attacker].Siphon += float(dealt) * PathPyreShare;
 		if (killed && HasRune(runes, RuneId::Combustion) && !m_Crumbling)
 		{
 			const Transform* place = world.GetEntities().TryGet<Transform>(target);
@@ -369,114 +587,66 @@ namespace Game
 			if (place && health && world.GetEntities().Has<Enemy>(target))
 				m_Blasts.push_back({ place->Position, std::max(CombustionFloor, int32_t(std::lround(float(health->Max) * CombustionShare))), attacker, CombustionDelay });
 		}
-		if (HasRune(runes, RuneId::Link) && depth < MaxCastDepth)
+		if (HasRune(runes, RuneId::Link) && depth < GemDepth(attacker))
 			TriggerLink(world, m_Seats[attacker], attacker, target, depth);
+		if (HasRune(runes, RuneId::Cascade) && depth < CascadeJumps + Count(attacker, BoonId::Recursion) + (HasNode(attacker, PathNode::EndlessEcho) ? PathEchoDepth : 0u) && !m_Crumbling)
+			TriggerCascade(world, m_Seats[attacker], attacker, target, AbilityId(ability), depth);
 		const AbilityId source = CreditOf(AbilityId(ability));
+		if (killed && !m_Crumbling && HasNode(attacker, PathNode::EmberWake) && source < AbilityId::Count && GetAbility(source).Kind == AbilityKind::Projectile && depth < GemDepth(attacker))
+			if (const Transform* place = world.GetEntities().TryGet<Transform>(target))
+				FireEmbers(world, attacker, place->Position, target, 1, PathEmberWakeReach, uint8_t(depth + 1));
 		if (source == AbilityId::Ignite || source == AbilityId::Count || source == AbilityId::Ascension || source == AbilityId::ShardBomb || source == AbilityId::ShatterBurst || source == AbilityId::RuneBlast || source == AbilityId::RuneZone)
 			return;
-		TriggerDuos(world, target, attacker, AbilityId(ability));
 		EntityRegistry& entities = world.GetEntities();
-		RunSeat& seat = m_Seats[attacker];
+		const Element element = GetAbility(AbilityId(ability)).Damages;
 		if (Enemy* enemy = entities.TryGet<Enemy>(target))
 		{
-			if (const uint8_t kindling = Stack(attacker, CardId::Kindling); kindling > 0 && source != AbilityId::EmberBolt)
+			const uint8_t kindling = Count(attacker, BoonId::Kindling);
+			const bool inferno = Count(attacker, BoonId::Inferno) > 0;
+			if ((kindling > 0 && element == Element::Fire) || inferno)
 			{
-				enemy->Burn = std::max(enemy->Burn, float(dealt) * RunKindlingShare * float(kindling));
-				enemy->BurnRate = enemy->Burn / RunKindlingSeconds;
+				enemy->Burn += float(dealt) * BurnShare * float(std::max<uint8_t>(kindling, 1));
+				enemy->BurnRate = enemy->Burn / BurnSeconds;
 				enemy->BurnBy = attacker;
 			}
-			if (Has(attacker, CardId::Conductive) && (source == AbilityId::ArcLightning || source == AbilityId::StormStrike))
+			if (const uint8_t shock = Count(attacker, BoonId::Static); shock > 0 && element == Element::Lightning)
 			{
-				enemy->Mark = ConductiveMarkSeconds;
-				enemy->MarkBy = attacker;
+				enemy->Shock = StaticSpan;
+				enemy->ShockBonus = std::max(enemy->ShockBonus, StaticShock * float(shock));
 			}
-			if (const uint8_t shock = Stack(attacker, CardId::Shock); shock > 0 && GetAbility(AbilityId(ability)).Damages == Element::Lightning)
+			if (Count(attacker, BoonId::AbsoluteZero) > 0 && element == Element::Cold && AbilityId(ability) != AbilityId::RiftShatter && (enemy->Chill > 0.0f || enemy->Rime > 0.0f) && enemy->FreezeGuard <= 0.0f && !enemy->Champion && enemy->Type != EntityKind::Veyra)
 			{
-				enemy->Shock = ShockSeconds;
-				enemy->ShockBonus = std::max(enemy->ShockBonus, ShockScale * float(shock));
+				enemy->Stun = std::max(enemy->Stun, FreezeSeconds);
+				enemy->FreezeGuard = FreezeGuard;
 			}
 		}
 		const Entity caster = world.FindPlayer(attacker);
 		PlayerController* controller = entities.TryGet<PlayerController>(caster);
 		if (!controller || !controller->State.Alive)
 			return;
-		GainMana(*controller, (source == AbilityId::EmberBolt ? RunBasicMana : 0.0f) + (Has(attacker, CardId::Siphon) ? RunSiphonMana : 0.0f));
-		if (Has(attacker, CardId::Flow) && m_Status.RunClock - seat.FlowAt >= FlowSpacing)
-		{
-			seat.FlowAt = m_Status.RunClock;
-			for (uint32_t slot = 0; slot < AbilitySlots; slot++)
-				if (!controller->Traits.Skills[slot].IsEmpty() && CreditOf(controller->Traits.Skills[slot].Ability) != source)
-					controller->State.Cooldowns[slot] = std::max(controller->State.Cooldowns[slot] - RunFlowRefund, 0.0f);
-		}
+		if (const uint8_t leech = Count(attacker, BoonId::ManaLeech); leech > 0)
+			Refill(*controller, float(leech) * (IsBasic(source) ? LeechBasic : LeechSpell));
 	}
 
-	void RunDirector::ArmEcho(uint32_t playerId)
-	{
-		if (Has(playerId, CardId::Echo))
-			m_Seats[playerId].EchoArmed = true;
-	}
-
-	bool RunDirector::ConsumeEcho(uint32_t playerId)
-	{
-		return playerId < MaxPlayers && std::exchange(m_Seats[playerId].EchoArmed, false);
-	}
-
-	void RunDirector::NoteDodge(World& world, uint32_t playerId, Vec2 origin)
+	void RunDirector::NoteDodge(World& world, uint32_t playerId)
 	{
 		if (playerId >= MaxPlayers)
 			return;
 		RunSeat& seat = m_Seats[playerId];
-		seat.DodgeAt = m_Status.RunClock;
-		seat.Perfected = false;
-		if (SigilPower(seat.Loadout, SigilId::RiftStep) > 0.0f)
-		{
-			seat.RiftStep = RiftStepSeconds;
-			seat.RiftHits.clear();
-		}
-		const float copies = SigilPower(seat.Loadout, SigilId::Afterimage);
-		const Entity player = world.FindPlayer(playerId);
-		if (copies <= 0.0f || seat.LastSpell == AbilityId::Count || !player.IsValid())
+		if (HasPath(seat.Loadout.Path, PathNode::Flow) && m_Status.RunClock >= seat.FlowReady)
+			seat.FlowUntil = m_Status.RunClock + PathFlowSeconds;
+		if (HasPath(seat.Loadout.Path, PathNode::Riposte))
+			if (PlayerController* controller = world.GetEntities().TryGet<PlayerController>(world.FindPlayer(playerId)))
+				controller->State.Cooldowns = {};
+		if (m_Crumbling)
 			return;
-		for (uint32_t copy = 0; copy < uint32_t(copies); copy++)
-		{
-			AbilityContext context = seat.LastContext;
-			const Vec2 shift = origin - context.Origin;
-			context.Origin = origin;
-			context.Departure = origin;
-			context.Target += shift;
-			context.Rewind = 0.0f;
-			context.Tag = 0;
-			context.DamageScale *= AfterimageShare;
-			context.PushScale *= AfterimageShare;
-			world.QueueCast(player, seat.LastSpell, context, 0.05f + 0.2f * float(copy));
-		}
-	}
-
-	void RunDirector::PerfectDodge(World& world, Entity player, uint32_t playerId)
-	{
-		if (playerId >= MaxPlayers)
-			return;
-		RunSeat& seat = m_Seats[playerId];
-		if (seat.Perfected || m_Status.RunClock - seat.DodgeAt > PerfectDodgeWindow)
-			return;
-		seat.Perfected = true;
-		seat.Focus = true;
-		seat.PerfectDodges++;
-		EntityRegistry& entities = world.GetEntities();
-		if (PlayerController* controller = entities.TryGet<PlayerController>(player))
-		{
-			controller->State.DodgeCooldown = std::max(controller->State.DodgeCooldown - controller->Traits.Dodge.Cooldown, 0.0f);
-			GainMana(*controller, RunPerfectMana);
-		}
-		const Transform* transform = entities.TryGet<Transform>(player);
-		const Replicated* replicated = entities.TryGet<Replicated>(player);
-		if (transform && replicated)
-			world.RecordHit({ .Target = replicated->NetId, .Position = transform->Position, .OnPlayer = true, .Attacker = playerId, .Ability = uint8_t(AbilityId::PerfectDodge) });
-	}
-
-	bool RunDirector::ConsumeFocus(uint32_t playerId)
-	{
-		return playerId < MaxPlayers && std::exchange(m_Seats[playerId].Focus, false);
+		TriggerReflex(world, playerId);
+		if (HasPath(seat.Loadout.Path, PathNode::Recoil) && m_Status.RunClock >= seat.RecoilReady)
+			if (const Transform* self = world.GetEntities().TryGet<Transform>(world.FindPlayer(playerId)); self && NearestEnemy(world, self->Position, PathRecoilReach))
+			{
+				seat.RecoilReady = m_Status.RunClock + PathRecoilCooldown;
+				FireEmbers(world, playerId, self->Position, {}, PathEmberShots, PathRecoilReach, 1);
+			}
 	}
 
 	void RunDirector::ShatterAt(World& world, Vec2 position, int32_t damage, uint32_t attacker)
@@ -497,16 +667,6 @@ namespace Game
 	void RunDirector::UpdateCards(World& world, float dt)
 	{
 		EntityRegistry& entities = world.GetEntities();
-		entities.Each<PlayerController>([&](Entity entity, PlayerController& controller)
-		{
-			if (controller.PlayerId >= MaxPlayers)
-				return;
-			RunSeat& seat = m_Seats[controller.PlayerId];
-			if (!Has(controller.PlayerId, CardId::CrystalWard))
-				seat.WardUp = false;
-			else if (!seat.WardUp && !seat.WardSpent && controller.State.Alive)
-				seat.WardUp = true;
-		});
 		m_BurnTick += dt;
 		const bool tick = m_BurnTick >= BurnTickSeconds;
 		if (tick)
@@ -521,6 +681,7 @@ namespace Game
 		entities.Each<Enemy>([&](Entity entity, Enemy& enemy)
 		{
 			enemy.Mark = std::max(enemy.Mark - dt, 0.0f);
+			enemy.FreezeGuard = std::max(enemy.FreezeGuard - dt, 0.0f);
 			enemy.Shock = std::max(enemy.Shock - dt, 0.0f);
 			if (enemy.Shock <= 0.0f)
 				enemy.ShockBonus = 0.0f;
@@ -535,7 +696,7 @@ namespace Game
 			if (damage <= 0)
 				return;
 			enemy.BurnBank -= float(damage);
-			burning.push_back({ entity, damage, enemy.BurnBy });
+			burning.push_back({ entity, Count(enemy.BurnBy, BoonId::Inferno) > 0 ? int32_t(float(damage) * InfernoBurn) : damage, enemy.BurnBy });
 		});
 		for (const Burning& burn : burning)
 			ApplyDamage(world, burn.Handle, { .Amount = burn.Damage, .Attacker = burn.By, .Damages = Element::Fire, .Ability = uint8_t(AbilityId::Ignite), .Unmitigated = true });
@@ -548,17 +709,15 @@ namespace Game
 		world.GetEntities().Each<Loot>([&](Entity, Loot& loot) { lying[size_t(loot.Kind)]++; });
 		std::vector<LootKind> drops;
 		if (def.Behavior == EnemyBehavior::Treasure)
-			drops = { LootKind::Chest, LootKind::Magnet };
+			drops = { LootKind::Chest };
 		else if (enemy.Elite && !guardian && !RoomsOn())
 			drops = { LootKind::Chest };
 		else if (!guardian)
 		{
 			const float roll = random.Float();
-			if (roll < MagnetChance)
-				drops.push_back(LootKind::Magnet);
-			else if (roll < MagnetChance + BombChance)
+			if (roll < BombChance)
 				drops.push_back(LootKind::Bomb);
-			else if (roll < MagnetChance + BombChance + FrostChance)
+			else if (roll < BombChance + FrostChance)
 				drops.push_back(LootKind::Frost);
 		}
 		for (const LootKind kind : drops)
@@ -643,23 +802,14 @@ namespace Game
 
 	EnemyScaling RunDirector::Scale(uint32_t players, EntityKind kind) const
 	{
-		const float minutes = RoomsOn() ? RoomMinutes(m_Status.Act, m_Status.Room) + float(m_Rules.StartMinute) : RunMinutes(m_Status.Act, m_Status.ActClock);
-		return { .Health = IsFighterKind(kind) ? FighterHealth(minutes, players) : IsFodder(kind) ? 1.0f : TrashHealth(minutes, players), .Damage = 1.0f + RunDamagePerMinute * minutes, .Level = 1 + uint32_t(minutes) };
+		const float minutes = RoomsOn() ? RoomMinutes(m_Status.Act, m_Status.Room) + (m_Rules.Master != MasterId::None ? 0.0f : float(m_Rules.StartMinute)) : RunMinutes(m_Status.Act, m_Status.ActClock);
+		const auto hands = std::count_if(m_Seats.begin(), m_Seats.end(), [](const RunSeat& seat) { return seat.Present && HasPath(seat.Loadout.Path, PathNode::OpenHand); });
+		const float open = 1.0f + PathOpenHealth * float(hands) / float(std::max(players, 1u));
+		return { .Health = (IsFighterKind(kind) ? FighterHealth(minutes, players) : IsFodder(kind) ? 1.0f : TrashHealth(minutes, players)) * open, .Damage = 1.0f + RunDamagePerMinute * minutes, .Level = 1 + uint32_t(minutes) };
 	}
 
-	void RunDirector::GainShards(World& world, uint32_t worth)
+	void RunDirector::GainShards(World&, uint32_t worth)
 	{
-		m_HeartBank += worth;
-		while (m_HeartBank >= ShardHeartWorth)
-		{
-			m_HeartBank -= ShardHeartWorth;
-			for (uint32_t id = 0; id < MaxPlayers; id++)
-				if (const float heart = m_Seats[id].Present ? SigilPower(m_Seats[id].Loadout, SigilId::ShardHeart) : 0.0f; heart > 0.0f)
-					if (const Transform* self = world.GetEntities().TryGet<Transform>(world.FindPlayer(id)))
-						if (const std::optional<Entity> prey = NearestEnemy(world, self->Position, 12.0f))
-							for (uint32_t bolt = 0; bolt < uint32_t(heart); bolt++)
-								CastFor(world, id, AbilityId::EmberBolt, self->Position, world.GetEntities().TryGet<Transform>(*prey)->Position, 0.9f, 0.05f + 0.1f * float(bolt));
-		}
 		m_ShardCarry += float(worth) * ShardsPerWorth * float(m_Rules.ShardRate) / 100.0f * (RoomsOn() ? 1.0f + MomentumShards * m_Status.Momentum : 1.0f);
 		const uint32_t whole = uint32_t(m_ShardCarry);
 		m_ShardCarry -= float(whole);
@@ -704,6 +854,15 @@ namespace Game
 		m_Status.Phase = RunPhase::Boss;
 		m_Status.PhaseClock = 0.0f;
 		Crumble(world);
+		if (const MasterDef& master = GetMaster(m_Rules.Master); master.Id != MasterId::None)
+		{
+			m_Waves.clear();
+			m_Probe = false;
+			ReleaseWave(world, { Recruit{ .Kind = EntityKind::Veyra, .Champion = true } }, 1.5f);
+			m_Status.Guardians = 1;
+			Announce(world, std::string("The ") + master.SanctumName + ": " + master.Name + " rises to face you herself", false);
+			return;
+		}
 		const Level& level = world.GetLevel();
 		const Vec2 center = level.BossArenaRadius > 0.0f ? level.BossArena : ChooseSocket(world, 0.6f).value_or(world.FindSpawnPosition(0));
 		const uint32_t players = std::max(world.CountPlayers(), 1u);
@@ -732,6 +891,17 @@ namespace Game
 
 	void RunDirector::UpdateBoss(World& world)
 	{
+		if (m_Rules.Master != MasterId::None)
+		{
+			UpdateChampion(world);
+			const bool coming = std::any_of(m_Arrivals.begin(), m_Arrivals.end(), [](const Arrival& arrival) { return arrival.Kind == EntityKind::Veyra; });
+			const Health* health = world.GetEntities().TryGet<Health>(m_Champion);
+			const bool standing = coming || (health && !health->IsDead());
+			m_Status.Guardians = standing ? 1 : 0;
+			if (!standing)
+				EndBoss(world);
+			return;
+		}
 		uint32_t alive = 0;
 		for (const Entity entity : m_Guardians)
 			if (const Health* health = world.GetEntities().TryGet<Health>(entity); health && !health->IsDead())
@@ -763,7 +933,7 @@ namespace Game
 	{
 		Crumble(world);
 		m_Status.Guardians = 0;
-		if (m_Status.Act >= RunActs)
+		if (m_Status.Act >= ActsFor(m_Rules))
 		{
 			EndRun(world, true);
 			return;
@@ -778,14 +948,14 @@ namespace Game
 			if (!controller.State.Alive)
 				downed.push_back(entity);
 			else if (Health* health = entities.TryGet<Health>(entity))
-				health->Current = std::min(health->Max, health->Current + std::max(1, int32_t(std::lround(float(health->Max) * BossHeal * HealScale(controller.PlayerId)))));
+				health->Current = std::min(health->Max, health->Current + std::max(1, int32_t(std::lround(float(health->Max) * BossHeal))));
 		});
 		for (const Entity entity : downed)
 			world.RevivePlayer(entity, BossHeal);
 		for (RunSeat& seat : m_Seats)
 			seat.Revive = 0.0f;
 		for (RunSeat& seat : m_Seats)
-			GrantFocused(world, seat, RunCardKind::Card, CardRarity::Legendary);
+			GrantFocused(world, seat, RunCardKind::Boon, CardRarity::Legendary);
 		Announce(world, ActName(m_Status.Act) + " cleared. Take the guardian's card, then step into the rift", true);
 	}
 
@@ -836,7 +1006,7 @@ namespace Game
 			m_Map = MakeActMap(m_Rules.Seed, m_Status.Act);
 			m_Status.Route = 0;
 			TravelTo(world, RoomIndex(0, 0));
-			Announce(world, ActName(m_Status.Act) + ": the rift opens onto the " + GetMapDef(RoomMapFor(m_Status.Act, RoomKind::Guardian)).Name, false);
+			Announce(world, ActName(m_Status.Act) + ": the rift opens onto the " + GetMapDef(RoomMapFor(m_Rules.Master, m_Status.Act, RoomIndex(GuardianLayer, 0), RoomKind::Guardian)).Name, false);
 			return;
 		}
 		const MapKind arena = ArenaForAct(m_Status.Act);
@@ -881,7 +1051,10 @@ namespace Game
 			seat.Focused.clear();
 		}
 		m_Revision++;
-		Announce(world, victory ? "The hollow falls silent. The run is won" : "The party has fallen. The run is over", victory);
+		if (const MasterDef& master = GetMaster(m_Rules.Master); master.Id != MasterId::None)
+			Announce(world, victory ? std::string(master.Name) + "'s trial is passed" : std::string(master.Name) + " has seen enough. The trial is over", victory);
+		else
+			Announce(world, victory ? "The hollow falls silent. The run is won" : "The party has fallen. The run is over", victory);
 	}
 
 	void RunDirector::UpdateDowned(World& world, float dt)
@@ -952,13 +1125,21 @@ namespace Game
 			EndRun(world, false);
 	}
 
+	uint8_t RunDirector::PicksFor(RunSeat& seat) const
+	{
+		return HasPath(seat.Loadout.Path, PathNode::OpenHand) && ++seat.Rewards % 2 == 0 ? 2 : 1;
+	}
+
 	void RunDirector::GrantOffers(World& world, uint32_t count)
 	{
 		for (RunSeat& seat : m_Seats)
 		{
 			if (!seat.Present)
 				continue;
-			seat.Loadout.Offers = uint8_t(std::min<uint32_t>(uint32_t(seat.Loadout.Offers) + count, MaxBankedOffers));
+			uint32_t offers = seat.Loadout.Offers;
+			for (uint32_t i = 0; i < count; i++)
+				offers += PicksFor(seat);
+			seat.Loadout.Offers = uint8_t(std::min<uint32_t>(offers, MaxBankedOffers));
 			if (seat.Loadout.Offer[0].IsEmpty())
 				Deal(world, seat);
 		}
@@ -969,8 +1150,9 @@ namespace Game
 	{
 		if (!seat.Present)
 			return;
-		seat.Loadout.Offers = uint8_t(std::min<uint32_t>(uint32_t(seat.Loadout.Offers) + 1u, MaxBankedOffers));
-		if (focus != RunCardKind::None && seat.Focused.size() < seat.Loadout.Offers)
+		const uint8_t picks = PicksFor(seat);
+		seat.Loadout.Offers = uint8_t(std::min<uint32_t>(uint32_t(seat.Loadout.Offers) + picks, MaxBankedOffers));
+		for (uint8_t i = 0; i < picks && focus != RunCardKind::None && seat.Focused.size() < seat.Loadout.Offers; i++)
 			seat.Focused.push_back({ focus, floor });
 		if (seat.Loadout.Offer[0].IsEmpty())
 			Deal(world, seat);
@@ -979,6 +1161,10 @@ namespace Game
 
 	void RunDirector::ConsumeOffer(World& world, RunSeat& seat)
 	{
+		if (seat.Gambling)
+			seat.Gamble--;
+		else if (seat.Lift > 0)
+			seat.Lift--;
 		if (seat.Loadout.Focus != RunCardKind::None && !seat.Focused.empty())
 			seat.Focused.erase(seat.Focused.begin());
 		seat.Loadout.Offers--;
@@ -995,17 +1181,16 @@ namespace Game
 		seat.Loadout.Offer = {};
 		seat.Loadout.Focus = seat.Focused.empty() ? RunCardKind::None : seat.Focused.front().Kind;
 		seat.Floor = seat.Focused.empty() ? CardRarity::Common : seat.Focused.front().Floor;
+		seat.Gambling = seat.Gamble > 0 && seat.Floor < CardRarity::Legendary && (seat.Focused.empty() || seat.Focused.front().Kind == RunCardKind::Boon);
+		if (seat.Gambling)
+		{
+			seat.Loadout.Focus = RunCardKind::Boon;
+			seat.Floor = CardRarity::Legendary;
+		}
+		else if (seat.Lift > 0)
+			seat.Floor = CardRarity(std::min<uint8_t>(uint8_t(seat.Floor) + 1u, uint8_t(CardRarity::Legendary)));
 		for (uint32_t slot = 0; slot < CardChoices; slot++)
 			DealSlot(world, seat, slot);
-		const TagMask owned = RunTagsOf(seat.Loadout);
-		const bool pivot = std::any_of(seat.Loadout.Offer.begin(), seat.Loadout.Offer.end(), [&](const RunCard& card) { return IsOffTag(card, owned); });
-		if (!pivot && owned != 0 && seat.Loadout.Focus == RunCardKind::None)
-		{
-			const RunCard kept = seat.Loadout.Offer[CardChoices - 1];
-			DealSlot(world, seat, CardChoices - 1, true);
-			if (seat.Loadout.Offer[CardChoices - 1].IsEmpty())
-				seat.Loadout.Offer[CardChoices - 1] = kept;
-		}
 		std::stable_partition(seat.Loadout.Offer.begin(), seat.Loadout.Offer.end(), [](const RunCard& card) { return !card.IsEmpty(); });
 		if (seat.Loadout.Offer[0].IsEmpty())
 		{
@@ -1015,10 +1200,9 @@ namespace Game
 		}
 	}
 
-	void RunDirector::DealSlot(World& world, RunSeat& seat, uint32_t slot, bool offTag)
+	void RunDirector::DealSlot(World& world, RunSeat& seat, uint32_t slot)
 	{
 		RunLoadout& loadout = seat.Loadout;
-		const TagMask owned = RunTagsOf(loadout);
 		loadout.Offer[slot] = {};
 		const auto offered = [&](const RunCard& card)
 		{
@@ -1033,91 +1217,65 @@ namespace Game
 			float Weight = 0.0f;
 			CardRarity Rarity = CardRarity::Common;
 		};
+		const auto keepFloor = [&](std::vector<Candidate>& list)
+		{
+			for (CardRarity floor = seat.Floor; floor > CardRarity::Common; floor = CardRarity(uint8_t(floor) - 1))
+				if (std::any_of(list.begin(), list.end(), [floor](const Candidate& candidate) { return candidate.Rarity >= floor; }))
+				{
+					std::erase_if(list, [floor](const Candidate& candidate) { return candidate.Rarity < floor; });
+					return;
+				}
+		};
+		const uint32_t depth = uint32_t(std::max<uint8_t>(m_Status.Act, 1) - 1) * MapLayers + (m_Status.Room != NoRoom ? RoomLayer(m_Status.Room) : 0u);
 		std::vector<Candidate> spells;
 		std::vector<Candidate> ranks;
-		std::vector<Candidate> cards;
+		std::vector<Candidate> boons;
+		std::vector<Candidate> runes;
 		const uint32_t free = FreeRunSlots(loadout);
 		if (free > 0)
 			for (const AbilityId spell : BrawlSpellPool)
 			{
 				const RunCard card{ RunCardKind::Spell, uint8_t(spell) };
-				if (FindRunSpell(spell) && FindRunSlot(loadout, spell) < 0 && (seat.BannedSpells & SpellBit(spell)) == 0 && !offered(card) && (!offTag || (SpellTags(spell) & owned) == 0))
-					spells.push_back({ card, 1.0f });
+				if (FindRunSpell(spell) && FindRunSlot(loadout, spell) < 0 && (seat.BannedSpells & SpellBit(spell)) == 0 && !offered(card))
+					spells.push_back({ card, BiasSpell(loadout, spell) });
 			}
 		for (uint32_t i = 0; i < AbilitySlots; i++)
 		{
-			const AbilityId spell = i == 0 ? BrawlBasic : loadout.Spells[i - 1];
+			const AbilityId spell = SlotSpell(loadout, i);
 			const RunCard card{ RunCardKind::Rank, uint8_t(spell) };
-			if (spell != AbilityId::Count && loadout.Ranks[i] < MaxSpellRank && (seat.BannedRanks & SpellBit(spell)) == 0 && !offered(card) && !offTag)
-				ranks.push_back({ card, float(MaxSpellRank + 1 - loadout.Ranks[i]) });
+			if (CanRank(spell) && loadout.Ranks[i] < MaxSpellRank && (seat.BannedRanks & SpellBit(spell)) == 0 && !offered(card))
+				ranks.push_back({ card, float(MaxSpellRank + 1 - loadout.Ranks[i]) * (HasPath(loadout.Path, PathNode::Bedrock) && IsBedrockSpell(spell) ? PathBias : 1.0f) });
 		}
-		const std::array<float, 3> classes = OfferClassWeights(m_Status.Act, 0.0f);
-		for (const CardId id : RunCardPool)
+		const uint32_t families = RunFamiliesOf(loadout);
+		for (const BoonDef& def : Boons)
 		{
-			const RunCard card{ RunCardKind::Card, uint8_t(id) };
-			if (!CardFitsRun(loadout, id) || HasCard(seat.BannedCards, id) || offered(card))
+			const RunCard card{ RunCardKind::Boon, uint8_t(def.Id) };
+			if (!BoonFits(loadout, def.Id) || (seat.BannedBoons & (uint64_t(1) << uint32_t(def.Id))) != 0 || offered(card))
 				continue;
-			const CardDef& def = GetCard(id);
-			const bool onTag = (def.Tags & owned) != 0;
-			if (offTag && (onTag || def.Tags == 0))
+			const bool onFamily = (families & (1u << uint32_t(def.Family))) != 0 || def.Family == BoonFamily::Slinger;
+			boons.push_back({ card, BoonRarityWeight(def.Rarity, depth) * (onFamily ? BoonFamilyWeight : 1.0f) * BiasBoon(loadout, def), def.Rarity });
+		}
+		for (const RuneDef& rune : Runes)
+		{
+			const RunCard card{ RunCardKind::Rune, uint8_t(rune.Id) };
+			if (HasRune(loadout.Runes, rune.Id) || HasRune(seat.BannedRunes, rune.Id) || offered(card) || !RuneFitsBuild(loadout, rune.Id))
 				continue;
-			cards.push_back({ card, classes[std::min<size_t>(size_t(def.Rarity), 2)] * (onTag ? RunTagWeight : 1.0f), def.Rarity });
+			if (const float bias = BiasRune(loadout, rune.Id); bias > 0.0f)
+				runes.push_back({ card, BoonRarityWeight(rune.Rarity, depth) * bias, rune.Rarity });
 		}
-		for (CardRarity floor = seat.Floor; floor > CardRarity::Common; floor = CardRarity(uint8_t(floor) - 1))
-			if (std::any_of(cards.begin(), cards.end(), [floor](const Candidate& candidate) { return candidate.Rarity >= floor; }))
-			{
-				std::erase_if(cards, [floor](const Candidate& candidate) { return candidate.Rarity < floor; });
-				break;
-			}
-		float pool = 1.0f;
-		for (const Candidate& candidate : cards)
-			pool += candidate.Weight;
-		for (const DuoDef& duo : Duos)
-		{
-			const RunCard card{ RunCardKind::Duo, uint8_t(duo.Id) };
-			if (!offTag && !HasDuo(loadout, duo.Id) && !offered(card) && RankOf(loadout, duo.First) >= DuoRank && RankOf(loadout, duo.Second) >= DuoRank)
-				cards.push_back({ card, pool * DuoOfferShare });
-		}
-		std::vector<Candidate> sigils;
-		if (loadout.Focus == RunCardKind::Sigil && FreeSigilSlots(loadout) > 0)
-			for (uint32_t id = 0; id < uint32_t(SigilId::Count); id++)
-				if (const RunCard card{ RunCardKind::Sigil, uint8_t(id) }; !HasSigil(loadout, SigilId(id)) && !offered(card))
-					sigils.push_back({ card, 1.0f });
-		const auto total = [](const std::vector<Candidate>& list)
-		{
-			float sum = 0.0f;
-			for (const Candidate& candidate : list)
-				sum += candidate.Weight;
-			return sum;
-		};
-		std::vector<Candidate> runes;
-		if (!offTag)
-			for (const RuneDef& rune : Runes)
-			{
-				const RunCard card{ RunCardKind::Rune, uint8_t(rune.Id) };
-				if (HasRune(loadout.Runes, rune.Id) || HasRune(seat.BannedRunes, rune.Id) || offered(card) || !RuneFitsBuild(loadout, rune.Id))
-					continue;
-				runes.push_back({ card, classes[std::min<size_t>(size_t(rune.Rarity), 2)], rune.Rarity });
-			}
+		keepFloor(boons);
 		if (loadout.Focus == RunCardKind::Rune)
-			for (CardRarity floor = seat.Floor; floor > CardRarity::Common; floor = CardRarity(uint8_t(floor) - 1))
-				if (std::any_of(runes.begin(), runes.end(), [floor](const Candidate& candidate) { return candidate.Rarity >= floor; }))
-				{
-					std::erase_if(runes, [floor](const Candidate& candidate) { return candidate.Rarity < floor; });
-					break;
-				}
-		std::array<std::pair<const std::vector<Candidate>*, float>, 5> kinds = { {
+			keepFloor(runes);
+		std::array<std::pair<const std::vector<Candidate>*, float>, 4> kinds = { {
 			{ &spells, spells.empty() ? 0.0f : SpellOfferWeight + SpellOfferPerSlot * float(free) },
-			{ &ranks, ranks.empty() ? 0.0f : RankOfferWeight },
-			{ &cards, cards.empty() ? 0.0f : CardOfferWeight },
-			{ &sigils, sigils.empty() ? 0.0f : 1.0f },
-			{ &runes, runes.empty() ? 0.0f : RuneOfferWeight },
+			{ &ranks, ranks.empty() ? 0.0f : RankOfferWeight * (HasPath(loadout.Path, PathNode::Quarry) ? PathBias : 1.0f) },
+			{ &boons, boons.empty() ? 0.0f : BoonOfferWeight },
+			{ &runes, runes.empty() ? 0.0f : RuneOfferWeight * (HasPath(loadout.Path, PathNode::Gemcutter) ? PathBias : 1.0f) },
 		} };
 		if (loadout.Focus != RunCardKind::None)
 		{
-			const size_t wanted = loadout.Focus == RunCardKind::Rune ? 4 : size_t(loadout.Focus) - size_t(RunCardKind::Spell);
-			const size_t fallback = loadout.Focus == RunCardKind::Rank || loadout.Focus == RunCardKind::Sigil || loadout.Focus == RunCardKind::Rune ? 2 : 1;
-			const size_t keep = wanted < kinds.size() && kinds[wanted].second > 0.0f ? wanted : fallback;
+			const size_t wanted = loadout.Focus == RunCardKind::Spell ? 0 : loadout.Focus == RunCardKind::Rank ? 1 : loadout.Focus == RunCardKind::Boon ? 2 : 3;
+			const size_t keep = kinds[wanted].second > 0.0f ? wanted : kinds[2].second > 0.0f ? 2 : 1;
 			for (size_t i = 0; i < kinds.size(); i++)
 				if (i != keep)
 					kinds[i].second = 0.0f;
@@ -1138,21 +1296,15 @@ namespace Game
 			if ((roll -= weight) < 0.0f)
 				break;
 		}
-		float pick = random.Float() * total(*chosen);
+		float total = 0.0f;
+		for (const Candidate& candidate : *chosen)
+			total += candidate.Weight;
+		float pick = random.Float() * total;
 		for (const Candidate& candidate : *chosen)
 		{
 			loadout.Offer[slot] = candidate.Card;
 			if ((pick -= candidate.Weight) < 0.0f)
 				break;
-		}
-		if (chosen == &cards && RoomsOn() && (m_Status.Act > 1 || RoomLayer(m_Status.Room) >= 2) && CurseCount(loadout) < MaxCurses && random.Float() < CurseOfferChance)
-		{
-			std::vector<RunCard> curses;
-			for (const CurseDef& curse : Curses)
-				if (const RunCard card{ RunCardKind::Curse, uint8_t(curse.Id) }; !HasCurse(loadout, curse.Id) && !offered(card))
-					curses.push_back(card);
-			if (!curses.empty())
-				loadout.Offer[slot] = curses[random.Below(uint32_t(curses.size()))];
 		}
 	}
 
@@ -1165,6 +1317,17 @@ namespace Game
 		if (!seat.Present || !loadout.HasOffer() || loadout.Offer[choice].IsEmpty())
 			return false;
 		const RunCard card = loadout.Offer[choice];
+		if (!Grant(loadout, card))
+			return false;
+		seat.Picks.push_back({ card, RunStage(m_Status.Act, m_Status.Room) });
+		ConsumeOffer(world, seat);
+		world.RefreshTraits(world.FindPlayer(playerId));
+		m_Revision++;
+		return true;
+	}
+
+	bool RunDirector::Grant(RunLoadout& loadout, const RunCard& card)
+	{
 		switch (card.Kind)
 		{
 		case RunCardKind::Spell:
@@ -1174,7 +1337,7 @@ namespace Game
 				return false;
 			*free = card.Spell();
 			loadout.Ranks[size_t(free - loadout.Spells.begin()) + 1] = 1;
-			break;
+			return true;
 		}
 		case RunCardKind::Rank:
 		{
@@ -1182,45 +1345,21 @@ namespace Game
 			if (slot < 0 || loadout.Ranks[size_t(slot)] >= MaxSpellRank)
 				return false;
 			loadout.Ranks[size_t(slot)]++;
-			break;
+			return true;
 		}
-		case RunCardKind::Card:
-			if (!CardFitsRun(loadout, card.Upgrade()))
+		case RunCardKind::Boon:
+			if (!BoonFits(loadout, card.Boon()))
 				return false;
-			if (!HasCard(loadout.Cards, card.Upgrade()))
-				loadout.Cards |= CardBit(card.Upgrade());
-			else if (!HasCard(loadout.Second, card.Upgrade()))
-				loadout.Second |= CardBit(card.Upgrade());
-			else
-				loadout.Third |= CardBit(card.Upgrade());
-			break;
-		case RunCardKind::Sigil:
-		{
-			if (HasSigil(loadout, SigilId(card.Id)))
-				return false;
-			const auto free = std::find(loadout.Sigils.begin(), loadout.Sigils.end(), SigilId::None);
-			*(free != loadout.Sigils.end() ? free : loadout.Sigils.end() - 1) = SigilId(card.Id);
-			break;
-		}
-		case RunCardKind::Duo:
-			loadout.Duos |= uint8_t(1u << card.Id);
-			break;
-		case RunCardKind::Curse:
-			loadout.Curses |= uint8_t(1u << card.Id);
-			break;
+			loadout.Boons[size_t(card.Boon())]++;
+			return true;
 		case RunCardKind::Rune:
 			if (HasRune(loadout.Runes, card.Rune()))
 				return false;
 			loadout.Runes |= RuneBit(card.Rune());
-			break;
+			return true;
 		default:
 			return false;
 		}
-		seat.Picks.push_back({ card, RunStage(m_Status.Act, m_Status.Room) });
-		ConsumeOffer(world, seat);
-		world.RefreshTraits(world.FindPlayer(playerId));
-		m_Revision++;
-		return true;
 	}
 
 	bool RunDirector::Build(World& world, uint32_t playerId, const RunLoadout& loadout)
@@ -1264,7 +1403,7 @@ namespace Game
 		else if (card.Kind == RunCardKind::Rune)
 			seat.BannedRunes |= RuneBit(card.Rune());
 		else
-			seat.BannedCards |= CardBit(card.Upgrade());
+			seat.BannedBoons |= uint64_t(1) << card.Id;
 		loadout.Banishes--;
 		DealSlot(world, seat, choice);
 		std::stable_partition(loadout.Offer.begin(), loadout.Offer.end(), [](const RunCard& offered) { return !offered.IsEmpty(); });
@@ -1379,7 +1518,7 @@ namespace Game
 	{
 		uint32_t options = 0;
 		const EncounterDef* chosen = nullptr;
-		for (const EncounterDef& encounter : Encounters)
+		for (const EncounterDef& encounter : EncountersFor(m_Rules.Master))
 			if (encounter.Tier == tier && random.Below(++options) == 0)
 				chosen = &encounter;
 		return chosen;
@@ -1451,16 +1590,12 @@ namespace Game
 		m_Open = 0;
 		m_Status.Wave = uint8_t(std::min<uint32_t>(m_Status.Wave + cleared, ActEncounters));
 		m_Lull = EncounterLull;
-		for (RunSeat& seat : m_Seats)
-		{
-			seat.WardSpent = false;
-			seat.Sips = 0;
-		}
-		const Vec2 spot = world.PlaceDrop(m_LastFall, m_LastFall);
-		m_Orbs.Drop(spot, (ClearWorth + ClearWorthPerTier * m_OpenTier) * cleared, uint64_t(world.GetTick()) * 2654435761ull);
+		GainShards(world, (ClearWorth + ClearWorthPerTier * m_OpenTier) * cleared);
 		if (m_Status.Wave % ChestEvery == 0 && m_Status.Wave < ActEncounters)
-			if (Loot* loot = world.GetEntities().TryGet<Loot>(world.SpawnLoot(LootKind::Chest, world.PlaceDrop(spot, spot - Vec2(0.7f, 0.0f)))))
-				loot->Lifetime = ChestLifetime;
+		{
+			GrantOffers(world, 1);
+			Announce(world, "A card for everyone", true);
+		}
 		if (m_Status.Wave >= ActEncounters)
 		{
 			OpenGate(world);
@@ -1540,11 +1675,12 @@ namespace Game
 			scaling.Elite = arrival.Elite;
 			if (arrival.Elite && IsFighterKind(arrival.Kind))
 				scaling.Damage *= arrival.Champion ? ChampionDamage : EliteFighterDamage;
-			const float size = arrival.Champion ? ChampionSize : arrival.Elite ? EliteSize : 1.0f;
+			const bool veyra = arrival.Kind == EntityKind::Veyra;
+			const float size = veyra ? 1.0f : arrival.Champion ? ChampionSize : arrival.Elite ? EliteSize : 1.0f;
 			const Entity entity = world.SpawnEnemy(arrival.Kind, world.FindFreeSpotNear(arrival.Position, def->Radius * size), scaling);
 			if (Enemy* enemy = world.GetEntities().TryGet<Enemy>(entity))
 			{
-				enemy->Sprout = SproutSeconds;
+				enemy->Sprout = m_Rules.Master != MasterId::None ? MasterRiseSeconds : SproutSeconds;
 				enemy->Rank = arrival.Rank;
 				if (IsFighterKind(arrival.Kind))
 					enemy->CooldownScale *= FighterPace;
@@ -1556,9 +1692,9 @@ namespace Game
 					enemy->PoiseScale = ChampionPoise;
 					m_Champion = entity;
 					if (Replicated* replicated = world.GetEntities().TryGet<Replicated>(entity))
-						replicated->Scale = uint8_t(std::lround(ChampionSize * 16.0f));
+						replicated->Scale = uint8_t(std::lround(size * 16.0f));
 					if (Collider* collider = world.GetEntities().TryGet<Collider>(entity))
-						collider->Radius = def->Radius * ChampionSize;
+						collider->Radius = def->Radius * size;
 				}
 				enemy->Strafe = world.GetRandom().Below(2) == 0 ? 1.0f : -1.0f;
 				if (const FighterKit* kit = FindFighterKit(arrival.Kind))
@@ -1610,11 +1746,66 @@ namespace Game
 		});
 	}
 
+	void RunDirector::UpdateHazards(World& world, float dt)
+	{
+		const Level& level = world.GetLevel();
+		if (!IsFrostMap(level.Kind))
+			return;
+		EntityRegistry& entities = world.GetEntities();
+		const auto inWater = [&](Vec2 position)
+		{
+			return IsHazardLiquid(level.Map.GetTerrain(int32_t(std::floor(position.x)), int32_t(std::floor(position.y))));
+		};
+		entities.Each<PlayerController>([&](Entity entity, PlayerController& controller)
+		{
+			if (controller.PlayerId >= MaxPlayers)
+				return;
+			const Transform* transform = entities.TryGet<Transform>(entity);
+			if (!controller.State.Alive || !transform || controller.State.IsDashing() || controller.State.IsFalling() || !inWater(transform->Position))
+				m_ColdBank[controller.PlayerId] = 0.0f;
+			else
+				m_ColdBank[controller.PlayerId] += RunWaterDamagePerSecond * dt;
+		});
+		m_HazardTick += dt;
+		if (m_HazardTick < RunHazardTickSeconds)
+			return;
+		const float tick = m_HazardTick;
+		m_HazardTick = 0.0f;
+		std::vector<std::pair<Entity, int32_t>> victims;
+		entities.Each<PlayerController>([&](Entity entity, PlayerController& controller)
+		{
+			if (controller.PlayerId >= MaxPlayers)
+				return;
+			const int32_t damage = int32_t(m_ColdBank[controller.PlayerId]);
+			if (damage <= 0)
+				return;
+			m_ColdBank[controller.PlayerId] -= float(damage);
+			victims.emplace_back(entity, damage);
+		});
+		entities.Each<Enemy>([&](Entity entity, Enemy& enemy)
+		{
+			const Transform* transform = entities.TryGet<Transform>(entity);
+			const Health* health = entities.TryGet<Health>(entity);
+			if (!transform || !health || health->IsDead() || enemy.Sprout > 0.0f || !inWater(transform->Position))
+				return;
+			victims.emplace_back(entity, std::max(int32_t(std::ceil(float(health->Max) * RunWaterEnemyFraction * tick)), 1));
+		});
+		for (const auto& [entity, damage] : victims)
+			ApplyDamage(world, entity, { .Amount = damage, .Damages = Element::Cold, .Unmitigated = true });
+	}
+
 	void RunDirector::StartRooms(World& world)
 	{
 		m_Map = MakeActMap(m_Rules.Seed, m_Status.Act);
-		const uint8_t entry = RoomIndex(0, 0);
-		const MapKind map = RoomMapFor(m_Status.Act, m_Map.At(entry).Kind);
+		uint8_t layer = m_Rules.Master != MasterId::None ? std::min<uint8_t>(m_Rules.StartMinute, GuardianLayer) : uint8_t(0);
+		uint8_t entry = NoRoom;
+		for (; layer < GuardianLayer && entry == NoRoom; layer++)
+			for (uint8_t column = m_Map.Width[layer]; column-- > 0;)
+				if (!IsCalmRoom(m_Map.At(RoomIndex(layer, column)).Kind))
+					entry = RoomIndex(layer, column);
+		if (entry == NoRoom)
+			entry = RoomIndex(GuardianLayer, 0);
+		const MapKind map = RoomMapFor(m_Rules.Master, m_Status.Act, entry, m_Map.At(entry).Kind);
 		if (world.GetSettings().Map != map || world.GetSettings().Seed != RoomLevelSeed(m_Rules.Seed, m_Status.Act, m_Map, entry))
 		{
 			TravelTo(world, entry);
@@ -1631,17 +1822,23 @@ namespace Game
 			GiveReward(world, std::exchange(m_Reward, RoomReward::None));
 		m_Status.Room = room;
 		m_Status.Route |= RoomBit(room);
+		m_Status.DoorsPlaced = false;
 		m_Status.Cleared = false;
 		m_Status.Votes = {};
 		m_DoorHold = 0.0f;
 		m_DoorPick = NoRoom;
-		m_PendingArena = ArenaChange{ RoomMapFor(m_Status.Act, m_Map.At(room).Kind), RoomLevelSeed(m_Rules.Seed, m_Status.Act, m_Map, room) };
+		for (RunSeat& seat : m_Seats)
+			seat.Door = NoRoom;
+		m_PendingArena = ArenaChange{ RoomMapFor(m_Rules.Master, m_Status.Act, room, m_Map.At(room).Kind), RoomLevelSeed(m_Rules.Seed, m_Status.Act, m_Map, room) };
 		m_Revision++;
 	}
 
 	void RunDirector::EnterRoom(World& world)
 	{
+		for (RunSeat& seat : m_Seats)
+			seat.Hurt = false;
 		const MapRoom& node = m_Map.At(m_Status.Room);
+		m_Status.DoorsPlaced = false;
 		m_Status.Cleared = false;
 		m_Status.RoomClock = 0.0f;
 		m_Status.Par = 0.0f;
@@ -1669,14 +1866,17 @@ namespace Game
 			seat.Revive = 0.0f;
 			seat.Loadout.Rested = 0;
 			seat.Winds = 0;
-			seat.WardSpent = false;
-			seat.Sips = 0;
 			if (seat.Present && node.Kind == RoomKind::Shop)
 				FillShop(seat);
 		}
 		switch (node.Kind)
 		{
 		case RoomKind::Guardian:
+			if (m_Rules.Master != MasterId::None)
+			{
+				StartBoss(world);
+				break;
+			}
 			m_Status.Phase = RunPhase::Gate;
 			Announce(world, ActName(m_Status.Act) + " guardian: step onto the guardian stone in the cobbled ring when you are ready", false);
 			break;
@@ -1707,17 +1907,67 @@ namespace Game
 	{
 		const MapRoom& node = m_Map.At(m_Status.Room);
 		const bool elite = node.Kind == RoomKind::Elite;
+		const bool master = m_Rules.Master != MasterId::None;
 		Random random(MixSeed(m_Rules.Seed, 0xF16u + m_Status.Act, m_Status.Room));
 		m_RoomTier = RoomTier(m_Status.Act, m_Status.Room, node.Kind);
 		const uint8_t rank = m_Status.Act >= 2 || m_RoomTier >= 3 ? 1 : 0;
 		const uint32_t extra = players > 1 ? players - 1 : 0;
 		std::vector<std::vector<Recruit>> packs;
 		std::string title;
+		if (master)
+		{
+			m_Waves.clear();
+			m_Probe = false;
+			std::vector<std::vector<Recruit>> waves;
+			if (!m_Probed && RoomLayer(m_Status.Room) >= 1)
+			{
+				m_Probed = true;
+				m_Probe = true;
+				waves.push_back({ Recruit{ .Kind = EntityKind::Veyra, .Champion = true } });
+				title = "Veyra steps onto the ice to take your measure";
+			}
+			else if (elite)
+			{
+				std::vector<const ChampionDef*> options;
+				for (const ChampionDef& champion : Champions)
+					if (champion.MinAct <= m_Status.Act && IsMasterMinion(champion.Kind))
+						options.push_back(&champion);
+				const ChampionDef& champion = *options[random.Below(uint32_t(options.size()))];
+				waves.push_back({ Recruit{ champion.Kind, true, 0, ChampionRank, true }, Recruit{ champion.Kind == EntityKind::IceDuelist ? EntityKind::RimeArcher : EntityKind::IceDuelist, false, 0, 1 } });
+				title = std::string("Champion: ") + champion.Name;
+			}
+			else
+			{
+				const uint32_t count = m_RoomTier >= 2 ? 2u : 1u;
+				for (uint32_t e = 0; e < count; e++)
+					if (const EncounterDef* chosen = ChooseEncounter(uint8_t(std::max<int32_t>(int32_t(m_RoomTier) - int32_t(e), 1)), random))
+					{
+						std::vector<Recruit> roster = Muster(*chosen, players, 0, random);
+						for (Recruit& recruit : roster)
+							recruit.Rank = rank;
+						waves.push_back(std::move(roster));
+						if (title.empty())
+							title = chosen->Name;
+					}
+			}
+			uint32_t fighters = 0;
+			for (const std::vector<Recruit>& wave : waves)
+				for (const Recruit& recruit : wave)
+					fighters += recruit.Champion ? 8u : recruit.Elite ? 2u : 1u;
+			m_Status.Par = RoomPar(fighters, 0);
+			if (!waves.empty())
+			{
+				ReleaseWave(world, waves.front(), 1.0f);
+				m_Waves.assign(std::make_move_iterator(waves.begin() + 1), std::make_move_iterator(waves.end()));
+			}
+			Announce(world, title, false);
+			return;
+		}
 		if (elite)
 		{
 			std::vector<const ChampionDef*> options;
 			for (const ChampionDef& champion : Champions)
-				if (champion.MinAct <= m_Status.Act)
+				if (champion.MinAct <= m_Status.Act && !IsMasterMinion(champion.Kind))
 					options.push_back(&champion);
 			const ChampionDef& champion = *options[random.Below(uint32_t(options.size()))];
 			const uint32_t affixes = m_Status.Act >= 2 ? m_Status.Act - 1u : 0u;
@@ -1726,7 +1976,8 @@ namespace Game
 			const uint32_t crawlers = uint32_t(std::lround(float(3u + m_Status.Act) * (1.0f + 0.5f * float(extra))));
 			for (uint32_t i = 0; i < crawlers; i++)
 				brood.push_back({ i < m_Status.Act - 1u ? EntityKind::JadeCrawler : EntityKind::QuartzCrawler });
-			packs.push_back(std::move(brood));
+			if (!brood.empty())
+				packs.push_back(std::move(brood));
 			if (m_Status.Act >= 2)
 			{
 				constexpr EntityKind Guards[] = { EntityKind::CrystalDuelist, EntityKind::ShardArcher, EntityKind::PrismMage };
@@ -1764,7 +2015,8 @@ namespace Game
 			std::vector<Recruit> swarm;
 			for (uint32_t i = 0; i < count; i++)
 				swarm.push_back({ i == 0 && m_RoomTier >= 2 ? EntityKind::JadeCrawler : i == 1 && m_RoomTier >= 3 ? EntityKind::SapphireCrawler : EntityKind::QuartzCrawler });
-			packs.push_back(std::move(swarm));
+			if (!swarm.empty())
+				packs.push_back(std::move(swarm));
 		}
 		const std::vector<Vec2> sockets = PackSockets(world.GetLevel(), random, packs.size());
 		uint32_t fighters = 0;
@@ -1778,7 +2030,7 @@ namespace Game
 			float delay = 0.0f;
 			for (const Recruit& recruit : packs[p])
 			{
-				const float health = recruit.Champion ? ChampionHealth : recruit.Elite ? EliteFighterHealth : 1.0f;
+				const float health = recruit.Champion ? ChampionHealthOf(recruit.Kind) : recruit.Elite ? EliteFighterHealth : 1.0f;
 				m_Arrivals.push_back({ recruit.Kind, sockets[p] + FromAngle(random.Float() * 2.0f * Pi) * (recruit.Champion ? 0.0f : EncounterSpread * std::sqrt(random.Float())), delay, health, recruit.Elite, true, recruit.Affixes, pack, recruit.Rank, recruit.Champion });
 				delay += MemberStagger;
 				(IsFighterKind(recruit.Kind) ? fighters : others) += recruit.Champion ? 8u : recruit.Elite ? 2u : 1u;
@@ -1811,13 +2063,25 @@ namespace Game
 		{
 			m_Status.RoomClock += dt;
 			UpdateChampion(world);
+			if (const Health* health = m_Probe ? entities.TryGet<Health>(m_Champion) : nullptr; health && !health->IsDead() && float(health->Current) <= VeyraWithdraw * float(health->Max))
+			{
+				if (const Transform* transform = entities.TryGet<Transform>(m_Champion))
+					world.SpawnEffect(AbilityId::Warp, transform->Position, transform->Facing, NoPlayer, 0, 1.0f);
+				world.DestroyEntity(m_Champion);
+				std::erase(m_Members, m_Champion);
+				m_Champion = {};
+				m_Status.Champion = 0;
+				m_Probe = false;
+				Announce(world, "Veyra: \"Enough. I have seen how you fight. Find me at the Glacier Throne.\"", false);
+			}
+			UpdateWaves(world);
 			uint32_t fighters = 0;
 			uint32_t crawlers = 0;
 			for (const Entity entity : m_Members)
 				if (const Enemy* enemy = entities.TryGet<Enemy>(entity))
 					(IsFighterKind(enemy->Type) ? fighters : crawlers)++;
 			const bool arriving = std::any_of(m_Arrivals.begin(), m_Arrivals.end(), [](const Arrival& arrival) { return arrival.Member; });
-			if (!arriving && fighters == 0 && crawlers <= ClearStragglers)
+			if (!arriving && m_Waves.empty() && fighters == 0 && crawlers <= ClearStragglers)
 				ClearRoom(world);
 			return;
 		}
@@ -1842,22 +2106,202 @@ namespace Game
 		m_Status.Rooms++;
 		m_SinceClear = 0.0f;
 		Crumble(world);
-		const Vec2 spot = world.PlaceDrop(m_LastFall, m_LastFall);
 		const float share = node.Kind == RoomKind::Elite ? EliteClearWorth : 1.0f;
-		m_Orbs.Drop(spot, uint32_t(std::lround(float(ClearWorth + ClearWorthPerTier * m_RoomTier) * share)), uint64_t(world.GetTick()) * 2654435761ull);
+		GainShards(world, uint32_t(std::lround(float(ClearWorth + ClearWorthPerTier * m_RoomTier) * share)));
 		if (node.Reward == RoomReward::Cache)
-			m_Orbs.Drop(world.PlaceDrop(spot, spot + Vec2(0.0f, 0.8f)), uint32_t(std::lround(float(CacheShards) / ShardsPerWorth)), uint64_t(world.GetTick()) * 40503ull + 7ull);
-		else if (node.Reward != RoomReward::None)
-		{
-			m_Reward = node.Reward;
-			if (Loot* loot = world.GetEntities().TryGet<Loot>(world.SpawnLoot(LootKind::Chest, world.PlaceDrop(spot, spot - Vec2(0.7f, 0.0f)))))
-				loot->Lifetime = 1e9f;
-		}
+			GainShards(world, uint32_t(std::lround(float(CacheShards) / ShardsPerWorth)));
 		std::string text = "Room cleared in " + ClockText(m_Status.RoomClock);
 		if (medal != RoomMedal::None)
 			text += ", " + std::string(RoomMedalNames[size_t(medal)]) + " medal";
 		Announce(world, text + ". Pick a door when you are ready", true);
+		for (uint32_t id = 0; id < MaxPlayers; id++)
+			if (RunSeat& seat = m_Seats[id]; seat.Present && !seat.Hurt && HasPath(seat.Loadout.Path, PathNode::CleanHands))
+			{
+				seat.Lift = uint8_t(std::min<uint32_t>(seat.Lift + 1u, 3u));
+				world.Notify(id, "Clean Hands: your next offer is one rarity higher", true);
+			}
+		for (uint32_t id = 0; id < MaxPlayers; id++)
+			if (HasNode(id, PathNode::GlassEdge))
+				if (Health* health = world.GetEntities().TryGet<Health>(world.FindPlayer(id)); health && !health->IsDead())
+					health->Current = std::min(health->Max, health->Current + std::max(1, int32_t(std::lround(float(health->Max) * PathGlassShare))));
+		if (node.Reward != RoomReward::None && node.Reward != RoomReward::Cache)
+			GiveReward(world, node.Reward);
+		if (m_Rules.Master != MasterId::None)
+			PlaceDoors(world);
 		m_Revision++;
+	}
+
+	std::vector<Vec2> RunDirector::RingSpots(World& world, Vec2 center, size_t count, float radius, float nearest, float farthest)
+	{
+		const Level& level = world.GetLevel();
+		const FlowField& field = world.GetNavigation(radius);
+		EntityRegistry& entities = world.GetEntities();
+		std::vector<Vec2> players;
+		entities.Each<PlayerController>([&](Entity entity, PlayerController& controller)
+		{
+			if (const Transform* transform = entities.TryGet<Transform>(entity); transform && controller.State.Alive)
+				players.push_back(transform->Position);
+		});
+		const float keep = std::max(nearest - 1.5f, 0.0f);
+		std::vector<Vec2> pool;
+		for (float ring = nearest; ring <= farthest + 0.01f; ring += 1.0f)
+			for (uint32_t step = 0; step < 24; step++)
+			{
+				const Vec2 candidate = center + FromAngle(float(step) * (2.0f * Pi / 24.0f) + ring) * ring;
+				const Vec2 spot = world.FindFreeSpotNear(candidate, radius);
+				if (LengthSquared(spot - candidate) > 1.0f || !field.IsReachable(spot) || !Dry(level, spot, radius))
+					continue;
+				if (std::all_of(players.begin(), players.end(), [&](Vec2 player) { return LengthSquared(player - spot) >= keep * keep; }))
+					pool.push_back(spot);
+			}
+		Random& random = world.GetRandom();
+		std::vector<Vec2> chosen;
+		while (chosen.size() < count && !pool.empty())
+		{
+			float best = -1e9f;
+			size_t pick = 0;
+			for (size_t i = 0; i < pool.size(); i++)
+			{
+				const Vec2 offset = pool[i] - center;
+				float score = 2.0f * random.Float() + 0.25f * offset.y - (std::abs(offset.y) > 6.0f ? 4.0f : 0.0f) - (std::abs(offset.x) > 10.5f ? 4.0f : 0.0f) - (offset.y < -4.0f ? 2.0f : 0.0f);
+				float gap = 6.0f;
+				for (const Vec2 other : chosen)
+					gap = std::min(gap, Length(pool[i] - other));
+				score += chosen.empty() ? 0.0f : 1.5f * gap;
+				if (score > best)
+				{
+					best = score;
+					pick = i;
+				}
+			}
+			chosen.push_back(pool[pick]);
+			pool.erase(pool.begin() + ptrdiff_t(pick));
+		}
+		while (chosen.size() < count)
+			chosen.push_back(ChooseSocket(world, radius).value_or(center));
+		return chosen;
+	}
+
+	void RunDirector::ReleaseWave(World& world, const std::vector<Recruit>& wave, float delay)
+	{
+		if (wave.empty())
+			return;
+		float radius = 0.4f;
+		for (const Recruit& recruit : wave)
+			if (const EnemyDef* def = FindEnemyDef(recruit.Kind))
+				radius = std::max(radius, def->Radius * (recruit.Champion && recruit.Kind != EntityKind::Veyra ? ChampionSize : 1.0f));
+		const std::vector<Vec2> spots = RingSpots(world, PartyCenter(world, world.GetLevel().PlayerSpawn), wave.size(), radius, 7.0f, 10.0f);
+		for (size_t i = 0; i < wave.size(); i++)
+		{
+			const Recruit& recruit = wave[i];
+			const float health = recruit.Kind == EntityKind::Veyra ? (m_Probe ? VeyraProbeHealth : VeyraFinalHealth) : recruit.Champion ? ChampionHealthOf(recruit.Kind) : recruit.Elite ? EliteFighterHealth : 1.0f;
+			m_Arrivals.push_back({ recruit.Kind, spots[i], delay + 0.35f * float(i), health, recruit.Elite, true, recruit.Affixes, 0, recruit.Rank, recruit.Champion });
+		}
+		m_WaveSize = uint32_t(wave.size());
+	}
+
+	void RunDirector::UpdateWaves(World& world)
+	{
+		if (m_Waves.empty() || std::any_of(m_Arrivals.begin(), m_Arrivals.end(), [](const Arrival& arrival) { return arrival.Member; }))
+			return;
+		if (uint32_t(m_Members.size()) * 2u > m_WaveSize)
+			return;
+		ReleaseWave(world, m_Waves.front(), 0.6f);
+		m_Waves.erase(m_Waves.begin());
+		Announce(world, "More of Veyra's servants rise from the ice", false);
+	}
+
+	void RunDirector::PlaceDoors(World& world)
+	{
+		const Level& level = world.GetLevel();
+		const uint8_t mask = DoorMaskOf(m_Map, m_Status.Room);
+		if (mask == 0 || level.Doors.size() != DoorSlots)
+			return;
+		const Vec2 center = PartyCenter(world, level.PlayerSpawn);
+		const FlowField& field = world.GetNavigation(0.4f);
+		std::vector<uint8_t> slots;
+		for (uint8_t slot = 0; slot < DoorSlots; slot++)
+			if (mask & (1u << slot))
+				slots.push_back(slot);
+		const Vec2 middle(float(level.Map.GetWidth()) * 0.5f, float(level.Map.GetHeight()) * 0.5f);
+		const float inward = middle.x >= center.x ? 1.0f : -1.0f;
+		for (uint32_t attempt = 0; attempt < 8; attempt++)
+		{
+			const float side = attempt % 2 == 0 ? 1.0f : -1.0f;
+			const Vec2 row = center + Vec2(inward * 3.0f * float(attempt / 2), 0.0f);
+			std::array<Vec2, DoorSlots> placed = m_Status.Doors;
+			std::vector<Vec2> taken;
+			bool fits = true;
+			for (size_t i = 0; i < slots.size() && fits; i++)
+			{
+				const float spread = (float(i) - 0.5f * float(slots.size() - 1)) * DoorSpacing;
+				const Vec2 want = row + Vec2(spread, side * (DoorRise + (slots.size() == 3 && i == 1 ? 0.8f : 0.0f)));
+				fits = false;
+				for (float ring = 0.0f; ring <= 4.0f && !fits; ring += 0.5f)
+					for (uint32_t step = 0; step < (ring > 0.0f ? 12u : 1u) && !fits; step++)
+					{
+						const Vec2 candidate = want + FromAngle(float(step) * (2.0f * Pi / 12.0f)) * ring;
+						const Vec2 spot = world.FindFreeSpotNear(candidate, DoorRadius * 0.5f);
+						if (LengthSquared(spot - candidate) > 0.5f || !field.IsReachable(spot) || !Dry(level, spot, DoorRadius * 0.7f) || LengthSquared(spot - center) < 3.0f * 3.0f)
+							continue;
+						if (std::any_of(taken.begin(), taken.end(), [&](Vec2 other) { return LengthSquared(other - spot) < (DoorSpacing - 0.6f) * (DoorSpacing - 0.6f); }))
+							continue;
+						placed[slots[i]] = spot;
+						taken.push_back(spot);
+						fits = true;
+					}
+			}
+			if (!fits)
+				continue;
+			m_Status.Doors = placed;
+			m_Status.DoorsPlaced = true;
+			return;
+		}
+	}
+
+	void RunDirector::UpdateStillness(World& world, float dt)
+	{
+		EntityRegistry& entities = world.GetEntities();
+		const Enemy* veyra = entities.TryGet<Enemy>(m_Champion);
+		const Health* health = entities.TryGet<Health>(m_Champion);
+		if (!veyra || veyra->Type != EntityKind::Veyra || veyra->Sprout > 0.0f || !health || health->IsDead())
+		{
+			m_Still = {};
+			return;
+		}
+		std::vector<Vec2> strikes;
+		entities.Each<PlayerController>([&](Entity entity, PlayerController& controller)
+		{
+			const Transform* transform = entities.TryGet<Transform>(entity);
+			if (controller.PlayerId >= MaxPlayers || !transform || !controller.State.Alive)
+				return;
+			float& still = m_Still[controller.PlayerId];
+			Vec2& anchor = m_StillAt[controller.PlayerId];
+			if (LengthSquared(transform->Position - anchor) > VeyraStillRadius * VeyraStillRadius)
+			{
+				anchor = transform->Position;
+				still = 0.0f;
+				return;
+			}
+			if ((still += dt) < VeyraStillSeconds)
+				return;
+			still = 0.0f;
+			strikes.push_back(transform->Position);
+		});
+		const float scale = veyra->DamageScale;
+		for (const Vec2 target : strikes)
+		{
+			AbilityContext context;
+			context.Origin = target;
+			context.Target = target;
+			context.Direction = Vec2(0.0f, 1.0f);
+			context.Side = Team::Enemies;
+			context.Source = m_Champion;
+			context.DamageScale = scale;
+			context.BaseDamage = VeyraStillDamage;
+			context.PushScale = 0.5f;
+			ExecuteAbility(world, AbilityId::CrystalRain, context);
+		}
 	}
 
 	void RunDirector::UpdateRest(World& world)
@@ -1891,7 +2335,7 @@ namespace Game
 			if (visit.Altar == 1)
 			{
 				if (Health* health = entities.TryGet<Health>(visit.Handle))
-					health->Current = std::min(health->Max, health->Current + std::max(1, int32_t(std::lround(float(health->Max) * RestHeal * HealScale(visit.PlayerId)))));
+					health->Current = std::min(health->Max, health->Current + std::max(1, int32_t(std::lround(float(health->Max) * RestHeal))));
 				world.Notify(visit.PlayerId, "You rest by the altar and recover", true);
 			}
 			else
@@ -1915,9 +2359,13 @@ namespace Game
 			if (!transform || !controller.State.Alive)
 				return;
 			living++;
-			for (uint8_t slot = 0; slot < DoorSlots && slot < level.Doors.size(); slot++)
-				if ((mask & (1u << slot)) && LengthSquared(transform->Position - level.Doors[slot]) <= DoorRadius * DoorRadius)
-					votes[slot]++;
+			if (controller.PlayerId >= MaxPlayers)
+				return;
+			uint8_t& door = m_Seats[controller.PlayerId].Door;
+			if (door < DoorSlots && door < level.Doors.size() && (mask & (1u << door)) && LengthSquared(transform->Position - DoorAt(level.Doors, m_Status, door)) <= DoorLeave * DoorLeave)
+				votes[door]++;
+			else
+				door = NoRoom;
 		});
 		m_Status.Votes = votes;
 		uint8_t pick = NoRoom;
@@ -1952,11 +2400,11 @@ namespace Game
 		case RoomReward::Rank:
 			grant(RunCardKind::Rank);
 			break;
-		case RoomReward::Card:
-			grant(RunCardKind::Card);
+		case RoomReward::Boon:
+			grant(RunCardKind::Boon);
 			break;
 		case RoomReward::Treasure:
-			grant(RunCardKind::Sigil);
+			grant(RunCardKind::Boon, CardRarity::Rare);
 			grant(RunCardKind::Rune, CardRarity::Rare);
 			break;
 		case RoomReward::Rune:
@@ -1965,44 +2413,78 @@ namespace Game
 		default:
 			return;
 		}
-		Announce(world, std::string("The chest opens: ") + RoomRewardNames[size_t(reward)] + " for everyone", true);
+		Announce(world, std::string("Reward: ") + RoomRewardNames[size_t(reward)] + " for everyone", true);
 	}
 
 	void RunDirector::ShapeCast(World& world, PlayerController& controller, uint32_t slot, AbilityId ability, AbilityContext& context)
 	{
-		if (controller.PlayerId < MaxPlayers)
-		{
-			context.Runes = SlotRunes(m_Seats[controller.PlayerId].Loadout, slot);
-			context.Depth = 0;
-		}
-		if (controller.PlayerId >= MaxPlayers || slot == 0 || IsGuardSpell(ability) || GetAbility(ability).Kind == AbilityKind::Dash)
+		if (controller.PlayerId >= MaxPlayers)
 			return;
 		RunSeat& seat = m_Seats[controller.PlayerId];
-		if (const float odd = SigilPower(seat.Loadout, SigilId::OddHours); odd > 0.0f)
+		context.Runes = SlotRunes(seat.Loadout, slot);
+		context.Depth = 0;
+		const uint8_t forms = SpellForms(ability);
+		if (Count(controller.PlayerId, BoonId::Seeker) > 0 && (forms & FormShots) != 0)
+			context.Runes |= RuneBit(RuneId::Homing);
+		if (Count(controller.PlayerId, BoonId::Splinter) > 0 && (forms & FormBolt) != 0)
+			context.Runes |= RuneBit(RuneId::Split);
+		if (slot == 0 || !IsSpellCast(ability))
+			return;
+		if (HasPath(seat.Loadout.Path, PathNode::Flow) && m_Status.RunClock <= seat.FlowUntil)
 		{
-			seat.Casts++;
-			context.DamageScale *= seat.Casts % 2 == 0 ? 1.0f + odd : OddHoursWeak;
+			seat.FlowUntil = -1e9f;
+			seat.FlowReady = m_Status.RunClock + PathFlowCooldown;
+			context.DamageScale *= PathFlowDamage;
+			const float cost = slot < AbilitySlots ? controller.Traits.Skills[slot].ManaCost : 0.0f;
+			if (!HasPath(seat.Loadout.Path, PathNode::PyreLord))
+				GainMana(controller, cost);
+			else if (Health* health = world.GetEntities().TryGet<Health>(world.FindPlayer(controller.PlayerId)); health && cost > 0.0f)
+				health->Current = std::min(health->Max, health->Current + std::max(1, int32_t(std::lround(cost * PathPyreBlood))));
 		}
+		seat.Casts++;
+		if (Count(controller.PlayerId, BoonId::Cadence) > 0)
+			context.DamageScale *= seat.Casts % 2 == 0 ? CadenceStrong : CadenceWeak;
 	}
 
 	void RunDirector::AfterCast(World& world, Entity player, PlayerController& controller, uint32_t slot, AbilityId ability, const AbilityContext& context)
 	{
 		if (controller.PlayerId >= MaxPlayers)
 			return;
-		RunSeat& seat = m_Seats[controller.PlayerId];
-		if (slot < AbilitySlots && HasRune(context.Runes, RuneId::Echo) && ++seat.SlotCasts[slot] % EchoEvery == 0)
+		const uint32_t id = controller.PlayerId;
+		RunSeat& seat = m_Seats[id];
+		const auto again = [&](float delay)
 		{
-			AbilityContext again = context;
-			again.Runes &= ~RuneBit(RuneId::Echo);
-			again.Depth = 1;
-			again.Tag = 0;
-			again.Rewind = 0.0f;
-			world.QueueCast(player, ability, again, EchoRuneDelay);
+			AbilityContext copy = context;
+			copy.Runes &= ~RuneBit(RuneId::Echo);
+			copy.Depth = 1;
+			copy.Tag = 0;
+			copy.Rewind = 0.0f;
+			world.QueueCast(player, ability, copy, delay);
+		};
+		if (slot < AbilitySlots && HasRune(context.Runes, RuneId::Echo) && ++seat.SlotCasts[slot] % EchoEvery == 0)
+			again(EchoRuneDelay);
+		if (HasPath(seat.Loadout.Path, PathNode::StormFront) && GetAbility(ability).Kind == AbilityKind::Projectile && ++seat.Shots % PathStormEvery == 0)
+		{
+			AbilityContext copy = context;
+			copy.Runes &= ~(RuneBit(RuneId::Echo) | RuneBit(RuneId::Volley) | RuneBit(RuneId::Halo));
+			copy.ExtraProjectiles = 0;
+			copy.DamageScale *= PathStormShare;
+			copy.Depth = 1;
+			copy.Tag = 0;
+			copy.Rewind = 0.0f;
+			world.QueueCast(player, ability, copy, PathStormDelay);
 		}
 		if (slot == 0)
 		{
-			const float echo = SigilPower(seat.Loadout, SigilId::GlassEcho);
-			if (echo <= 0.0f || seat.LastSpell == AbilityId::Count || m_Status.RunClock - seat.EchoAt < GlassEchoSpacing)
+			if (Count(id, BoonId::Barrage) > 0)
+				again(BarrageDelay);
+			if (Count(id, BoonId::Starburst) > 0 && context.Depth == 0 && (IsFinisher(ability) || (!FindCombo(ability) && IsBasic(ability) && ++seat.Waves % ComboEvery == 0)))
+				for (uint32_t ray = 1; ray <= StarburstRays; ray++)
+				{
+					const Vec2 direction = FromAngle(AngleOf(context.Direction) + 2.0f * Pi * float(ray) / float(StarburstRays + 1));
+					CastFor(world, id, BoltOf(seat.Loadout.Basic), context.Origin, context.Origin + direction * 8.0f, 1.0f, 0.0f, 1);
+				}
+			if (Count(id, BoonId::GlassEcho) == 0 || seat.LastSpell == AbilityId::Count || m_Status.RunClock - seat.EchoAt < GlassEchoSpacing)
 				return;
 			seat.EchoAt = m_Status.RunClock;
 			AbilityContext recast = seat.LastContext;
@@ -2013,82 +2495,24 @@ namespace Game
 			recast.Target = context.Origin + context.Direction * reach;
 			recast.Rewind = 0.0f;
 			recast.Tag = 0;
-			recast.DamageScale *= GlassEchoShare * echo;
+			recast.Depth = 1;
+			recast.DamageScale *= GlassEchoShare;
 			world.QueueCast(player, seat.LastSpell, recast, 0.08f);
 			return;
 		}
-		if (IsGuardSpell(ability) || GetAbility(ability).Kind == AbilityKind::Dash)
+		if (!IsSpellCast(ability))
 			return;
 		seat.LastSpell = ability;
 		seat.LastContext = context;
-		if (ability == AbilityId::Comet && SigilPower(seat.Loadout, SigilId::HungryComet) > 0.0f)
-			if (Health* health = world.GetEntities().TryGet<Health>(player); health && health->Current > 1)
-				health->Current = std::max(1, health->Current - std::max(1, int32_t(std::lround(float(health->Max) * HungryCometCost))));
-	}
-
-	void RunDirector::OnSlammed(World& world, Entity entity, float speed)
-	{
-		EntityRegistry& entities = world.GetEntities();
-		Enemy* enemy = entities.TryGet<Enemy>(entity);
-		const Transform* transform = entities.TryGet<Transform>(entity);
-		if (!enemy || !transform || enemy->PushBy >= MaxPlayers)
-			return;
-		const float slam = SigilPower(m_Seats[enemy->PushBy].Loadout, SigilId::WallSlam);
-		if (slam <= 0.0f)
-			return;
-		const uint32_t by = enemy->PushBy;
-		const int32_t damage = std::max(1, int32_t(std::lround((WallSlamBase + WallSlamPerSpeed * speed) * slam * (1.0f + SigilActDamage * float(m_Status.Act - 1)))));
-		enemy->Stun = std::max(enemy->Stun, 0.4f);
-		world.SpawnEffect(AbilityId::ShatterBurst, transform->Position, 0.0f, by, 0, 0.5f);
-		ApplyDamage(world, entity, { .Amount = damage, .Attacker = by, .Damages = Element::Physical, .Ability = uint8_t(AbilityId::Resonance), .Unmitigated = true });
-	}
-
-	void RunDirector::OnFlung(World& world, Entity entity)
-	{
-		EntityRegistry& entities = world.GetEntities();
-		Enemy* enemy = entities.TryGet<Enemy>(entity);
-		const Transform* transform = entities.TryGet<Transform>(entity);
-		const Collider* collider = entities.TryGet<Collider>(entity);
-		if (!enemy || !transform || !collider || enemy->PushBy >= MaxPlayers || enemy->Crashed > 0.0f)
-			return;
-		const float domino = SigilPower(m_Seats[enemy->PushBy].Loadout, SigilId::Domino);
-		if (domino <= 0.0f)
-			return;
-		const uint32_t by = enemy->PushBy;
-		const Vec2 push = enemy->Push;
-		const float speed = Length(push);
-		std::vector<Entity> struck;
-		entities.Each<Enemy>([&](Entity other, Enemy& victim)
-		{
-			const Transform* place = entities.TryGet<Transform>(other);
-			const Collider* body = entities.TryGet<Collider>(other);
-			const Health* health = entities.TryGet<Health>(other);
-			if (other == entity || !place || !body || !health || health->IsDead() || victim.Crashed > 0.0f || victim.Sprout > 0.0f)
-				return;
-			const float reach = collider->Radius + body->Radius + 0.15f;
-			if (LengthSquared(place->Position - transform->Position) > reach * reach)
-				return;
-			const float weight = std::max(EnemyWeight(victim.Type) * (victim.Champion ? ChampionWeight : victim.Elite ? EliteWeight : 1.0f), 0.0f);
-			if (weight > 0.0f)
-				victim.Push = ClampLength(victim.Push + push * (DominoShare / weight), EnemyMaxPush);
-			victim.PushBy = by;
-			victim.Crashed = 0.5f;
-			struck.push_back(other);
-		});
-		if (struck.empty())
-			return;
-		enemy->Crashed = 0.5f;
-		struck.push_back(entity);
-		const int32_t damage = std::max(1, int32_t(std::lround((WallSlamBase * 0.5f + 1.5f * speed) * domino * (1.0f + SigilActDamage * float(m_Status.Act - 1)))));
-		world.SpawnEffect(AbilityId::ShatterBurst, transform->Position, 0.0f, by, 0, 0.4f);
-		for (const Entity hit : struck)
-			ApplyDamage(world, hit, { .Amount = damage, .Attacker = by, .Damages = Element::Physical, .Ability = uint8_t(AbilityId::Resonance), .Unmitigated = true });
-	}
-
-	void RunDirector::NoteHurt(uint32_t playerId, Entity source)
-	{
-		if (playerId < MaxPlayers && source.IsValid())
-			m_Seats[playerId].Grudge = source;
+		if (Count(id, BoonId::Echo) > 0 && seat.Casts % EchoCastEvery == 0)
+			again(EchoCastDelay);
+		if (Count(id, BoonId::Thunderlord) > 0 && seat.Casts % ThunderEvery == 0)
+			if (const Transform* self = world.GetEntities().TryGet<Transform>(player))
+				if (const std::optional<Entity> prey = NearestEnemy(world, self->Position, ThunderReach))
+				{
+					const Vec2 at = world.GetEntities().TryGet<Transform>(*prey)->Position;
+					CastFor(world, id, AbilityId::StormStrike, at, at, 1.0f, 0.05f);
+				}
 	}
 
 	void RunDirector::PyreAt(World& world, Vec2 position, int32_t damage, uint32_t attacker)
@@ -2133,7 +2557,7 @@ namespace Game
 			return;
 		const RunLoadout& loadout = m_Seats[playerId].Loadout;
 		const int32_t slot = FindRunSlot(loadout, CreditOf(ability));
-		const SkillTraits skill = slot >= 0 ? controller->Traits.Skills[size_t(slot)] : MakeRunSkill(ability, 1, loadout.Cards);
+		const SkillTraits skill = slot >= 0 ? controller->Traits.Skills[size_t(slot)] : IsBasic(ability) ? MakeSlotSkill(loadout, 0, ability) : MakeRunSkill(ability, 1);
 		AbilityContext context;
 		context.Origin = origin;
 		context.Departure = origin;
@@ -2142,7 +2566,7 @@ namespace Game
 		context.Side = Team::Players;
 		context.Owner = playerId;
 		context.Source = player;
-		context.DamageScale = skill.DamageScale * share;
+		context.DamageScale = skill.DamageScale * share * (IsRooted(playerId) ? PathRootedDealt : 1.0f);
 		context.AreaScale = controller->Traits.AreaScale * skill.AreaScale;
 		context.PushScale = skill.PushScale * share;
 		context.CritChance = controller->Traits.CritChance;
@@ -2152,10 +2576,19 @@ namespace Game
 		context.ExtraPierce = uint8_t(controller->Traits.ExtraPierce + skill.ExtraPierce);
 		context.ExtraChain = skill.ExtraChain;
 		context.RangeScale = skill.RangeScale;
+		context.ProjectileSpeedScale = controller->Traits.ProjectileSpeedScale;
 		context.Charge = charge;
 		context.Runes = slot >= 0 ? SlotRunes(loadout, uint32_t(slot)) & ~RuneBit(RuneId::Echo) : 0;
 		context.Depth = depth;
 		world.QueueCast(player, ability, context, delay);
+	}
+
+	void RunDirector::FireGem(World& world, uint32_t playerId, AbilityId ability, Vec2 origin, Vec2 target, float share, float delay, uint8_t depth, float charge)
+	{
+		share = GemShare(playerId, share);
+		CastFor(world, playerId, ability, origin, target, share, delay, depth, charge);
+		if (HasNode(playerId, PathNode::EndlessEcho))
+			CastFor(world, playerId, ability, origin, target, share * PathEchoShare, delay + PathEchoDelay, LastCastDepth, charge);
 	}
 
 	void RunDirector::TriggerLink(World& world, RunSeat& seat, uint32_t playerId, Entity target, uint8_t depth)
@@ -2169,7 +2602,7 @@ namespace Game
 		const Transform* caster = entities.TryGet<Transform>(world.FindPlayer(playerId));
 		if (linked == AbilityId::Count || !struck || !caster)
 			return;
-		seat.LinkReady = m_Status.RunClock + LinkCooldown;
+		seat.LinkReady = m_Status.RunClock + GemRecharge(playerId, LinkCooldown);
 		const Vec2 at = struck->Position;
 		Vec2 from = at;
 		Vec2 to = at;
@@ -2181,7 +2614,157 @@ namespace Game
 				from = at - (LengthSquared(at - caster->Position) > 1e-4f ? Normalize(at - caster->Position) : Vec2(1.0f, 0.0f)) * 0.9f;
 		}
 		const AbilityId cast = linked == AbilityId::GlacialNova ? AbilityId::GlacialEruption : linked;
-		CastFor(world, playerId, cast, from, to, LinkShare, 0.05f, uint8_t(depth + 1), IsChargedShot(linked) ? 0.6f : 0.0f);
+		FireGem(world, playerId, cast, from, to, LinkShare, 0.05f, uint8_t(depth + 1), IsChargedShot(linked) ? 0.6f : 0.0f);
+	}
+
+	uint8_t RunDirector::GemDepth(uint32_t playerId) const
+	{
+		return uint8_t(MaxCastDepth + Count(playerId, BoonId::Recursion) + (HasNode(playerId, PathNode::EndlessEcho) ? PathEchoDepth : 0u));
+	}
+
+	float RunDirector::GemShare(uint32_t playerId, float share) const
+	{
+		share *= Count(playerId, BoonId::ArcaneConduit) > 0 ? ConduitDamage : 1.0f;
+		share *= HasNode(playerId, PathNode::Overcharge) ? PathOverchargeDamage : 1.0f;
+		return share * (HasNode(playerId, PathNode::Gemcutter) ? PathGemDamage : 1.0f);
+	}
+
+	float RunDirector::GemRecharge(uint32_t playerId, float seconds) const
+	{
+		seconds *= Count(playerId, BoonId::ArcaneConduit) > 0 ? ConduitRecharge : 1.0f;
+		return seconds * (HasNode(playerId, PathNode::Overcharge) ? PathOverchargeRecharge : 1.0f);
+	}
+
+	void RunDirector::TriggerCascade(World& world, RunSeat& seat, uint32_t playerId, Entity target, AbilityId ability, uint8_t depth)
+	{
+		const size_t gate = std::min<size_t>(depth, seat.CascadeAt.size() - 1);
+		if (m_Status.RunClock - seat.CascadeAt[gate] < CascadeGap)
+			return;
+		const AbilityId spell = CreditOf(ability);
+		if (FindRunSlot(seat.Loadout, spell) < 0 || !IsLinkTarget(spell))
+			return;
+		EntityRegistry& entities = world.GetEntities();
+		const Transform* struck = entities.TryGet<Transform>(target);
+		if (!struck)
+			return;
+		const float now = m_Status.RunClock;
+		std::erase_if(seat.CascadeTrail, [&](const std::pair<Entity, float>& mark) { return now - mark.second > CascadeMemory; });
+		if (std::none_of(seat.CascadeTrail.begin(), seat.CascadeTrail.end(), [&](const std::pair<Entity, float>& mark) { return mark.first == target; }))
+			seat.CascadeTrail.push_back({ target, now });
+		std::optional<Entity> next;
+		float nearest = CascadeReach * CascadeReach;
+		entities.Each<Enemy>([&](Entity entity, Enemy& enemy)
+		{
+			const Transform* transform = entities.TryGet<Transform>(entity);
+			const Health* health = entities.TryGet<Health>(entity);
+			if (entity == target || !transform || !health || health->IsDead() || enemy.Sprout > 0.0f || !enemy.Awake)
+				return;
+			if (std::any_of(seat.CascadeTrail.begin(), seat.CascadeTrail.end(), [&](const std::pair<Entity, float>& mark) { return mark.first == entity; }))
+				return;
+			if (const float distance = LengthSquared(transform->Position - struck->Position); distance < nearest)
+			{
+				nearest = distance;
+				next = entity;
+			}
+		});
+		if (!next)
+			return;
+		seat.CascadeAt[gate] = now;
+		seat.CascadeTrail.push_back({ *next, now });
+		const Vec2 at = struck->Position;
+		const Vec2 to = entities.TryGet<Transform>(*next)->Position;
+		Vec2 from = at;
+		const AbilityKind kind = GetAbility(spell).Kind;
+		if (kind == AbilityKind::Projectile)
+		{
+			const Collider* body = entities.TryGet<Collider>(target);
+			from = at + (LengthSquared(to - at) > 1e-4f ? Normalize(to - at) : Vec2(1.0f, 0.0f)) * ((body ? body->Radius : 0.5f) + 0.35f);
+		}
+		else if (kind == AbilityKind::Nova)
+			from = to;
+		const AbilityId cast = spell == AbilityId::GlacialNova ? AbilityId::GlacialEruption : spell;
+		FireGem(world, playerId, cast, from, to, std::pow(CascadeShare, float(depth + 1)), 0.08f, uint8_t(depth + 1), IsChargedShot(spell) ? 0.6f : 0.0f);
+	}
+
+	void RunDirector::GemCast(World& world, uint32_t playerId, uint32_t slot, Vec2 from, Vec2 at, float share)
+	{
+		const AbilityId spell = SlotSpell(m_Seats[playerId].Loadout, slot);
+		if (spell >= AbilityId::Count)
+			return;
+		const AbilityId cast = spell == AbilityId::GlacialNova ? AbilityId::GlacialEruption : spell;
+		FireGem(world, playerId, cast, GetAbility(spell).Kind == AbilityKind::Nova ? at : from, at, share, 0.05f, 1, IsChargedShot(spell) ? 0.6f : 0.0f);
+	}
+
+	void RunDirector::TriggerReflex(World& world, uint32_t playerId)
+	{
+		RunSeat& seat = m_Seats[playerId];
+		const Transform* self = world.GetEntities().TryGet<Transform>(world.FindPlayer(playerId));
+		if (!self)
+			return;
+		for (uint32_t slot = 0; slot < AbilitySlots; slot++)
+		{
+			if (!HasRune(SlotRunes(seat.Loadout, slot), RuneId::Reflex) || m_Status.RunClock < seat.ReflexReady[slot])
+				continue;
+			const std::optional<Entity> prey = NearestEnemy(world, self->Position, ReflexReach);
+			if (!prey)
+				return;
+			seat.ReflexReady[slot] = m_Status.RunClock + GemRecharge(playerId, ReflexCooldown);
+			GemCast(world, playerId, slot, self->Position, world.GetEntities().TryGet<Transform>(*prey)->Position, 1.0f);
+		}
+	}
+
+	void RunDirector::UpdateAutocast(World& world, float dt)
+	{
+		EntityRegistry& entities = world.GetEntities();
+		for (uint32_t id = 0; id < MaxPlayers; id++)
+		{
+			RunSeat& seat = m_Seats[id];
+			if (!seat.Present)
+				continue;
+			const Entity player = world.FindPlayer(id);
+			PlayerController* controller = entities.TryGet<PlayerController>(player);
+			const Transform* self = entities.TryGet<Transform>(player);
+			if (!controller || !self || !controller->State.Alive)
+				continue;
+			for (uint32_t slot = 0; slot < AbilitySlots; slot++)
+			{
+				if (!HasRune(SlotRunes(seat.Loadout, slot), RuneId::Autocast) || (seat.AutoAt[slot] -= dt) > 0.0f)
+					continue;
+				seat.AutoAt[slot] = 0.0f;
+				const std::optional<Entity> prey = NearestEnemy(world, self->Position, AutocastReach);
+				if (!prey)
+					continue;
+				const SkillTraits& skill = controller->Traits.Skills[slot];
+				seat.AutoAt[slot] = GemRecharge(id, std::max(AutocastInterval, (skill.Cooldown + skill.CastTime + skill.ChargeTime) * AutocastPace));
+				GemCast(world, id, slot, self->Position, entities.TryGet<Transform>(*prey)->Position, AutocastShare);
+			}
+		}
+	}
+
+	bool RunDirector::SwapSpells(World& world, uint32_t playerId, uint32_t from, uint32_t to)
+	{
+		if (playerId >= MaxPlayers || !m_Seats[playerId].Present || from == to || from < 1 || to < 1 || from >= AbilitySlots || to >= AbilitySlots)
+			return false;
+		const Entity player = world.FindPlayer(playerId);
+		PlayerController* controller = world.GetEntities().TryGet<PlayerController>(player);
+		if (!controller)
+			return false;
+		PlayerState& state = controller->State;
+		const auto busy = [&](int8_t slot) { return slot == int8_t(from) || slot == int8_t(to); };
+		if (busy(state.CastSlot) || busy(state.RecastSlot) || busy(state.ComboSlot) || busy(state.BarrageSlot) || busy(state.BroodSlot))
+			return false;
+		RunSeat& seat = m_Seats[playerId];
+		RunLoadout& loadout = seat.Loadout;
+		std::swap(loadout.Spells[from - 1], loadout.Spells[to - 1]);
+		std::swap(loadout.Ranks[from], loadout.Ranks[to]);
+		std::swap(loadout.Sockets[from], loadout.Sockets[to]);
+		std::swap(state.Cooldowns[from], state.Cooldowns[to]);
+		std::swap(seat.SlotCasts[from], seat.SlotCasts[to]);
+		std::swap(seat.ReflexReady[from], seat.ReflexReady[to]);
+		std::swap(seat.AutoAt[from], seat.AutoAt[to]);
+		world.RefreshTraits(player);
+		m_Revision++;
+		return true;
 	}
 
 	bool RunDirector::CanArrange(World& world) const
@@ -2247,6 +2830,7 @@ namespace Game
 		for (const Blast& blast : ready)
 		{
 			world.SpawnEffect(AbilityId::RuneBlast, blast.Position, 0.0f, blast.By, 0, CombustionRadius / std::max(GetAbility(AbilityId::RuneBlast).Reach, 0.1f));
+			SelfBlast(world, blast.By, blast.Position, CombustionRadius);
 			std::vector<Entity> struck;
 			entities.Each<Enemy>([&](Entity entity, Enemy& enemy)
 			{
@@ -2259,99 +2843,6 @@ namespace Game
 			});
 			for (const Entity entity : struck)
 				ApplyDamage(world, entity, { .Amount = blast.Damage, .Attacker = blast.By, .Damages = Element::Fire, .Ability = uint8_t(AbilityId::RuneBlast), .Runes = RuneBit(RuneId::Combustion) });
-		}
-	}
-
-	void RunDirector::TriggerDuos(World& world, Entity target, uint32_t attacker, AbilityId ability)
-	{
-		RunSeat& seat = m_Seats[attacker];
-		if (seat.Loadout.Duos == 0)
-			return;
-		EntityRegistry& entities = world.GetEntities();
-		const Transform* transform = entities.TryGet<Transform>(target);
-		Enemy* enemy = entities.TryGet<Enemy>(target);
-		if (!transform || !enemy)
-			return;
-		const AbilityId source = CreditOf(ability);
-		const Vec2 at = transform->Position;
-		const auto ready = [&](DuoId duo)
-		{
-			if (!HasDuo(seat.Loadout, duo) || m_Status.RunClock < seat.DuoReady[size_t(duo)])
-				return false;
-			seat.DuoReady[size_t(duo)] = m_Status.RunClock + DuoSpacing;
-			return true;
-		};
-		if (source == AbilityId::Comet && HasDuo(seat.Loadout, DuoId::FrozenComet))
-		{
-			if (enemy->Chill > 0.0f && !enemy->Champion)
-				enemy->Stun = std::max(enemy->Stun, 1.0f);
-			enemy->Chill = std::max(enemy->Chill, 2.5f);
-		}
-		if (AbilityId(ability) == AbilityId::SwordCleave && ready(DuoId::AbyssalEdge))
-			CastFor(world, attacker, AbilityId::GravityWell, at, at, DuoShare, 0.05f);
-		if (source == AbilityId::Firebomb && ready(DuoId::StormSkip))
-			if (const std::optional<Entity> next = NearestEnemy(world, at, 7.0f, target))
-				CastFor(world, attacker, AbilityId::ArcLightning, at, entities.TryGet<Transform>(*next)->Position, DuoShare, 0.05f);
-		if (source == AbilityId::FrostSpear && enemy->Chill > 0.0f && ready(DuoId::ThunderSpear))
-			CastFor(world, attacker, AbilityId::StormStrike, at, at, DuoShare, 0.05f);
-		if (source == AbilityId::EarthSpike && ready(DuoId::ObsidianQuake))
-			for (const float turn : { 0.0f, Pi })
-				CastFor(world, attacker, AbilityId::ObsidianBlades, at, at + FromAngle(turn + float(world.GetTick() % 7)) * 4.0f, DuoShare, 0.05f);
-		if (source == AbilityId::PurpleFireball && ready(DuoId::VioletSingularity))
-			CastFor(world, attacker, AbilityId::GravityWell, at, at, DuoShare, 0.05f);
-	}
-
-	void RunDirector::UpdateSigils(World& world, float dt)
-	{
-		EntityRegistry& entities = world.GetEntities();
-		bool hunting = false;
-		entities.Each<Enemy>([&](Entity, Enemy& enemy) { hunting = hunting || (enemy.Awake && enemy.Sprout <= 0.0f); });
-		struct Cut
-		{
-			Entity Target;
-			uint32_t By = 0;
-			int32_t Damage = 0;
-			float Stun = 0.0f;
-		};
-		std::vector<Cut> cuts;
-		entities.Each<PlayerController>([&](Entity player, PlayerController& controller)
-		{
-			if (controller.PlayerId >= MaxPlayers || !controller.State.Alive)
-				return;
-			RunSeat& seat = m_Seats[controller.PlayerId];
-			Health* health = entities.TryGet<Health>(player);
-			const Transform* self = entities.TryGet<Transform>(player);
-			if (health && hunting && HasCurse(seat.Loadout, CurseId::Fever))
-			{
-				seat.FeverBank += FeverDrain * dt;
-				while (seat.FeverBank >= 1.0f)
-				{
-					seat.FeverBank -= 1.0f;
-					health->Current = std::max(1, health->Current - 1);
-				}
-			}
-			if (seat.RiftStep <= 0.0f || !self)
-				return;
-			seat.RiftStep = std::max(seat.RiftStep - dt, 0.0f);
-			const float power = SigilPower(seat.Loadout, SigilId::RiftStep);
-			entities.Each<Enemy>([&](Entity entity, Enemy& enemy)
-			{
-				const Transform* place = entities.TryGet<Transform>(entity);
-				const Collider* body = entities.TryGet<Collider>(entity);
-				if (!place || !body || enemy.Sprout > 0.0f || std::find(seat.RiftHits.begin(), seat.RiftHits.end(), entity) != seat.RiftHits.end())
-					return;
-				const float reach = RiftStepRadius + body->Radius;
-				if (LengthSquared(place->Position - self->Position) > reach * reach)
-					return;
-				seat.RiftHits.push_back(entity);
-				cuts.push_back({ entity, controller.PlayerId, std::max(1, int32_t(std::lround(float(RiftStepDamage) * power * (1.0f + SigilActDamage * float(m_Status.Act - 1))))), RiftStepStun * power });
-			});
-		});
-		for (const Cut& cut : cuts)
-		{
-			if (Enemy* enemy = entities.TryGet<Enemy>(cut.Target); enemy && !enemy->Champion)
-				enemy->Stun = std::max(enemy->Stun, cut.Stun);
-			ApplyDamage(world, cut.Target, { .Amount = cut.Damage, .Attacker = cut.By, .Damages = Element::Physical, .Ability = uint8_t(AbilityId::WarpWake), .Unmitigated = true });
 		}
 	}
 
@@ -2371,11 +2862,18 @@ namespace Game
 		m_Status.ChampionPhase = enemy->Phase;
 		if (enemy->Phase >= std::size(ChampionPhases) || enemy->Sprout > 0.0f)
 			return;
+		const bool veyra = enemy->Type == EntityKind::Veyra;
+		if (veyra && m_Probe)
+			return;
 		if (float(health->Current) > ChampionPhases[enemy->Phase] * float(health->Max))
 			return;
 		enemy->Phase++;
 		m_Status.ChampionPhase = enemy->Phase;
-		if (const int32_t roar = FindRoarMove(enemy->Type); roar >= 0)
+		if (veyra)
+			enemy->Rank = enemy->Phase;
+		if (veyra)
+			StartHeart(*enemy, health->Max, transform->Position);
+		else if (const int32_t roar = FindRoarMove(enemy->Type); roar >= 0)
 		{
 			const FighterMove& move = FindFighterKit(enemy->Type)->Moves[size_t(roar)];
 			enemy->Move = int8_t(roar);
@@ -2397,11 +2895,18 @@ namespace Game
 			enemy->SpeedScale *= ChampionEnrageSpeed;
 			enemy->CooldownScale *= ChampionEnrageCooldown;
 		}
-		const uint32_t crawlers = RoarCrawlers + m_Status.Act - 1u;
+		const uint32_t crawlers = m_Rules.Master != MasterId::None ? 0u : RoarCrawlers + m_Status.Act - 1u;
 		Random& random = world.GetRandom();
 		for (uint32_t i = 0; i < crawlers; i++)
 			m_Arrivals.push_back({ i == 0 && m_Status.Act >= 2 ? EntityKind::JadeCrawler : EntityKind::QuartzCrawler, transform->Position + FromAngle(2.0f * Pi * float(i) / float(crawlers) + random.Float()) * 3.8f, 0.1f * float(i), 1.0f, false, true });
-		if (enraged && m_Status.Act >= 2)
+		if (m_Rules.Master != MasterId::None)
+		{
+			std::vector<Recruit> aid = { Recruit{ veyra || enemy->Type == EntityKind::RimeArcher ? EntityKind::IceDuelist : EntityKind::RimeArcher, false, 0, uint8_t(enraged ? 1 : 0) } };
+			if (veyra && enraged)
+				aid.push_back({ EntityKind::RimeArcher, false, 0, 1 });
+			ReleaseWave(world, aid, veyra ? FindFighterKit(EntityKind::Veyra)->Moves[size_t(FindHeartMove(EntityKind::Veyra))].Windup + 1.0f : 0.5f);
+		}
+		else if (enraged && m_Status.Act >= 2)
 		{
 			constexpr EntityKind Guards[] = { EntityKind::CrystalDuelist, EntityKind::ShardArcher, EntityKind::PrismMage };
 			EntityKind guard = Guards[random.Below(uint32_t(std::size(Guards)))];
@@ -2409,7 +2914,10 @@ namespace Game
 				guard = EntityKind::ShardArcher == enemy->Type ? EntityKind::CrystalDuelist : EntityKind::ShardArcher;
 			m_Arrivals.push_back({ .Kind = guard, .Position = transform->Position + FromAngle(random.Float() * 2.0f * Pi) * 4.5f, .Delay = 0.4f, .Health = 1.0f, .Member = true, .Rank = 1 });
 		}
-		Announce(world, enraged ? name + " is enraged and calls its guard" : name + " shatters its armour and summons the brood", false);
+		if (veyra)
+			Announce(world, enraged ? "Veyra seals herself in ice. Shatter it before the lake freezes over" : "Veyra: \"Patient, aren't you? So am I.\" She seals herself in ice. Break it before it breaks you", false);
+		else
+			Announce(world, enraged ? name + " is enraged and calls its guard" : m_Rules.Master != MasterId::None ? name + " shatters its armour and calls for aid" : name + " shatters its armour and summons the brood", false);
 		m_Revision++;
 	}
 
@@ -2417,7 +2925,7 @@ namespace Game
 	{
 		for (RunSeat& seat : m_Seats)
 			if (seat.Present)
-				seat.Loadout.Shards = uint16_t(std::min<uint32_t>(seat.Loadout.Shards + amount * (HasCurse(seat.Loadout, CurseId::Greed) ? 2u : 1u), MaxShards));
+				seat.Loadout.Shards = uint16_t(std::min<uint32_t>(seat.Loadout.Shards + amount, MaxShards));
 		m_Revision++;
 	}
 
@@ -2426,28 +2934,22 @@ namespace Game
 		RunLoadout& loadout = seat.Loadout;
 		loadout.Stock = {};
 		loadout.Sold = 0;
-		std::vector<CardId> cards;
-		for (const CardId id : RunCardPool)
-			if (CardFitsRun(loadout, id) && !HasCard(seat.BannedCards, id))
-				cards.push_back(id);
+		std::vector<BoonId> boons;
+		for (const BoonDef& def : Boons)
+			if (BoonFits(loadout, def.Id) && (seat.BannedBoons & (uint64_t(1) << uint32_t(def.Id))) == 0)
+				boons.push_back(def.Id);
 		std::vector<RuneId> runes;
 		for (const RuneDef& rune : Runes)
 			if (!HasRune(loadout.Runes, rune.Id) && RuneFitsBuild(loadout, rune.Id))
 				runes.push_back(rune.Id);
-		for (uint32_t i = 0; i < 2 && !cards.empty(); i++)
+		for (uint32_t i = 0; i < 3 && !boons.empty(); i++)
 		{
-			const size_t pick = seat.Rng.Below(uint32_t(cards.size()));
-			loadout.Stock[i] = { RunCardKind::Card, uint8_t(cards[pick]) };
-			cards.erase(cards.begin() + ptrdiff_t(pick));
+			const size_t pick = seat.Rng.Below(uint32_t(boons.size()));
+			loadout.Stock[i] = { RunCardKind::Boon, uint8_t(boons[pick]) };
+			boons.erase(boons.begin() + ptrdiff_t(pick));
 		}
 		if (!runes.empty())
-			loadout.Stock[1] = { RunCardKind::Rune, uint8_t(runes[seat.Rng.Below(uint32_t(runes.size()))]) };
-		std::vector<SigilId> sigils;
-		for (uint32_t id = 0; id < uint32_t(SigilId::Count); id++)
-			if (!HasSigil(loadout, SigilId(id)))
-				sigils.push_back(SigilId(id));
-		if (!sigils.empty())
-			loadout.Stock[2] = { RunCardKind::Sigil, uint8_t(sigils[seat.Rng.Below(uint32_t(sigils.size()))]) };
+			loadout.Stock[2] = { RunCardKind::Rune, uint8_t(runes[seat.Rng.Below(uint32_t(runes.size()))]) };
 		loadout.Stock[3] = { RunCardKind::Service, uint8_t(ServiceId::Heal) };
 		loadout.Stock[4] = { RunCardKind::Service, uint8_t(ServiceId::Reroll) };
 		loadout.Stock[5] = { RunCardKind::Service, uint8_t(ServiceId::Banish) };
@@ -2460,55 +2962,29 @@ namespace Game
 		RunSeat& seat = m_Seats[playerId];
 		RunLoadout& loadout = seat.Loadout;
 		const RunCard item = loadout.Stock[slot];
-		const uint16_t price = ItemPrice(item, loadout.Draughts);
+		const uint16_t price = ShopPrice(loadout, item);
 		if (!seat.Present || item.IsEmpty() || (loadout.Sold & (1u << slot)) || loadout.Shards < price)
 			return false;
 		const Entity player = world.FindPlayer(playerId);
-		switch (item.Kind)
+		if (item.Kind == RunCardKind::Service)
 		{
-		case RunCardKind::Card:
-			if (!CardFitsRun(loadout, item.Upgrade()))
-				return false;
-			if (!HasCard(loadout.Cards, item.Upgrade()))
-				loadout.Cards |= CardBit(item.Upgrade());
-			else if (!HasCard(loadout.Second, item.Upgrade()))
-				loadout.Second |= CardBit(item.Upgrade());
-			else
-				loadout.Third |= CardBit(item.Upgrade());
-			seat.Picks.push_back({ item, RunStage(m_Status.Act, m_Status.Room) });
-			break;
-		case RunCardKind::Sigil:
-		{
-			const auto free = std::find(loadout.Sigils.begin(), loadout.Sigils.end(), SigilId::None);
-			if (free == loadout.Sigils.end() || HasSigil(loadout, SigilId(item.Id)))
-				return false;
-			*free = SigilId(item.Id);
-			seat.Picks.push_back({ item, RunStage(m_Status.Act, m_Status.Room) });
-			break;
-		}
-		case RunCardKind::Rune:
-			if (HasRune(loadout.Runes, item.Rune()))
-				return false;
-			loadout.Runes |= RuneBit(item.Rune());
-			seat.Picks.push_back({ item, RunStage(m_Status.Act, m_Status.Room) });
-			break;
-		case RunCardKind::Service:
 			if (ServiceId(item.Id) == ServiceId::Heal)
 			{
 				Health* health = world.GetEntities().TryGet<Health>(player);
 				if (!health)
 					return false;
-				health->Current = std::min(health->Max, health->Current + std::max(1, int32_t(std::lround(float(health->Max) * ShopHeal * HealScale(playerId)))));
+				health->Current = std::min(health->Max, health->Current + std::max(1, int32_t(std::lround(float(health->Max) * ShopHeal))));
 				loadout.Draughts++;
 			}
 			else if (ServiceId(item.Id) == ServiceId::Reroll)
 				loadout.Rerolls++;
 			else
 				loadout.Banishes++;
-			break;
-		default:
-			return false;
 		}
+		else if (Grant(loadout, item))
+			seat.Picks.push_back({ item, RunStage(m_Status.Act, m_Status.Room) });
+		else
+			return false;
 		loadout.Shards = uint16_t(loadout.Shards - price);
 		loadout.Sold |= uint8_t(1u << slot);
 		world.RefreshTraits(player);
@@ -2516,55 +2992,37 @@ namespace Game
 		return true;
 	}
 
-	bool RunDirector::Sell(World& world, uint32_t playerId, uint32_t slot)
+	bool RunDirector::SellBoon(World& world, uint32_t playerId, BoonId boon)
 	{
-		if (playerId >= MaxPlayers || slot >= SigilSlots || !RoomsOn() || m_Map.At(m_Status.Room).Kind != RoomKind::Shop)
+		if (playerId >= MaxPlayers || boon >= BoonId::Count || !RoomsOn() || m_Map.At(m_Status.Room).Kind != RoomKind::Shop)
 			return false;
 		RunLoadout& loadout = m_Seats[playerId].Loadout;
-		const SigilId sigil = loadout.Sigils[slot];
-		if (sigil == SigilId::None)
+		if (!HasBoon(loadout.Boons, boon))
 			return false;
-		loadout.Sigils[slot] = SigilId::None;
-		loadout.Shards = uint16_t(std::min<uint32_t>(loadout.Shards + uint32_t(float(GetSigil(sigil).Price) * SigilSellShare), MaxShards));
+		loadout.Boons[size_t(boon)]--;
+		loadout.Shards = uint16_t(std::min<uint32_t>(loadout.Shards + SellPrice(loadout, boon), MaxShards));
 		world.RefreshTraits(world.FindPlayer(playerId));
 		m_Revision++;
 		return true;
 	}
 
-	bool RunDirector::SellCard(World& world, uint32_t playerId, CardId card)
+	bool RunDirector::VoteDoor(World& world, uint32_t playerId, uint32_t slot)
 	{
-		if (playerId >= MaxPlayers || card >= CardId::Count || !RoomsOn() || m_Map.At(m_Status.Room).Kind != RoomKind::Shop)
+		if (playerId >= MaxPlayers || !RoomsOn() || m_Status.Phase != RunPhase::Act || !m_Status.Cleared)
 			return false;
-		RunLoadout& loadout = m_Seats[playerId].Loadout;
-		if (!HasCard(loadout.Cards, card))
-			return false;
-		const CardMask bit = CardBit(card);
-		if (HasCard(loadout.Third, card))
-			loadout.Third &= ~bit;
-		else if (HasCard(loadout.Second, card))
-			loadout.Second &= ~bit;
-		else
+		uint8_t& door = m_Seats[playerId].Door;
+		if (slot >= DoorSlots)
 		{
-			for (const CardDef& other : Cards)
-				if (other.NeedsCard == card && HasCard(loadout.Cards, other.Id))
-					return false;
-			loadout.Cards &= ~bit;
+			door = NoRoom;
+			return true;
 		}
-		loadout.Shards = uint16_t(std::min<uint32_t>(loadout.Shards + CardSellPrice(card), MaxShards));
-		world.RefreshTraits(world.FindPlayer(playerId));
-		m_Revision++;
-		return true;
-	}
-
-	bool RunDirector::SwapSigils(World& world, uint32_t playerId, uint32_t from, uint32_t to)
-	{
-		const RoomKind kind = m_Map.At(m_Status.Room).Kind;
-		if (playerId >= MaxPlayers || from >= SigilSlots || to >= SigilSlots || from == to || !RoomsOn() || (kind != RoomKind::Shop && kind != RoomKind::Rest))
+		const Level& level = world.GetLevel();
+		const Transform* transform = world.GetEntities().TryGet<Transform>(world.FindPlayer(playerId));
+		if (!transform || slot >= level.Doors.size() || !(DoorMaskOf(m_Map, m_Status.Room) & (1u << slot)) || DoorTarget(m_Map, m_Status.Room, uint8_t(slot)) == NoRoom)
 			return false;
-		RunLoadout& loadout = m_Seats[playerId].Loadout;
-		std::swap(loadout.Sigils[from], loadout.Sigils[to]);
-		world.RefreshTraits(world.FindPlayer(playerId));
-		m_Revision++;
+		if (LengthSquared(transform->Position - DoorAt(level.Doors, m_Status, uint8_t(slot))) > DoorReach * DoorReach)
+			return false;
+		door = uint8_t(slot);
 		return true;
 	}
 
@@ -2579,39 +3037,32 @@ namespace Game
 		const Entity player = world.FindPlayer(playerId);
 		switch (ShrineChoice(choice))
 		{
-		case ShrineChoice::Cleanse:
-			if (loadout.Curses != 0)
-				loadout.Curses = 0;
-			else
-				loadout.Shards = uint16_t(std::min<uint32_t>(loadout.Shards + CleanseShards, MaxShards));
+		case ShrineChoice::Bless:
+			GrantFocused(world, seat, RunCardKind::Boon, CardRarity::Rare);
 			break;
 		case ShrineChoice::Transform:
 		{
-			std::vector<CardId> owned;
-			for (const CardId id : RunCardPool)
-				if (HasCard(loadout.Cards, id) && !HasCard(loadout.Second, id))
-					owned.push_back(id);
+			std::vector<BoonId> owned;
+			for (const BoonDef& def : Boons)
+				if (HasBoon(loadout.Boons, def.Id))
+					owned.push_back(def.Id);
 			if (owned.empty())
 				return false;
-			const CardId gone = owned[seat.Rng.Below(uint32_t(owned.size()))];
-			loadout.Cards &= ~CardBit(gone);
-			std::vector<CardId> fresh;
-			for (const CardId id : RunCardPool)
-				if (id != gone && CardFitsRun(loadout, id) && !HasCard(loadout.Cards, id) && GetCard(id).Rarity == GetCard(gone).Rarity)
-					fresh.push_back(id);
-			if (fresh.empty())
-				for (const CardId id : RunCardPool)
-					if (id != gone && CardFitsRun(loadout, id) && !HasCard(loadout.Cards, id))
-						fresh.push_back(id);
+			const BoonId gone = owned[seat.Rng.Below(uint32_t(owned.size()))];
+			loadout.Boons[size_t(gone)]--;
+			std::vector<BoonId> fresh;
+			for (const BoonDef& def : Boons)
+				if (def.Id != gone && !HasBoon(loadout.Boons, def.Id) && BoonFits(loadout, def.Id) && def.Rarity == GetBoon(gone).Rarity)
+					fresh.push_back(def.Id);
 			if (fresh.empty())
 			{
-				loadout.Cards |= CardBit(gone);
+				loadout.Boons[size_t(gone)]++;
 				return false;
 			}
-			const CardId gained = fresh[seat.Rng.Below(uint32_t(fresh.size()))];
-			loadout.Cards |= CardBit(gained);
-			seat.Picks.push_back({ RunCard{ RunCardKind::Card, uint8_t(gained) }, RunStage(m_Status.Act, m_Status.Room) });
-			world.Notify(playerId, std::string("The shrine turns ") + GetCard(gone).Name + " into " + GetCard(gained).Name, true);
+			const BoonId gained = fresh[seat.Rng.Below(uint32_t(fresh.size()))];
+			loadout.Boons[size_t(gained)]++;
+			seat.Picks.push_back({ RunCard{ RunCardKind::Boon, uint8_t(gained) }, RunStage(m_Status.Act, m_Status.Room) });
+			world.Notify(playerId, std::string("The shrine turns ") + GetBoon(gone).Name + " into " + GetBoon(gained).Name, true);
 			break;
 		}
 		case ShrineChoice::BloodRank:

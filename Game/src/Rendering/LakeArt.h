@@ -177,6 +177,8 @@ namespace Game
 		Vec2 m_Center;
 		uint32_t m_Seed = 0;
 		float m_GraveSide = 1.0f;
+		bool m_Grave = false;
+		bool m_Harbor = false;
 		std::vector<TerrainId> m_Terrains;
 		uint32_t m_Bed = UINT32_MAX;
 		uint32_t m_Shafts = UINT32_MAX;

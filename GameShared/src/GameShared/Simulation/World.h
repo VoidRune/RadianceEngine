@@ -16,6 +16,7 @@
 #include "GameShared/Simulation/PlayerSimulation.h"
 #include "GameShared/Simulation/RunDirector.h"
 #include "GameShared/Simulation/TargetGrid.h"
+#include "GameShared/Simulation/TutorialDirector.h"
 #include "GameShared/World/Level.h"
 #include "GameShared/World/Navigation.h"
 #include <cstdint>
@@ -39,6 +40,7 @@ namespace Game
 		GameMode Mode = GameMode::Hub;
 		MatchRules Rules;
 		RunRules Run;
+		ShoreStep Shore = ShoreStep::Walk;
 		uint32_t Players = 1;
 		uint32_t TickRate = 60;
 		bool LagCompensation = true;
@@ -81,12 +83,13 @@ namespace Game
 		void Step();
 		PlayerActions ApplyPlayerInput(Entity player, const PlayerInput& input);
 
-		Entity SpawnPlayer(uint32_t playerId, const BrawlSpells& spells = DefaultBrawlSpells);
+		Entity SpawnPlayer(uint32_t playerId, const BrawlSpells& spells = DefaultBrawlSpells, PathMask path = 0, AbilityId basic = DefaultBasic);
 		void RespawnPlayer(Entity player);
 		void RevivePlayer(Entity player, float healthFraction);
 		void RemovePlayer(Entity player);
 		void KillPlayer(Entity player, uint32_t killer, uint8_t ability);
 		void RefreshTraits(Entity player);
+		void RefreshAllTraits();
 		Entity FindPlayer(uint32_t playerId) const;
 		Entity SpawnEnemy(EntityKind kind, Vec2 position, const EnemyScaling& scaling = {});
 		Entity SpawnBoss(EntityKind kind, Vec2 position, uint32_t level);
@@ -96,7 +99,7 @@ namespace Game
 		Entity SpawnEffect(AbilityId ability, Vec2 position, float facing, uint32_t owner, uint16_t tag, float scale, uint8_t charge = 0);
 		Entity SpawnPendingStrike(const AbilityDef& ability, Vec2 position, int32_t damage, const AbilityContext& context);
 		Entity SpawnCardStrike(AbilityId visual, Vec2 position, float facing, float delay, float radius, float push, uint8_t perks, bool visible, const AbilityContext& context);
-		void SpawnLinger(Vec2 position, float delay, float radius, int32_t damage, Element element, uint32_t owner, Entity source, Team side, uint32_t runes, uint8_t depth);
+		void SpawnLinger(Vec2 position, float delay, float radius, int32_t damage, Element element, uint32_t owner, Entity source, Team side, uint32_t runes, uint8_t depth, float share = LingerShare);
 		bool BreakCrystalWard(Entity target, uint32_t victim) { return m_Match.BreakCrystalWard(*this, target, victim); }
 		void NoteSpellHit(uint32_t attacker, uint8_t ability) { m_Match.NoteSpellHit(*this, attacker, ability); }
 		void AddCrust(Vec2 center, float radius) { m_Match.AddCrust(m_Level, center, radius); }
@@ -125,6 +128,7 @@ namespace Game
 		void OnDummyShoved(const Dummy& dummy, uint32_t attacker);
 		void PopBalloon(Dummy& dummy, uint32_t attacker);
 		void LaunchBalloon(uint32_t lane);
+		void SpawnDummy(uint32_t spot, DummyKind kind, int32_t health = DummyHealth);
 		bool MakeWish(Entity player);
 		bool PlayChess(Entity player, Chess::Command command, uint32_t argument, uint32_t revision);
 		bool LeaveChess(uint32_t playerId);
@@ -136,6 +140,7 @@ namespace Game
 		void WakePack(uint16_t pack);
 		void OnEnemyKilled(Entity entity, const Enemy& enemy, Vec2 position, uint32_t attacker);
 		const BrawlSpells& GetChosenSpells(uint32_t playerId) const { return m_Chosen[playerId < MaxPlayers ? playerId : 0]; }
+		AbilityId GetChosenBasic(uint32_t playerId) const { return m_Basics[playerId < MaxPlayers ? playerId : 0]; }
 		bool ConsumeRevive(uint32_t playerId);
 		bool RunPick(Entity player, uint32_t choice);
 		bool RunBuild(Entity player, const RunLoadout& loadout);
@@ -145,28 +150,23 @@ namespace Game
 		bool RunSkip(Entity player);
 		bool RunPause(Entity player, bool paused);
 		bool RunBuy(Entity player, uint32_t slot);
-		bool RunSell(Entity player, uint32_t slot);
-		bool RunSellCard(Entity player, uint32_t card);
-		bool RunSwapSigils(Entity player, uint32_t from, uint32_t to);
+		bool RunSellBoon(Entity player, uint32_t boon);
+		bool RunSwapSpells(Entity player, uint32_t from, uint32_t to);
 		bool RunShrine(Entity player, uint32_t choice);
+		bool RunDoor(Entity player, uint32_t slot);
 		bool RunSocket(Entity player, uint32_t rune, uint32_t slot, uint32_t socket);
 		bool RunUnsocket(Entity player, uint32_t rune);
 		void CollectWalls(std::vector<BodyCircle>& walls);
 		void SpawnBloom(const AbilityContext& context, float facing);
 		void QueueCast(Entity caster, AbilityId ability, const AbilityContext& context, float delay, bool track = false, bool follow = false) { m_Casts.push_back({ caster, ability, context, delay, track, follow }); }
-		void OnEnemySlammed(Entity enemy, float speed) { if (IsShardfall()) m_Run.OnSlammed(*this, enemy, speed); }
-		void OnEnemyFlung(Entity enemy) { if (IsShardfall()) m_Run.OnFlung(*this, enemy); }
-		void NoteRunHurt(uint32_t playerId, Entity source) { if (IsShardfall()) m_Run.NoteHurt(playerId, source); }
-		float RunHealScale(uint32_t playerId) const { return IsShardfall() ? m_Run.HealScale(playerId) : 1.0f; }
-		float RunSigilPower(uint32_t playerId, SigilId id) const { return IsShardfall() && playerId < MaxPlayers ? SigilPower(m_Run.GetLoadout(playerId), id) : 0.0f; }
 		bool IsPaused() const { return IsShardfall() && m_Run.IsPaused(*this); }
 		void NoteRunDamage(uint32_t attacker, uint8_t ability, int32_t amount) { if (IsShardfall()) m_Run.NoteDamage(attacker, ability, amount); }
 		int32_t ShapeRunDealt(Entity target, Enemy& enemy, uint32_t attacker, uint8_t ability, int32_t amount) { return IsShardfall() ? m_Run.ShapeDealt(target, enemy, attacker, ability, amount) : amount; }
 		int32_t ShapeRunTaken(Entity target, PlayerController& controller, bool unmitigated, int32_t amount) { return IsShardfall() ? m_Run.ShapeTaken(*this, target, controller, unmitigated, amount) : amount; }
 		void AfterRunDamage(Entity target, const DamageEvent& damage, int32_t dealt, bool killed);
 		float RunChillScale(uint32_t attacker) const { return IsShardfall() ? m_Run.ChillScale(attacker) : 1.0f; }
-		void NotePerfectDodge(Entity player, uint32_t playerId) { if (IsShardfall()) m_Run.PerfectDodge(*this, player, playerId); }
-		bool HasCrystalWard(uint32_t playerId) const { return IsShardfall() ? m_Run.HasCrystalWard(playerId) : m_Match.HasCrystalWard(playerId); }
+		void NoteRunImpact(AbilityId ability, Vec2 center, float radius, int32_t damage, uint32_t owner, Entity source, uint8_t depth) { if (IsShardfall()) m_Run.OnImpact(*this, ability, center, radius, damage, owner, source, depth); }
+		float RunPoiseScale(uint32_t attacker, uint8_t ability) const { return IsShardfall() ? m_Run.PoiseScale(attacker, ability) : 1.0f; }
 
 		bool GetPastPosition(Entity entity, double tick, Vec2& position) const;
 		void GetTargetBounds(Entity entity, Vec2 position, float radius, Vec2& low, Vec2& high) const;
@@ -180,7 +180,12 @@ namespace Game
 
 		void Emit(const WorldEvent& event) { m_Events.push_back(event); }
 		std::vector<WorldEvent> TakeEvents() { return std::exchange(m_Events, {}); }
-		void RecordHit(const HitEvent& hit) { m_Hits.push_back(hit); }
+		void RecordHit(const HitEvent& hit)
+		{
+			m_Hits.push_back(hit);
+			if (IsTutorial())
+				m_Tutorial.NoteHit(hit);
+		}
 		std::vector<HitEvent> TakeHits() { return std::exchange(m_Hits, {}); }
 		std::vector<KillRecord> TakeKills() { return std::exchange(m_Kills, {}); }
 		void Notify(uint32_t playerId, std::string text, bool success) { m_Notices.push_back({ playerId, std::move(text), success }); }
@@ -211,6 +216,7 @@ namespace Game
 		bool IsHub() const { return m_Settings.Mode == GameMode::Hub; }
 		bool IsPvp() const { return IsPvpMode(m_Settings.Mode); }
 		bool IsShardfall() const { return m_Settings.Mode == GameMode::Shardfall; }
+		bool IsTutorial() const { return m_Settings.Mode == GameMode::Tutorial; }
 		bool AreRivals(uint32_t a, uint32_t b) const;
 		ArenaState GetArena() const;
 		uint8_t GetTeam(uint32_t playerId) const { return IsPvp() ? m_Match.GetTeam(playerId) : NoTeam; }
@@ -234,8 +240,8 @@ namespace Game
 	private:
 		uint32_t AllocateNetId() { return m_NextNetId++; }
 		void CollectBodies(Vec2 around, std::vector<BodyCircle>& bodies);
-		void SpawnDummy(uint32_t spot, DummyKind kind);
 		void UpdateHub(float dt);
+		void UpdateDummies(float dt);
 		void UpdateBalloon(float dt);
 		void UpdateEchoes(float dt);
 		void UpdateBlooms(float dt);
@@ -256,6 +262,7 @@ namespace Game
 		FlowField m_WideNavigation;
 		MatchDirector m_Match;
 		RunDirector m_Run;
+		TutorialDirector m_Tutorial;
 		TargetGrid m_TargetGrid;
 		std::vector<Entity> m_TargetEntities;
 		std::vector<uint32_t> m_TargetFound;
@@ -300,6 +307,7 @@ namespace Game
 		};
 		std::vector<DelayedCast> m_Casts;
 		std::array<BrawlSpells, MaxPlayers> m_Chosen;
+		std::array<AbilityId, MaxPlayers> m_Basics;
 		std::vector<std::pair<uint32_t, float>> m_DummyRespawns;
 		uint32_t m_ShrineVisitors = 0;
 		uint32_t m_DuckFans = 0;

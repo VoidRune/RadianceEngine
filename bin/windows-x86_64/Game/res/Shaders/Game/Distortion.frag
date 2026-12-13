@@ -128,6 +128,18 @@ void main()
 		float band = exp(-pow((r - 2.0 * horizon) / (1.2 * horizon), 2.0));
 		shift = (-dir * lens + swirl + turbulence * (p.w * horizon * band)) * (strength * inner * outer);
 	}
+	else if (shape == DistortCurrent)
+	{
+		float core = p.x;
+		float flow = p.y * pc.CameraRight.w;
+		uint seed = distorter.Info.z;
+		float away = max(dot(q, q), 1.25 * core * core);
+		float psi = q.y * (1.0 - 1.25 * core * core / away);
+		float n = Noise(vec2(psi * p.z, q.x * 1.3 + flow), seed) + 0.5 * Noise(vec2(psi * p.z * 2.2, q.x * 2.3 + 1.6 * flow), seed + 17u);
+		float m = Noise(vec2(psi * p.z + 9.3, q.x * 1.3 + flow), seed + 31u);
+		float window = (1.0 - smoothstep(distorter.Extent.x - p.w, distorter.Extent.x, r)) * smoothstep(core, 1.5 * core, r);
+		shift = vec2(0.5 * m, n) * (strength * window);
+	}
 	else
 	{
 		float einstein = p.y;

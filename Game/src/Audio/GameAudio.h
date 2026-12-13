@@ -55,11 +55,15 @@ namespace Game
 		void PlayClick();
 		void PlayCrumble(Vec2 position, bool ice = false);
 		void PlaySwordShatter(Vec2 position, bool own);
+		void PlaySpearStick(Vec2 position);
+		void PlaySpearBurst(Vec2 position, bool pinned, bool own);
+		void PlaySpearCrumble(Vec2 position);
 		void PlayLeviathan(Vec2 position);
 		void PlayNovaRipe(Vec2 position, bool own);
 		void PlayLightning(Vec2 position, float distance);
 		void PlayEruption(Vec2 position, float distance, bool geyser);
 		void PlayHeartbeat(Vec2 position, float strength);
+		void PlayGate(Vec2 position, bool entering);
 		void PlayPour(Vec2 position, float distance);
 		void PlaySizzle(Vec2 position, float strength);
 		void StartChrono(Vec2 position, bool own);
@@ -88,6 +92,13 @@ namespace Game
 			float ShadeSpeed = 0.0f;
 			bool Seen = false;
 			bool LeftFoot = false;
+		};
+
+		struct EclipseMark
+		{
+			Vec2 At;
+			float Core = 0.0f;
+			float Time = -10.0f;
 		};
 
 		Timbre::Voice PlayAt(Cue cue, Vec2 position, float volume = 1.0f, float pitch = 1.0f, float delay = 0.0f, float lift = 1.0f);
@@ -154,6 +165,7 @@ namespace Game
 		bool m_ChronoOn = false;
 		std::unordered_map<uint32_t, Tracked> m_Tracked;
 		std::unordered_map<uint32_t, float> m_LastSwing;
+		std::unordered_map<uint32_t, EclipseMark> m_Eclipses;
 		std::set<std::pair<uint32_t, uint32_t>> m_FrameVolleys;
 		std::vector<HitEvent> m_Hits;
 		std::vector<HitEvent> m_PreviousHits;

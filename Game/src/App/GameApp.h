@@ -66,16 +66,22 @@ namespace Game
 		GameMode StartMode = GameMode::Hub;
 		MatchRules Rules;
 		RunRules Run;
+		ShoreStep Shore = ShoreStep::Walk;
 		bool Leviathan = false;
 		std::optional<std::array<float, 6>> ShotCamera;
+		bool ShotRelative = false;
+		bool ArtStage = false;
 		bool Distortion = true;
 		bool Trails = true;
 		uint8_t DistortionStage = 0;
 		bool GrassStage = false;
 		uint8_t FireStage = 0;
 		uint8_t EmoteStage = 0;
-		bool SwordStage = false;
+		bool BasicStage = false;
+		uint8_t RiftStage = 0;
 		bool ShadeStage = false;
+		bool GateStage = false;
+		uint8_t OpenPanel = 0;
 		bool ShadeStageUnseen = false;
 		uint8_t AshlingStage = 0;
 		uint8_t ChronoStage = 0;
@@ -145,6 +151,9 @@ namespace Game
 		Rdn::Extent2D GetExtent() const { return m_PresentQueue->GetExtent(); }
 		Rdn::MemoryUsage GetMemoryUsage() const { return m_Allocator->GetDeviceLocalUsage(); }
 		GraphicsTier GetRecommendedGraphics() const { return m_RecommendedGraphics; }
+		const GpuRating& GetGpuRating() const { return m_GpuRating; }
+		GraphicsPreset GetRecommendedPreset();
+		uint64_t GetDisplayPixels();
 		void ApplyRecommendedGraphics();
 		CharacterProfile LoadCharacter(const std::string& name, bool fresh) const;
 		void SaveCharacter(const CharacterProfile& profile) const;
@@ -191,6 +200,8 @@ namespace Game
 		GraphicsTier m_RecommendedGraphics = GraphicsTier::High;
 		std::string m_GraphicsGpu;
 		std::optional<GraphicsTier> m_GraphicsTier;
+		std::optional<size_t> m_LegacyGraphicsTier;
+		GpuRating m_GpuRating;
 		Rdn::Timer m_Clock;
 		Rdn::FrameLimiter m_Limiter;
 		Rdn::FramePacer m_Pacer;

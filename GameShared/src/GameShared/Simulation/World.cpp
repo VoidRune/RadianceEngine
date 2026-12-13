@@ -71,6 +71,7 @@ namespace Game
 		m_Settings.Run = SanitizeRunRules(m_Settings.Run);
 		m_NavGrid.Build(m_Level);
 		m_Chosen.fill(DefaultBrawlSpells);
+		m_Basics.fill(DefaultBasic);
 		if (IsShardfall())
 		{
 			if (m_Settings.Run.Seed == 0)
@@ -79,6 +80,11 @@ namespace Game
 		}
 		else if (IsPvp())
 			m_Match.Begin(*this);
+		else if (IsTutorial())
+		{
+			m_Tutorial.Begin(*this, m_Settings.Shore);
+			m_Level.SetOpenSpans(OpenBridges(m_Tutorial.GetStatus()));
+		}
 		else if (IsHub())
 		{
 			for (uint32_t spot = 0; spot < m_Level.Dummies.size(); spot++)
@@ -118,6 +124,7 @@ namespace Game
 		UpdateAshlings(*this, flow);
 		UpdateProjectiles(*this, dt);
 		UpdateStrikes(*this, dt);
+		UpdateRifts(*this, dt);
 		UpdateEffects(*this, dt);
 		UpdateLoot(*this, flow);
 		if (IsPvp())
@@ -126,6 +133,12 @@ namespace Game
 			UpdateHub(flow);
 		else if (IsShardfall())
 			m_Run.Update(*this, flow);
+		else if (IsTutorial())
+		{
+			UpdateDummies(flow);
+			m_Tutorial.Update(*this, flow);
+			m_Level.SetOpenSpans(OpenBridges(m_Tutorial.GetStatus()));
+		}
 		m_ChronoRest = std::max(m_ChronoRest - dt, 0.0f);
 		if (m_Chrono.Clock >= 0.0f && (m_Chrono.Clock += dt) >= m_Chrono.Seconds())
 		{
@@ -158,6 +171,8 @@ namespace Game
 			status.Run = m_Run.GetStatus();
 			status.Run.Paused = IsPaused();
 		}
+		else if (IsTutorial())
+			status.Shore = m_Tutorial.GetStatus();
 		return status;
 	}
 
@@ -209,10 +224,9 @@ namespace Game
 		if (actions.Landed && IsHub())
 			Notify(controller->PlayerId, LandingLines[m_HubFalls % std::size(LandingLines)], true);
 		if (actions.Dodged && IsShardfall())
-		{
-			m_Run.ArmEcho(controller->PlayerId);
-			m_Run.NoteDodge(*this, controller->PlayerId, origin);
-		}
+			m_Run.NoteDodge(*this, controller->PlayerId);
+		else if (actions.Dodged && IsTutorial())
+			m_Tutorial.NoteRoll(*this, origin, controller->State.DashDirection);
 		else if (actions.Dodged)
 			m_Match.ArmEcho(controller->PlayerId);
 		Health* life = m_Entities.TryGet<Health>(player);
@@ -229,8 +243,7 @@ namespace Game
 			CommandAshlings(*this, controller->PlayerId, actions.CommandPoint);
 		const bool erupts = actions.Recast != 0 && actions.RecastAbility == AbilityId::GlacialNova;
 		const bool barrage = actions.Barraged != 0;
-		const bool swung = actions.Swung != 0;
-		if (actions.Released == 0 && !erupts && !barrage && !swung)
+		if (actions.Released == 0 && actions.FollowUps == 0 && !erupts && !barrage)
 			return actions;
 		if (actions.Released != 0)
 			m_Match.NoteCast(controller->PlayerId);
@@ -286,29 +299,18 @@ namespace Game
 			burst.Direction = actions.Direction;
 			ExecuteAbility(*this, AbilityId::EarthSpike, burst);
 		}
-		for (uint32_t slot = 0; slot < AbilitySlots && swung; slot++)
-		{
-			if (!actions.HasSwung(slot))
-				continue;
-			const SkillTraits& skill = traits.Skills[slot];
-			AbilityContext strike = context;
-			strike.DamageScale = skill.DamageScale * CastScale(controller->PlayerId, healthFraction, controller->State.Mana, traits.MaxMana, false, float(controller->State.Weave));
-			strike.PushScale = skill.PushScale;
-			strike.AreaScale = traits.AreaScale * skill.AreaScale;
-			strike.PvpScale = skill.PvpScale;
-			if (IsShardfall())
-				strike.Runes = SlotRunes(m_Run.GetLoadout(controller->PlayerId), slot);
-			const AbilityId swing = FollowUpSwing(actions.SwingCharges);
-			ExecuteAbility(*this, swing == AbilityId::SwordCleave && HasCard(strike.Cards, CardId::HurledEdge) ? AbilityId::SwordThrow : swing, strike);
-		}
 		const bool refraction = HasCard(context.Cards, CardId::Refraction);
 		const bool arcana = HasCard(context.Cards, CardId::UnstableArcana);
 		for (uint32_t slot = 0; slot < AbilitySlots; slot++)
 		{
-			if (!actions.HasReleased(slot))
+			const bool followUp = actions.HasFollowUp(slot);
+			if (!actions.HasReleased(slot) && !followUp)
 				continue;
 			const SkillTraits& skill = traits.Skills[slot];
-			const AbilityDef& ability = GetAbility(skill.Ability);
+			AbilityId cast = followUp ? ComboStep(skill.Ability, actions.FollowUpCharges) : skill.Ability;
+			if (cast == AbilityId::SwordCleave && HasCard(context.Cards, CardId::HurledEdge))
+				cast = AbilityId::SwordThrow;
+			const AbilityDef& ability = GetAbility(cast);
 			if (skill.Ability == AbilityId::Chronobreak)
 			{
 				StartChrono(player, controller->PlayerId);
@@ -326,8 +328,7 @@ namespace Game
 			context.RangeScale = skill.RangeScale;
 			context.Charge = IsCharged(skill) ? actions.Charge : 0.0f;
 			const bool guard = ability.Kind == AbilityKind::Shield;
-			const bool focused = IsShardfall() && !guard && ability.Kind != AbilityKind::Dash && ability.Kind != AbilityKind::Ward && m_Run.ConsumeFocus(controller->PlayerId);
-			context.CritChance = focused ? 1.0f : traits.CritChance;
+			context.CritChance = traits.CritChance;
 			ArcanaSurge surge = ArcanaSurge::None;
 			if (arcana && !guard)
 			{
@@ -345,13 +346,13 @@ namespace Game
 				controller->State.Surge = uint8_t((uint8_t(controller->State.Surge + 0x10) & 0xF0) | uint8_t(surge));
 			}
 			if (IsShardfall())
-				m_Run.ShapeCast(*this, *controller, slot, skill.Ability, context);
-			ExecuteAbility(*this, skill.Ability, context);
+				m_Run.ShapeCast(*this, *controller, slot, cast, context);
+			ExecuteAbility(*this, cast, context);
 			if (IsShardfall())
-				m_Run.AfterCast(*this, player, *controller, slot, skill.Ability, context);
+				m_Run.AfterCast(*this, player, *controller, slot, cast, context);
 			if ((refraction && Refracts(skill.Ability)) || surge == ArcanaSurge::Copies)
-				CastCopies(skill.Ability, context);
-			if (slot > 0 && ability.Kind != AbilityKind::Dash && ability.Kind != AbilityKind::Ward && ability.Kind != AbilityKind::Summon && (IsShardfall() ? m_Run.ConsumeEcho(controller->PlayerId) : m_Match.ConsumeEcho(controller->PlayerId)))
+				CastCopies(cast, context);
+			if (slot > 0 && ability.Kind != AbilityKind::Dash && ability.Kind != AbilityKind::Ward && ability.Kind != AbilityKind::Summon && !IsShardfall() && m_Match.ConsumeEcho(controller->PlayerId))
 				m_Echoes.push_back({ player, skill.Ability, context, EchoDelay });
 			if (!guard && HasCard(context.Cards, CardId::Rewind) && m_Random.Float() < RewindChance)
 			{
@@ -387,8 +388,8 @@ namespace Game
 		for (const float side : { -1.0f, 1.0f })
 		{
 			AbilityContext cast = copy;
-			if (ability.Kind == AbilityKind::Projectile)
-				cast.Direction = FromAngle(facing + side * RefractionFan);
+			if (ability.Kind == AbilityKind::Projectile || id == AbilityId::FrostRift)
+				cast.Direction = FromAngle(facing + side * (id == AbilityId::FrostRift ? RiftFan : RefractionFan));
 			else if (ability.Shape == StrikeShape::Line)
 				cast.Target = context.Target + FromAngle(facing + side * (Pi * 0.5f)) * (ability.Width * context.AreaScale * 1.6f);
 			else
@@ -461,7 +462,17 @@ namespace Game
 					context.Target = prey->Position;
 				}
 			}
-			else if (!m_Entities.Has<PlayerController>(cast.Caster))
+			else if (const Transform* transform = m_Entities.Has<PlayerController>(cast.Caster) ? m_Entities.TryGet<Transform>(cast.Caster) : nullptr)
+			{
+				if (cast.Follow)
+				{
+					const Vec2 shift = transform->Position - context.Origin;
+					context.Origin = transform->Position;
+					context.Departure = transform->Position;
+					context.Target += shift;
+				}
+			}
+			else
 				continue;
 			ExecuteAbility(*this, cast.Ability, context);
 		}
@@ -552,12 +563,15 @@ namespace Game
 		});
 	}
 
-	Entity World::SpawnPlayer(uint32_t playerId, const BrawlSpells& spells)
+	Entity World::SpawnPlayer(uint32_t playerId, const BrawlSpells& spells, PathMask path, AbilityId basic)
 	{
 		if (playerId < MaxPlayers)
+		{
 			m_Chosen[playerId] = spells;
+			m_Basics[playerId] = IsBasic(basic) ? basic : DefaultBasic;
+		}
 		if (IsShardfall())
-			m_Run.OnPlayerSpawned(playerId, spells);
+			m_Run.OnPlayerSpawned(playerId, spells, path, GetChosenBasic(playerId));
 		const PlayerTraits traits = ComputeTraits(playerId);
 		PlayerController controller{ .PlayerId = playerId, .Traits = traits };
 		controller.State.Mana = traits.MaxMana;
@@ -589,6 +603,8 @@ namespace Game
 		Vec2 position;
 		if (IsPvp())
 			position = m_Match.FindSpawn(*this, controller->PlayerId);
+		else if (IsTutorial())
+			position = FindSpawnPosition(controller->PlayerId);
 		else
 		{
 			std::optional<Vec2> teammate;
@@ -650,8 +666,9 @@ namespace Game
 		controller->State.CastSlot = -1;
 		controller->State.Stun = 0.0f;
 		controller->State.Chill = 0.0f;
+		controller->State.Rime = 0.0f;
 		controller->State.Quake = 0.0f;
-		controller->RespawnTimer = IsShardfall() ? 0.0f : IsPvp() ? PvpRespawnDelay : RespawnDelay;
+		controller->RespawnTimer = IsShardfall() ? 0.0f : IsTutorial() ? ShoreRespawnDelay : IsPvp() ? PvpRespawnDelay : RespawnDelay;
 		controller->LastAttacker = NoPlayer;
 		controller->KilledBy = killer;
 		if (Health* health = m_Entities.TryGet<Health>(player))
@@ -659,6 +676,8 @@ namespace Game
 		Emit({ WorldEventType::PlayerDied, victim, uint8_t(std::min<uint32_t>(killer, 255u)) });
 		if (IsShardfall())
 			m_Run.OnPlayerDowned(victim);
+		if (IsTutorial())
+			m_Tutorial.NoteDowned();
 		if (!IsPvp())
 			return;
 		m_Match.NoteKnockout(*this, victim, killer, hazard);
@@ -711,7 +730,7 @@ namespace Game
 			return false;
 		if (IsHub())
 		{
-			if (controller->PlayerId >= MaxPlayers || !AssignSpell(m_Chosen[controller->PlayerId], slot, spell))
+			if (controller->PlayerId >= MaxPlayers || !ChooseSpell(m_Basics[controller->PlayerId], m_Chosen[controller->PlayerId], slot, spell))
 				return false;
 			RefreshTraits(player);
 			return true;
@@ -726,10 +745,12 @@ namespace Game
 			return m_Match.GetBrawlTraits(playerId);
 		if (IsShardfall())
 			return MakeRunTraits(m_Run.GetLoadout(playerId));
-		return MakeBrawlTraits({ .Spells = chosen });
+		if (IsTutorial())
+			return MakeShoreTraits(m_Tutorial.GetStatus().Step);
+		return MakeBrawlTraits({ .Basic = GetChosenBasic(playerId), .Spells = chosen });
 	}
 
-	void World::SpawnDummy(uint32_t spot, DummyKind kind)
+	void World::SpawnDummy(uint32_t spot, DummyKind kind, int32_t health)
 	{
 		if (spot >= m_Level.Dummies.size())
 			return;
@@ -739,7 +760,7 @@ namespace Game
 		m_Entities.Add<Transform>(entity, place.Position, -0.5f * Pi);
 		m_Entities.Add<Collider>(entity, DummyRadius);
 		m_Entities.Add<Replicated>(entity, Replicated{ .NetId = AllocateNetId(), .Kind = EntityKind::Dummy, .Variant = uint8_t(kind) });
-		m_Entities.Add<Health>(entity, DummyHealth, DummyHealth, Team::Enemies);
+		m_Entities.Add<Health>(entity, health, health, Team::Enemies);
 		m_Entities.Add<Dummy>(entity, Dummy{ .Spot = spot, .Kind = kind, .Home = place.Position, .Patrol = place.Patrol });
 		MotionHistory history;
 		history.Positions.fill(place.Position);
@@ -959,7 +980,23 @@ namespace Game
 		for (float& cooldown : m_WishCooldowns)
 			cooldown = std::max(cooldown - dt, 0.0f);
 		UpdateBalloon(dt);
+		UpdateDummies(dt);
 
+		const auto shrine = std::find_if(m_Level.Regions.begin(), m_Level.Regions.end(), [](const Region& region) { return region.Name == "Ember Shrine"; });
+		if (shrine == m_Level.Regions.end())
+			return;
+		m_Entities.Each<PlayerController>([&](Entity entity, PlayerController& controller)
+		{
+			const Transform* transform = m_Entities.TryGet<Transform>(entity);
+			if (!transform || controller.PlayerId >= MaxPlayers || (m_ShrineVisitors & (1u << controller.PlayerId)) != 0 || !shrine->Contains(transform->Position) || controller.State.IsFalling() || controller.State.Airborne || !m_Level.Map.IsWalkable(int32_t(std::floor(transform->Position.x)), int32_t(std::floor(transform->Position.y))))
+				return;
+			m_ShrineVisitors |= 1u << controller.PlayerId;
+			Notify(controller.PlayerId, "You found the Ember Shrine. The first champion of the Caldera watches over it, and very few mages ever find their way in.", true);
+		});
+	}
+
+	void World::UpdateDummies(float dt)
+	{
 		struct Dunk
 		{
 			Entity Handle;
@@ -1064,21 +1101,12 @@ namespace Game
 					else
 						Notify(controller.PlayerId, controller.PlayerId == dunk.Attacker ? "You dunked the golden dummy! It only turns up now and then." : "Someone dunked the golden dummy.", true);
 				});
-			m_DummyRespawns.emplace_back(dunk.Spot, DummyRespawnSeconds);
+			if (IsTutorial())
+				m_Tutorial.NoteSlain(*this);
+			else
+				m_DummyRespawns.emplace_back(dunk.Spot, DummyRespawnSeconds);
 			QueueDestroy(dunk.Handle);
 		}
-
-		const auto shrine = std::find_if(m_Level.Regions.begin(), m_Level.Regions.end(), [](const Region& region) { return region.Name == "Ember Shrine"; });
-		if (shrine == m_Level.Regions.end())
-			return;
-		m_Entities.Each<PlayerController>([&](Entity entity, PlayerController& controller)
-		{
-			const Transform* transform = m_Entities.TryGet<Transform>(entity);
-			if (!transform || controller.PlayerId >= MaxPlayers || (m_ShrineVisitors & (1u << controller.PlayerId)) != 0 || !shrine->Contains(transform->Position) || controller.State.IsFalling() || controller.State.Airborne || !m_Level.Map.IsWalkable(int32_t(std::floor(transform->Position.x)), int32_t(std::floor(transform->Position.y))))
-				return;
-			m_ShrineVisitors |= 1u << controller.PlayerId;
-			Notify(controller.PlayerId, "You found the Ember Shrine. The first champion of the Caldera watches over it, and very few mages ever find their way in.", true);
-		});
 	}
 
 	bool World::ChooseCard(Entity player, uint32_t choice)
@@ -1112,11 +1140,22 @@ namespace Game
 		if (!controller || !health)
 			return;
 		const int32_t previousMax = controller->Traits.MaxHealth;
+		const AbilityId basic = controller->Traits.Skills[0].Ability;
 		controller->Traits = ComputeTraits(controller->PlayerId);
+		if (controller->Traits.Skills[0].Ability != basic && controller->State.ComboSlot == 0)
+			EndCombo(controller->State);
 		controller->State.Mana = std::min(controller->State.Mana, controller->Traits.MaxMana);
 		health->Max = controller->Traits.MaxHealth;
 		if (controller->State.Alive)
 			health->Current = std::clamp(health->Current + std::max(health->Max - previousMax, 0), 1, health->Max);
+	}
+
+	void World::RefreshAllTraits()
+	{
+		std::vector<Entity> players;
+		m_Entities.Each<PlayerController>([&](Entity entity, PlayerController&) { players.push_back(entity); });
+		for (const Entity player : players)
+			RefreshTraits(player);
 	}
 
 	Entity World::SpawnEnemy(EntityKind kind, Vec2 position, const EnemyScaling& scaling)
@@ -1162,7 +1201,7 @@ namespace Game
 	Entity World::SpawnProjectile(const AbilityDef& ability, const ProjectilePattern& pattern, Vec2 position, Vec2 direction, int32_t damage, const AbilityContext& context)
 	{
 		uint8_t perks = 0;
-		if (ability.Id == AbilityId::EmberBolt && HasCard(context.Cards, CardId::SplittingEmber))
+		if (CreditOf(ability.Id) == AbilityId::EmberBolt && HasCard(context.Cards, CardId::SplittingEmber))
 			perks |= PerkSplit;
 		if (ability.Id == AbilityId::ArcLightning && HasCard(context.Cards, CardId::Pinball))
 			perks |= PerkPinball;
@@ -1186,7 +1225,9 @@ namespace Game
 		const bool frozen = (perks & PerkSlick) != 0;
 		const float boost = overcharged ? OverchargeScale : razor ? RazorGlassScale : 1.0f;
 		const bool charged = IsChargedShot(ability.Id);
-		const ChargedShot shot = ChargedShotOf(ability, context.Charge);
+		ChargedShot shot = ChargedShotOf(ability, context.Charge);
+		if (ability.Id == AbilityId::FrostSpear && context.Side != Team::Players)
+			shot.DamageScale = SpearDamageScale(context.Charge, ability.BrawlDamage);
 		const float push = shot.Push * boost;
 		if (boost != 1.0f)
 			damage = ScaleDamage(damage, boost);
@@ -1209,6 +1250,9 @@ namespace Game
 			.CritMultiplier = context.CritMultiplier,
 			.LifeSteal = context.LifeSteal,
 			.ImpactRadius = shot.Blast * context.AreaScale,
+			.Field = ability.Id == AbilityId::DarkBolt ? GetAbility(AbilityId::DarkField).ImpactRadius * context.AreaScale : 0.0f,
+			.FieldTimer = DarkFieldFirst,
+			.FieldDamage = ability.Id == AbilityId::DarkBolt ? std::max(1, ScaleDamage(damage, float(GetAbility(AbilityId::DarkField).BrawlDamage) / float(ability.BrawlDamage * std::max<uint32_t>(pattern.Count, 1u)))) : 0,
 			.Chill = shot.Chill + (frozen ? BlackIceChill : 0.0f),
 			.Stun = frozen ? BlackIceFreeze / PvpStunScale : ability.Stun,
 			.PvpScale = context.PvpScale,
@@ -1323,23 +1367,30 @@ namespace Game
 		return entity;
 	}
 
-	void World::SpawnLinger(Vec2 position, float delay, float radius, int32_t damage, Element element, uint32_t owner, Entity source, Team side, uint32_t runes, uint8_t depth)
+	void World::SpawnLinger(Vec2 position, float delay, float radius, int32_t damage, Element element, uint32_t owner, Entity source, Team side, uint32_t runes, uint8_t depth, float share)
 	{
-		const int32_t pulse = std::max(1, int32_t(std::lround(float(damage) * LingerShare)));
-		for (uint32_t i = 0; i < LingerPulses; i++)
+		const bool settled = IsShardfall() && m_Run.HasNode(owner, PathNode::Settled);
+		const bool grows = IsShardfall() && m_Run.HasNode(owner, PathNode::Overgrowth);
+		const uint32_t pulses = LingerPulses * (settled ? 2u : 1u);
+		const int32_t pulse = std::max(1, int32_t(std::lround(float(damage) * share)));
+		const auto spread = [&](uint32_t i) { return grows ? std::min(1.0f + PathOvergrowth * float(i), PathOvergrowthCap) : 1.0f; };
+		for (uint32_t i = 0; i <= pulses; i++)
 		{
 			const Entity entity = m_Entities.Create();
 			m_Entities.Add<Transform>(entity, position, 0.0f);
 			m_Entities.Add<PendingStrike>(entity, PendingStrike{
-				.Remaining = delay + LingerInterval * float(i + 1),
-				.Radius = radius,
+				.Remaining = delay + LingerInterval * float(i),
+				.Radius = radius * spread(i),
 				.Shape = StrikeShape::Circle,
-				.Damage = pulse,
+				.Length = i == 0 ? LingerInterval * float(pulses) + 0.25f : 0.0f,
+				.Inner = i == 0 ? radius * spread(pulses) : 0.0f,
+				.Damage = i == 0 ? 0 : pulse,
 				.Side = side,
 				.Owner = owner,
 				.Source = source,
 				.Damages = element,
 				.Ability = uint8_t(AbilityId::RuneZone),
+				.Perks = uint8_t(i == 0 ? PerkZone : 0),
 				.Runes = runes & TriggerRunes,
 				.Depth = depth,
 			});
@@ -1400,7 +1451,7 @@ namespace Game
 		case LootKind::Health:
 			if (health->Current >= health->Max)
 				return false;
-			health->Current = std::min(health->Max, health->Current + (IsPvp() ? std::max(HealthOrbHeal, health->Max / 4) : std::max(1, int32_t(float(HealthOrbHeal) * RunHealScale(controller->PlayerId)))));
+			health->Current = std::min(health->Max, health->Current + (IsPvp() ? std::max(HealthOrbHeal, health->Max / 4) : HealthOrbHeal));
 			break;
 		case LootKind::Mana:
 			if (controller->State.Mana >= controller->Traits.MaxMana - 0.5f)
@@ -1456,6 +1507,8 @@ namespace Game
 			const Replicated* replicated = m_Entities.TryGet<Replicated>(entity);
 			m_Run.OnKilled(*this, *def, entity, enemy, position, (uint64_t(replicated ? replicated->NetId : 0) << 20) ^ m_Tick, attacker);
 		}
+		if (def && IsTutorial())
+			m_Tutorial.NoteSlain(*this);
 	}
 
 	bool World::ConsumeRevive(uint32_t playerId)
@@ -1530,22 +1583,16 @@ namespace Game
 		return controller && IsShardfall() && m_Run.Buy(*this, controller->PlayerId, slot);
 	}
 
-	bool World::RunSell(Entity player, uint32_t slot)
+	bool World::RunSellBoon(Entity player, uint32_t boon)
 	{
 		const PlayerController* controller = m_Entities.TryGet<PlayerController>(player);
-		return controller && IsShardfall() && m_Run.Sell(*this, controller->PlayerId, slot);
+		return controller && IsShardfall() && boon < BoonCount && m_Run.SellBoon(*this, controller->PlayerId, BoonId(boon));
 	}
 
-	bool World::RunSellCard(Entity player, uint32_t card)
+	bool World::RunSwapSpells(Entity player, uint32_t from, uint32_t to)
 	{
 		const PlayerController* controller = m_Entities.TryGet<PlayerController>(player);
-		return controller && IsShardfall() && m_Run.SellCard(*this, controller->PlayerId, CardId(card));
-	}
-
-	bool World::RunSwapSigils(Entity player, uint32_t from, uint32_t to)
-	{
-		const PlayerController* controller = m_Entities.TryGet<PlayerController>(player);
-		return controller && IsShardfall() && m_Run.SwapSigils(*this, controller->PlayerId, from, to);
+		return controller && IsShardfall() && m_Run.SwapSpells(*this, controller->PlayerId, from, to);
 	}
 
 	bool World::RunShrine(Entity player, uint32_t choice)
@@ -1554,10 +1601,16 @@ namespace Game
 		return controller && IsShardfall() && m_Run.UseShrine(*this, controller->PlayerId, choice);
 	}
 
+	bool World::RunDoor(Entity player, uint32_t slot)
+	{
+		const PlayerController* controller = m_Entities.TryGet<PlayerController>(player);
+		return controller && IsShardfall() && m_Run.VoteDoor(*this, controller->PlayerId, slot);
+	}
+
 	float World::CastScale(uint32_t playerId, float healthFraction, float manaBefore, float maxMana, bool overloaded, float weave) const
 	{
 		if (IsShardfall())
-			return CardCastScale(m_Run.GetCards(playerId), healthFraction, manaBefore, maxMana, overloaded, weave);
+			return m_Run.CastScale(playerId, healthFraction, manaBefore, maxMana);
 		return m_Match.CastDamageScale(playerId, healthFraction, manaBefore, maxMana, overloaded, weave);
 	}
 
@@ -1599,7 +1652,7 @@ namespace Game
 	Vec2 World::FindSpawnPosition(uint32_t playerId) const
 	{
 		const Vec2 offsets[4] = { { -1.0f, -1.0f }, { 1.0f, -1.0f }, { -1.0f, 1.0f }, { 1.0f, 1.0f } };
-		const Vec2 origin = m_Level.PlayerSpawn;
+		const Vec2 origin = IsTutorial() ? m_Tutorial.GetRespawn() : m_Level.PlayerSpawn;
 		return FindFreeSpotNear(origin + offsets[playerId % 4], PlayerRadius);
 	}
 

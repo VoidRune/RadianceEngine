@@ -23,10 +23,17 @@ void main()
 	TrailPoint p = corner.x > 0.5 ? Points[gl_InstanceIndex + 1] : a;
 	vec3 position = p.PositionWidth.xyz;
 	float radius = p.PositionWidth.w;
-	float ripple = Styles[uint(p.Extra.z + 0.5)].Pattern.w;
+	bool level = uint(Styles[uint(p.Extra.z + 0.5)].Look.x + 0.5) == TrailPlasma;
+	float ripple = level ? 0.0 : Styles[uint(p.Extra.z + 0.5)].Pattern.w;
 	vec3 side;
 	float facing = 1.0;
-	if (ripple > 0.0)
+	if (level)
+	{
+		vec2 along = p.Tangent.xz;
+		along = dot(along, along) > 1e-8 ? normalize(along) : vec2(1.0, 0.0);
+		side = vec3(-along.y, 0.0, along.x);
+	}
+	else if (ripple > 0.0)
 	{
 		vec2 along = p.Tangent.xz;
 		along = dot(along, along) > 1e-8 ? normalize(along) : vec2(1.0, 0.0);

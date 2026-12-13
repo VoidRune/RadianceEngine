@@ -46,6 +46,7 @@ namespace Game
 			Sigil,
 			Card,
 			Veil,
+			Art,
 		};
 
 		struct Run
@@ -62,10 +63,12 @@ namespace Game
 		std::unique_ptr<Rdn::Shader> m_SigilShader;
 		std::unique_ptr<Rdn::Shader> m_CardShader;
 		std::unique_ptr<Rdn::Shader> m_VeilShader;
+		std::unique_ptr<Rdn::Shader> m_ArtShader;
 		std::unique_ptr<Rdn::Pipeline> m_Pipeline;
 		std::unique_ptr<Rdn::Pipeline> m_SigilPipeline;
 		std::unique_ptr<Rdn::Pipeline> m_CardPipeline;
 		std::unique_ptr<Rdn::Pipeline> m_VeilPipeline;
+		std::unique_ptr<Rdn::Pipeline> m_ArtPipeline;
 		std::vector<Run> m_Runs;
 		std::unique_ptr<Rdn::Sampler> m_Sampler;
 		std::unique_ptr<Rdn::GpuRingBuffer> m_Buffer;

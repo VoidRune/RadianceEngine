@@ -32,11 +32,13 @@ namespace Game
 			m_Allocator.ReleaseResource(m_SigilPipeline.get());
 			m_Allocator.ReleaseResource(m_CardPipeline.get());
 			m_Allocator.ReleaseResource(m_VeilPipeline.get());
+			m_Allocator.ReleaseResource(m_ArtPipeline.get());
 			m_Allocator.ReleaseResource(m_VertexShader.get());
 			m_Allocator.ReleaseResource(m_FragmentShader.get());
 			m_Allocator.ReleaseResource(m_SigilShader.get());
 			m_Allocator.ReleaseResource(m_CardShader.get());
 			m_Allocator.ReleaseResource(m_VeilShader.get());
+			m_Allocator.ReleaseResource(m_ArtShader.get());
 		}
 	}
 
@@ -47,18 +49,21 @@ namespace Game
 		Rdn::ShaderDesc sigilDesc;
 		Rdn::ShaderDesc cardDesc;
 		Rdn::ShaderDesc veilDesc;
-		if (!Rdn::ShaderCompiler::Compile("res/Shaders/Game/Ui.vert", vertexDesc) || !Rdn::ShaderCompiler::Compile("res/Shaders/Game/Ui.frag", fragmentDesc) || !Rdn::ShaderCompiler::Compile("res/Shaders/Game/UiSigil.frag", sigilDesc) || !Rdn::ShaderCompiler::Compile("res/Shaders/Game/UiCard.frag", cardDesc) || !Rdn::ShaderCompiler::Compile("res/Shaders/Game/UiVeil.frag", veilDesc))
+		Rdn::ShaderDesc artDesc;
+		if (!Rdn::ShaderCompiler::Compile("res/Shaders/Game/Ui.vert", vertexDesc) || !Rdn::ShaderCompiler::Compile("res/Shaders/Game/Ui.frag", fragmentDesc) || !Rdn::ShaderCompiler::Compile("res/Shaders/Game/UiSigil.frag", sigilDesc) || !Rdn::ShaderCompiler::Compile("res/Shaders/Game/UiCard.frag", cardDesc) || !Rdn::ShaderCompiler::Compile("res/Shaders/Game/UiVeil.frag", veilDesc) || !Rdn::ShaderCompiler::Compile("res/Shaders/Game/UiArt.frag", artDesc))
 			return false;
 		m_VertexShader = std::make_unique<Rdn::Shader>();
 		m_FragmentShader = std::make_unique<Rdn::Shader>();
 		m_SigilShader = std::make_unique<Rdn::Shader>();
 		m_CardShader = std::make_unique<Rdn::Shader>();
 		m_VeilShader = std::make_unique<Rdn::Shader>();
+		m_ArtShader = std::make_unique<Rdn::Shader>();
 		m_Allocator.CreateShader(m_VertexShader.get(), vertexDesc);
 		m_Allocator.CreateShader(m_FragmentShader.get(), fragmentDesc);
 		m_Allocator.CreateShader(m_SigilShader.get(), sigilDesc);
 		m_Allocator.CreateShader(m_CardShader.get(), cardDesc);
 		m_Allocator.CreateShader(m_VeilShader.get(), veilDesc);
+		m_Allocator.CreateShader(m_ArtShader.get(), artDesc);
 		const auto create = [&](Rdn::Shader* fragment)
 		{
 			auto pipeline = std::make_unique<Rdn::Pipeline>();
@@ -77,6 +82,7 @@ namespace Game
 		m_SigilPipeline = create(m_SigilShader.get());
 		m_CardPipeline = create(m_CardShader.get());
 		m_VeilPipeline = create(m_VeilShader.get());
+		m_ArtPipeline = create(m_ArtShader.get());
 		return true;
 	}
 
@@ -131,7 +137,7 @@ namespace Game
 		for (uint32_t index = 0; index < count; index++)
 		{
 			const uint32_t mode = primitives[index].Info.x;
-			const Program kind = mode == uint32_t(UiMode::Sigil) ? Program::Sigil : mode == uint32_t(UiMode::Card) ? Program::Card : mode == uint32_t(UiMode::Veil) ? Program::Veil : Program::Main;
+			const Program kind = mode == uint32_t(UiMode::Sigil) ? Program::Sigil : mode == uint32_t(UiMode::Card) ? Program::Card : mode == uint32_t(UiMode::Veil) ? Program::Veil : mode == uint32_t(UiMode::Art) ? Program::Art : Program::Main;
 			if (m_Runs.empty() || m_Runs.back().Kind != kind)
 				m_Runs.push_back({ index, 0, kind });
 			m_Runs.back().Count++;
@@ -167,9 +173,9 @@ namespace Game
 				{
 					if (bound != run.Kind)
 					{
-						const Rdn::Pipeline& pipeline = run.Kind == Program::Sigil ? *m_SigilPipeline : run.Kind == Program::Card ? *m_CardPipeline : run.Kind == Program::Veil ? *m_VeilPipeline : *m_Pipeline;
+						const Rdn::Pipeline& pipeline = run.Kind == Program::Sigil ? *m_SigilPipeline : run.Kind == Program::Card ? *m_CardPipeline : run.Kind == Program::Veil ? *m_VeilPipeline : run.Kind == Program::Art ? *m_ArtPipeline : *m_Pipeline;
 						cmd.BindPipeline(pipeline.GetHandle());
-						cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, pipeline.GetLayout(), 0, run.Kind == Program::Main ? write : run.Kind == Program::Veil ? veilWrite : bufferWrite);
+						cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, pipeline.GetLayout(), 0, run.Kind == Program::Main || run.Kind == Program::Art ? write : run.Kind == Program::Veil ? veilWrite : bufferWrite);
 						cmd.PushConstants(Rdn::ShaderStage::Vertex | Rdn::ShaderStage::Fragment, pipeline.GetLayout(), &m_Constants, sizeof(m_Constants));
 						bound = run.Kind;
 					}

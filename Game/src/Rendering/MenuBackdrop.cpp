@@ -81,14 +81,20 @@ namespace Game
 		}
 	}
 
-	MenuBackdrop::MenuBackdrop(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format targetFormat)
+	MenuBackdrop::MenuBackdrop(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format targetFormat, uint32_t grainWidth)
 		: m_Device(device), m_Allocator(allocator), m_Format(targetFormat)
 	{
 		if (device.GetProperties().Integrated)
 		{
 			m_GrainWidth = 724;
 			m_Scale = 0.75f;
+			m_MaxScale = 0.75f;
 			m_Tier = 0;
+		}
+		if (grainWidth > 0)
+		{
+			m_GrainWidth = grainWidth;
+			m_GrainRadius = 1024.0f / float(grainWidth);
 		}
 		m_Station = IdleStation;
 		m_LockRate = SimDt / 1.5f;
@@ -126,10 +132,12 @@ namespace Game
 		m_BloomUp = CreatePipeline(screen, "res/Shaders/Game/TableBloomUp.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
 		m_Composite = CreatePipeline(screen, "res/Shaders/Game/TableComposite.frag", { targetFormat }, Rdn::BlendMode::Opaque);
 		m_LightPass = CreatePipeline(screen, "res/Shaders/Game/TableLight.frag", { LightFormat }, Rdn::BlendMode::Opaque);
+		m_LightBlur = CreatePipeline(screen, "res/Shaders/Game/TableLightBlur.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
+		m_LightResolve = CreatePipeline(screen, "res/Shaders/Game/TableLightResolve.frag", { LightFormat }, Rdn::BlendMode::Opaque);
 		m_Veil = CreatePipeline(screen, "res/Shaders/Game/CosmosVeil.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
 		RDN_LOG("Menu backdrop shaders ready in {:.0f} ms", timer.ElapsedMilliseconds());
 		const bool computes = m_Seed && m_Wave && m_Amp && m_Norm && m_Figure && m_Sim && m_Splat && m_BlurX && m_BlurY && m_Down && m_StatueBake && m_GrainPrep && m_CausticPass;
-		const bool graphics = m_Shadow && m_StatueShadow && m_Plate && m_StatueBack && m_Grain && m_DofPrep && m_DofGather && m_Taa && m_DofComp && m_Dust && m_Vol && m_VolComp && m_Reflect && m_BloomDown && m_BloomUp && m_Composite && m_LightPass && m_Veil;
+		const bool graphics = m_Shadow && m_StatueShadow && m_Plate && m_StatueBack && m_Grain && m_DofPrep && m_DofGather && m_Taa && m_DofComp && m_Dust && m_Vol && m_VolComp && m_Reflect && m_BloomDown && m_BloomUp && m_Composite && m_LightPass && m_LightBlur && m_LightResolve && m_Veil;
 		if (!computes || !graphics)
 		{
 			RDN_LOG_ERROR("The sand table shaders failed to compile, the menu falls back to a flat background");
@@ -206,7 +214,7 @@ namespace Game
 		for (Rdn::GpuBuffer* buffer : { m_Grains.get(), m_Draws.get(), m_WaveState.get(), m_Globals.get(), m_Splats.get(), m_Blur.get(), m_Statue.get(), m_Caustic.get(), m_Orient.get(), m_Visible.get(), m_DrawArgs.get() })
 			if (buffer)
 				m_Allocator.ReleaseResource(buffer);
-		for (Rdn::GpuImage* image : { m_AmpImage.get(), m_FigureImage.get(), m_Height[0].get(), m_Height[1].get(), m_Height[2].get(), m_History[0].get(), m_History[1].get() })
+		for (Rdn::GpuImage* image : { m_AmpImage.get(), m_FigureImage.get(), m_Height[0].get(), m_Height[1].get(), m_Height[2].get(), m_History[0].get(), m_History[1].get(), m_LightHistory[0].get(), m_LightHistory[1].get() })
 			if (image)
 				m_Allocator.ReleaseResource(image);
 	}
@@ -269,6 +277,25 @@ namespace Game
 		}
 		m_HistorySize = size;
 		m_HistoryValid = false;
+	}
+
+	void MenuBackdrop::CreateLightHistory(Rdn::Extent2D size)
+	{
+		if (m_LightHistory[0] && m_LightHistorySize == size)
+			return;
+		if (m_LightHistory[0])
+		{
+			m_Device.WaitIdle();
+			for (std::unique_ptr<Rdn::GpuImage>& image : m_LightHistory)
+				m_Allocator.ReleaseResource(image.get());
+		}
+		for (std::unique_ptr<Rdn::GpuImage>& image : m_LightHistory)
+		{
+			image = std::make_unique<Rdn::GpuImage>();
+			m_Allocator.CreateGpuImage(image.get(), Rdn::GpuImageDesc{ .ImageSize = { size.Width, size.Height, 1 }, .Format = LightFormat, .UsageFlags = Rdn::ImageUsage::ColorAttachment | Rdn::ImageUsage::Sampled });
+		}
+		m_LightHistorySize = size;
+		m_LightValid = false;
 	}
 
 	void MenuBackdrop::RenderVeil(Rdn::RenderGraph& graph, Rdn::Extent2D extent, float time)
@@ -516,13 +543,13 @@ namespace Game
 
 	void MenuBackdrop::Govern(float dt, bool throttled)
 	{
-		if (m_TierLocked || m_Tier == 0)
+		if (m_TierLocked)
 			return;
 		m_Governing = true;
 		const float gpu = std::exchange(m_GpuMs, -1.0f);
 		if (throttled)
 			m_GovernHold = m_Clock + 3.0f;
-		if (m_Clock < m_GovernHold)
+		if (m_Clock < m_GovernHold || m_Clock - m_IntroTime < 1.5f)
 		{
 			m_GovernTime = 0.0f;
 			m_GovernFrames = 0;
@@ -537,22 +564,63 @@ namespace Game
 			m_GovernGpu += gpu;
 			m_GovernGpuFrames++;
 		}
-		if (m_GovernTime < 2.5f)
+		const bool timed = m_GovernGpuFrames > 0;
+		if (m_GovernTime < (timed ? 0.25f : 2.5f))
 			return;
+		const float window = m_GovernTime;
 		const float fps = float(m_GovernFrames) / m_GovernTime;
-		const float gpuMs = m_GovernGpuFrames > 0 ? m_GovernGpu / float(m_GovernGpuFrames) : -1.0f;
+		const float gpuMs = timed ? m_GovernGpu / float(m_GovernGpuFrames) : -1.0f;
 		m_GovernTime = 0.0f;
 		m_GovernFrames = 0;
 		m_GovernGpu = 0.0f;
 		m_GovernGpuFrames = 0;
-		const bool gpuBound = gpuMs < 0.0f || gpuMs > 0.8f * 1000.0f / fps;
-		if (fps < 48.0f && gpuBound && m_Clock - m_IntroTime > 5.0f)
+		if (!timed)
 		{
-			m_Tier--;
-			RDN_LOG("Menu backdrop runs at {:.0f} fps with {:.1f} ms of GPU work, atmosphere lowered to tier {}", fps, gpuMs, m_Tier);
+			if (fps < 48.0f && m_Tier > 0 && m_Clock - m_IntroTime > 5.0f)
+			{
+				m_Tier--;
+				RDN_LOG("Menu backdrop runs at {:.0f} fps, atmosphere lowered to tier {}", fps, m_Tier);
+			}
+			return;
 		}
-		else if (fps < 48.0f)
-			RDN_LOG("Menu backdrop runs at {:.0f} fps but the GPU only needs {:.1f} ms, keeping tier {}", fps, gpuMs, m_Tier);
+		constexpr float Budget = 1000.0f / 60.0f * 0.85f;
+		constexpr float Step = 0.1f;
+		const float minScale = std::min(MinScale, m_MaxScale);
+		if (gpuMs > Budget)
+		{
+			m_UnderTime = 0.0f;
+			if (m_Scale > minScale + 1e-3f)
+			{
+				const float wanted = m_Scale * std::sqrt(Budget * 0.9f / gpuMs);
+				const float steps = std::ceil((m_MaxScale - wanted) / Step - 1e-3f);
+				const float scale = std::max(std::min(m_MaxScale - steps * Step, m_Scale - Step), minScale);
+				RDN_LOG("Menu backdrop needs {:.1f} ms of GPU work, rendering at {:.0f}% instead of {:.0f}%", gpuMs, scale * 100.0f, m_Scale * 100.0f);
+				m_Scale = scale;
+				m_GovernHold = m_Clock + 0.5f;
+				m_OverTime = 0.0f;
+			}
+			else if ((m_OverTime += window) >= 2.5f && m_Tier > 0)
+			{
+				m_Tier--;
+				m_OverTime = 0.0f;
+				m_GovernHold = m_Clock + 0.5f;
+				RDN_LOG("Menu backdrop still needs {:.1f} ms of GPU work at {:.0f}%, atmosphere lowered to tier {}", gpuMs, m_Scale * 100.0f, m_Tier);
+			}
+			return;
+		}
+		m_OverTime = 0.0f;
+		if (m_Scale >= m_MaxScale - 1e-3f)
+			return;
+		const float up = std::min(m_Scale + Step, m_MaxScale);
+		const float predicted = gpuMs * (up / m_Scale) * (up / m_Scale);
+		m_UnderTime = predicted < Budget * 0.8f ? m_UnderTime + window : 0.0f;
+		if (m_UnderTime >= 3.0f)
+		{
+			RDN_LOG("Menu backdrop has room ({:.1f} ms of GPU work), rendering at {:.0f}%", gpuMs, up * 100.0f);
+			m_Scale = up;
+			m_UnderTime = 0.0f;
+			m_GovernHold = m_Clock + 0.5f;
+		}
 	}
 
 	void MenuBackdrop::Update(float dt, const Camera& camera, const BackdropView& view, Rdn::Extent2D extent)
@@ -722,6 +790,7 @@ namespace Game
 		m_Clock += dt;
 		if (resumed || m_SeedCount == 0)
 		{
+			m_LightValid = false;
 			Intro();
 			m_RiftTime = -1.0f;
 			m_Flare = 0.0f;
@@ -814,6 +883,7 @@ namespace Game
 		frame.Post = glm::vec4(m_Flare, std::fmod(float(m_FrameCount) * 0.618034f, 1.0f), 1.0f, 0.9f);
 		frame.Dust = glm::vec4(camera.Pos + camera.Fwd * camera.Distance, 0.035f);
 		frame.Grains = glm::vec4(float(m_GrainWidth), float(grainCount), shadowPixels, float(m_Palette));
+		frame.Grains2 = glm::vec4(m_GrainRadius, 0.0f, 0.0f, 0.0f);
 		frame.Sim0 = glm::vec4(std::min(dt, 1.0f / 30.0f), m_Energy * m_Beat, m_Levitate, m_Surge * (statueEvent ? 0.3f : 1.0f) * 0.7f);
 		frame.Sim1 = glm::vec4(0.5f, 0.75f, figureK, m_PullK);
 		frame.Sim2 = glm::vec4(2.0f, 0.6f, 0.0006f, 0.75f);
@@ -1368,8 +1438,17 @@ namespace Game
 			bloom = up;
 		}
 		screenPass("Table composite", m_Composite, target, { { 1, lit }, { 2, bloom } });
-		const Rdn::RGImage light = graph.CreateImage("Table light", Rdn::RGImageDesc{ .Size = { std::max(extent.Width / 8u, 1u), std::max(extent.Height / 8u, 1u), 1 }, .Format = LightFormat });
-		screenPass("Table light", m_LightPass, light, { { 1, lit } }, false);
+		const Rdn::Extent3D lightSize{ std::max(extent.Width / 4u, 1u), std::max(extent.Height / 4u, 1u), 1 };
+		const Rdn::RGImage lightBlur = graph.CreateImage("Table light blur", Rdn::RGImageDesc{ .Size = lightSize, .Format = HdrFormat });
+		screenPass("Table light blur", m_LightBlur, lightBlur, { { 1, down[1] } }, false);
+		const Rdn::RGImage lightNow = graph.CreateImage("Table light now", Rdn::RGImageDesc{ .Size = lightSize, .Format = LightFormat });
+		screenPass("Table light", m_LightPass, lightNow, { { 1, lightBlur } }, false);
+		CreateLightHistory({ lightSize.Width, lightSize.Height });
+		const Rdn::RGImage light = graph.ImportImage("Table light", m_LightHistory[m_LightIndex].get());
+		const Rdn::RGImage lightPrevious = m_LightValid ? graph.ImportImage("Table light previous", m_LightHistory[1 - m_LightIndex].get()) : lightNow;
+		screenPass("Table light resolve", m_LightResolve, light, { { 1, lightNow }, { 2, lightPrevious } });
+		m_LightIndex = 1 - m_LightIndex;
+		m_LightValid = true;
 		m_Light = light;
 
 		m_PreviousCamera = camera;

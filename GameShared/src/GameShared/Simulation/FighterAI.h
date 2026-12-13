@@ -41,6 +41,8 @@ namespace Game
 	void StrikeFighter(World& world, Entity entity, Enemy& enemy, const HitInfo& hit, int32_t damage);
 	void BreakFighterGuard(Enemy& enemy);
 	void StaggerFighter(Enemy& enemy, float seconds);
+	void BreakFighter(Enemy& enemy, float seconds);
+	void StartHeart(Enemy& enemy, int32_t maxHealth, Vec2 position);
 	void UpdateEnemyTraits(Enemy& enemy, float dt);
 	void EmpowerAllies(World& world, float dt);
 	int32_t ShieldEnemy(World& world, Entity entity, Enemy& enemy, int32_t amount, Element damages, uint32_t attacker, uint8_t ability);

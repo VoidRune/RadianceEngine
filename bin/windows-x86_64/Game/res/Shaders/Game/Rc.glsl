@@ -185,8 +185,3 @@ float ProbeTent(vec3 position, vec2 coordinate, float spacing)
 	vec2 d = abs(DomainCoordinate(position) + 0.5 - coordinate) / spacing;
 	return max(1.0 - d.x, 0.0) * max(1.0 - d.y, 0.0);
 }
-
-vec3 EnvironmentRadiance(vec3 direction)
-{
-	return OpenSkyRadiance(Rc.Sky.rgb, Rc.Ground.rgb, direction, 8.0, Rc.ToSun.xyz, Rc.SkyGlow);
-}

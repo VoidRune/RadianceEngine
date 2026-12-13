@@ -29,6 +29,7 @@ layout(push_constant) uniform VoidConstants
 const uint VoidSingularity = 0u;
 const uint VoidDisk = 1u;
 const uint VoidShock = 2u;
+const uint VoidOrbit = 3u;
 
 const uint RibbonTendril = 0u;
 const uint RibbonStream = 1u;

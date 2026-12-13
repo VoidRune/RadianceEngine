@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace Game
 {
@@ -144,6 +145,7 @@ namespace Game
 		ObsidianBlades,
 		Prism,
 		Ashling,
+		Eclipse,
 		Count,
 	};
 
@@ -172,16 +174,23 @@ namespace Game
 		float GetCapHeight(UiFont font) const { return m_CapHeights[size_t(font)]; }
 		const AtlasIcon& GetIcon(UiIcon icon) const { return m_Atlas.Icons[size_t(icon)]; }
 		const UiImageRegion& GetImage(UiImage image) const { return m_Images[size_t(image)]; }
+		const UiImageRegion* FindArt(CardId card) const { return Art(m_CardArt[size_t(card)]); }
+		const UiImageRegion* FindArt(AbilityId ability) const { return Art(m_SpellArt[size_t(ability)]); }
 		uint32_t GetAtlasTexture() const { return m_AtlasTexture; }
 		float GetDistanceRange() const { return m_Atlas.DistanceRange; }
 
 	private:
 		bool LoadImages(UiRenderer& renderer, std::string& error);
+		void LoadArt(UiRenderer& renderer);
+		const UiImageRegion* Art(int16_t index) const { return index >= 0 ? &m_Art[size_t(index)] : nullptr; }
 
 		VectorAtlas m_Atlas;
 		uint32_t m_AtlasTexture = 0;
 		std::array<float, size_t(UiFont::Count)> m_CapHeights{};
 		std::array<UiImageRegion, size_t(UiImage::Count)> m_Images{};
+		std::vector<UiImageRegion> m_Art;
+		std::array<int16_t, size_t(CardId::Count)> m_CardArt{};
+		std::array<int16_t, size_t(AbilityId::Count)> m_SpellArt{};
 	};
 
 	UiIcon IconFor(AbilityId ability);

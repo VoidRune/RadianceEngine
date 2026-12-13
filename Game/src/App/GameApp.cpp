@@ -183,13 +183,15 @@ namespace Game
 				m_Settings.ShowControls = value == "1";
 			else if (key == "Gpu")
 				m_GraphicsGpu = value;
-			else if (GraphicsTier tier{}; key == "GraphicsTier" && ParseName(value, GraphicsTierNames, tier))
+			else if (GraphicsTier tier{}; key == "Graphics" && ParseName(value, GraphicsTierNames, tier))
 				m_GraphicsTier = tier;
+			else if (size_t legacy = 0; key == "GraphicsTier" && ParseName(value, LegacyGraphicsTierNames, legacy))
+				m_LegacyGraphicsTier = legacy;
 		}
-		if (!grass && m_GraphicsTier)
-			m_Settings.Grass = GraphicsPresets[size_t(*m_GraphicsTier)].Grass;
-		if (!antiAliasing && m_GraphicsTier)
-			m_Settings.Aa = GraphicsPresets[size_t(*m_GraphicsTier)].Aa;
+		if (!grass && m_LegacyGraphicsTier && !m_GraphicsTier)
+			m_Settings.Grass = LegacyGraphicsPresets[*m_LegacyGraphicsTier].Grass;
+		if (!antiAliasing && m_LegacyGraphicsTier && !m_GraphicsTier)
+			m_Settings.Aa = LegacyGraphicsPresets[*m_LegacyGraphicsTier].Aa;
 		if (!displayMode && legacyFullscreen)
 			m_Settings.Display.Mode = Rdn::DisplayMode::Borderless;
 	}
@@ -252,7 +254,7 @@ namespace Game
 		if (!m_GraphicsGpu.empty())
 			file << "Gpu=" << m_GraphicsGpu << "\n";
 		if (m_GraphicsTier)
-			file << "GraphicsTier=" << GraphicsTierNames[size_t(*m_GraphicsTier)] << "\n";
+			file << "Graphics=" << GraphicsTierNames[size_t(*m_GraphicsTier)] << "\n";
 		file.close();
 		std::error_code error;
 		if (file)
@@ -295,14 +297,19 @@ namespace Game
 			m_Settings.Muted = true;
 		m_Settings.Leviathan = options.Leviathan;
 		m_Settings.ShotCamera = options.ShotCamera;
+		m_Settings.ShotRelative = options.ShotRelative;
+		m_Settings.ArtStage = options.ArtStage;
 		m_Settings.Distortion = options.Distortion;
 		m_Settings.Trails = options.Trails;
 		m_Settings.DistortionStage = options.DistortionStage;
 		m_Settings.GrassStage = options.GrassStage;
 		m_Settings.FireStage = options.FireStage;
 		m_Settings.EmoteStage = options.EmoteStage;
-		m_Settings.SwordStage = options.SwordStage;
+		m_Settings.BasicStage = options.BasicStage;
+		m_Settings.RiftStage = options.RiftStage;
 		m_Settings.ShadeStage = options.ShadeStage;
+		m_Settings.GateStage = options.GateStage;
+		m_Settings.OpenPanel = options.OpenPanel;
 		m_Settings.ShadeStageUnseen = options.ShadeStageUnseen;
 		m_Settings.AshlingStage = options.AshlingStage;
 		m_Settings.ChronoStage = options.ChronoStage;
@@ -310,6 +317,7 @@ namespace Game
 		m_Settings.StartMode = options.StartMode;
 		m_Settings.Rules = options.Rules;
 		m_Settings.Run = options.Run;
+		m_Settings.Shore = options.Shore;
 		m_ScreenshotPath = options.ScreenshotPath;
 		m_ScreenshotFrames = std::max(options.ScreenshotFrames, 1u);
 		m_ScreenshotBurst = std::max(options.ScreenshotBurst, 1u);
@@ -356,10 +364,12 @@ namespace Game
 		deviceConfig.EnableValidation = options.Validation;
 		m_Device = std::make_unique<Rdn::Device>(deviceConfig);
 		const Rdn::DeviceProperties& gpu = m_Device->GetProperties();
-		m_RecommendedGraphics = RecommendGraphics(gpu);
-		RDN_LOG("{} is {} with {} MB of device memory, recommended graphics tier {}", gpu.Name, gpu.Discrete ? "a discrete GPU" : gpu.Integrated ? "an integrated GPU" : "not a GPU",
-			gpu.DeviceLocalMemory >> 20, GraphicsTierNames[size_t(m_RecommendedGraphics)]);
-		if (m_Settings.SaveProfiles && m_GraphicsGpu != gpu.Name)
+		m_GpuRating = RateGpu(gpu);
+		m_RecommendedGraphics = TierForScore(m_GpuRating.Score);
+		RDN_LOG("{} is {} with {} MB of device memory and {} shader units, scored {} from its {}{}, recommended graphics tier {}", gpu.Name,
+			gpu.Discrete ? "a discrete GPU" : gpu.Integrated ? "an integrated GPU" : "not a GPU", gpu.DeviceLocalMemory >> 20, gpu.ShaderUnits, m_GpuRating.Score,
+			GpuRatingSourceNames[size_t(m_GpuRating.Source)], m_GpuRating.Laptop ? " as a laptop part" : "", GraphicsTierNames[size_t(m_RecommendedGraphics)]);
+		if (m_Settings.SaveProfiles && (m_GraphicsGpu != gpu.Name || !m_GraphicsTier))
 			AdoptGraphicsTier();
 		if (options.Vsync)
 			m_Settings.Vsync = *options.Vsync;
@@ -419,7 +429,7 @@ namespace Game
 		m_Ui = std::make_unique<Ui>(*m_UiAssets, *m_Window);
 		m_Ui->SetUserScale(float(m_Settings.UiScale) / 100.0f);
 		m_Performance = std::make_unique<PerformanceWindow>();
-		m_MenuBackdrop = std::make_unique<MenuBackdrop>(*m_Device, *m_Allocator, m_PresentQueue->GetSurfaceFormat());
+		m_MenuBackdrop = std::make_unique<MenuBackdrop>(*m_Device, *m_Allocator, m_PresentQueue->GetSurfaceFormat(), options.MenuGrains);
 		if (options.MenuSeed)
 			m_MenuBackdrop->SetSeed(*options.MenuSeed);
 		if (options.MenuPalette >= 0)
@@ -437,7 +447,11 @@ namespace Game
 		const bool session = options.LightingTest || options.HostPort || options.JoinAddress;
 		if (options.Splash.value_or(!session && m_ScreenshotPath.empty()))
 		{
-			m_Loading = std::async(std::launch::async, &GameApp::LoadWorld, std::ref(*m_Device), std::ref(*m_Allocator), m_PresentQueue->GetSurfaceFormat());
+			m_Loading = std::async(std::launch::async, [&device = *m_Device, &allocator = *m_Allocator, format = m_PresentQueue->GetSurfaceFormat()]
+			{
+				LowerThreadPriority();
+				return LoadWorld(device, allocator, format);
+			});
 			m_State = std::make_unique<SplashState>(*this);
 		}
 		else
@@ -482,7 +496,7 @@ namespace Game
 		m_WorldRenderer->SetGrassQuality(m_Settings.Grass);
 		m_WorldRenderer->SetRenderScale(float(m_Settings.RenderScale) / 100.0f);
 		m_WorldRenderer->SetAntiAliasing(m_Settings.Aa);
-		m_WorldRenderer->SetLakeFullResolution(m_RecommendedGraphics != GraphicsTier::Low);
+		m_WorldRenderer->SetLakeFullResolution(m_RecommendedGraphics != GraphicsTier::Minimum);
 		PostProcess& post = m_WorldRenderer->GetPost();
 		post.Brightness = m_Settings.Brightness;
 		if (m_Launch.Tonemap)
@@ -519,7 +533,10 @@ namespace Game
 			config.Address = m_Settings.JoinAddress;
 			config.Map = m_Settings.Map;
 			config.StartMode = m_Settings.StartMode;
+			config.Shore = m_Settings.Shore;
 			config.Profile = LoadCharacter(m_Settings.PlayerName, m_Launch.NewCharacter);
+			if (m_Launch.Basic)
+				config.Profile.Basic = *m_Launch.Basic;
 			if (m_Launch.WornOutfit)
 				config.Profile.Style.Body = *m_Launch.WornOutfit;
 			if (m_Launch.CastFocus)
@@ -611,7 +628,7 @@ namespace Game
 			m_WorldRenderer->SetGrassQuality(m_Settings.Grass);
 			m_WorldRenderer->SetRenderScale(float(m_Settings.RenderScale) / 100.0f);
 			m_WorldRenderer->SetAntiAliasing(m_Settings.Aa);
-			m_WorldRenderer->SetLakeFullResolution(m_RecommendedGraphics != GraphicsTier::Low);
+			m_WorldRenderer->SetLakeFullResolution(m_RecommendedGraphics != GraphicsTier::Minimum);
 			m_WorldRenderer->GetPost().Brightness = m_Settings.Brightness;
 		}
 		m_Ui->SetUserScale(float(m_Settings.UiScale) / 100.0f);
@@ -656,7 +673,7 @@ namespace Game
 		ui.SetLayer(UiLayer::Overlay);
 		UiDrawList& draw = ui.Draw();
 		const UiRect screen = ui.GetScreen();
-		draw.Veil(screen, 0.8f);
+		draw.Veil(screen, 1.0f);
 		ui.Block(screen);
 		const UiRect panel = UiRect::Centered(screen.Center(), { 520.0f, 214.0f });
 		ui.Panel(panel, 16.0f);
@@ -732,8 +749,8 @@ namespace Game
 
 	void GameApp::AdoptGraphicsTier()
 	{
-		const GraphicsPreset previous = m_GraphicsTier ? GraphicsPresets[size_t(*m_GraphicsTier)] : GraphicsPreset{};
-		const GraphicsPreset& next = GraphicsPresets[size_t(m_RecommendedGraphics)];
+		const GraphicsPreset previous = m_GraphicsTier ? RecommendPreset(*m_GraphicsTier, GetDisplayPixels()) : m_LegacyGraphicsTier ? LegacyGraphicsPresets[*m_LegacyGraphicsTier] : GraphicsPreset{};
+		const GraphicsPreset next = GetRecommendedPreset();
 		if (m_Settings.Shadows == previous.Shadows)
 			m_Settings.Shadows = next.Shadows;
 		if (m_Settings.Gi == previous.Gi)
@@ -756,13 +773,30 @@ namespace Game
 		m_GraphicsTier = m_RecommendedGraphics;
 		m_PreferencesDirty = true;
 		m_PreferencesDelay = 0.0f;
-		RDN_LOG("Graphics for this GPU: indirect light {}, shadows {}, frame cap {}, render scale {}%, anti-aliasing {}", GiQualityNames[size_t(m_Settings.Gi)], ShadowQualityNames[size_t(m_Settings.Shadows)], m_Settings.FrameCap, m_Settings.RenderScale,
+		m_LegacyGraphicsTier.reset();
+		RDN_LOG("Graphics for this GPU: dynamic lighting {}, shadows {}, frame cap {}, render scale {}%, anti-aliasing {}", GiQualityNames[size_t(m_Settings.Gi)], ShadowQualityNames[size_t(m_Settings.Shadows)], m_Settings.FrameCap, m_Settings.RenderScale,
 			AntiAliasingNames[size_t(m_Settings.Aa)]);
+	}
+
+	uint64_t GameApp::GetDisplayPixels()
+	{
+		const Rdn::VideoMode& chosen = m_Settings.Display.Resolution;
+		if (m_Settings.Display.Mode == Rdn::DisplayMode::Fullscreen && chosen.Width > 0)
+			return uint64_t(chosen.Width) * chosen.Height;
+		const std::vector<Rdn::MonitorInfo>& monitors = GetMonitors();
+		if (const uint32_t index = m_Window->GetMonitorIndex(); index < monitors.size())
+			return uint64_t(monitors[index].Current.Width) * monitors[index].Current.Height;
+		return uint64_t(m_Window->Width()) * m_Window->Height();
+	}
+
+	GraphicsPreset GameApp::GetRecommendedPreset()
+	{
+		return RecommendPreset(m_RecommendedGraphics, GetDisplayPixels());
 	}
 
 	void GameApp::ApplyRecommendedGraphics()
 	{
-		const GraphicsPreset& preset = GraphicsPresets[size_t(m_RecommendedGraphics)];
+		const GraphicsPreset preset = GetRecommendedPreset();
 		m_Settings.Shadows = preset.Shadows;
 		m_Settings.Gi = preset.Gi;
 		m_Settings.FrameCap = preset.FrameCap;

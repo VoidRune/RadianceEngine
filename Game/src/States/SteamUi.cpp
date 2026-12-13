@@ -89,6 +89,10 @@ namespace Game
 			presence.Token = "#Status_Hub";
 			presence.Status = "In the Sun's Cradle";
 			break;
+		case GameMode::Tutorial:
+			presence.Token = "#Status_Tutorial";
+			presence.Status = "Waking up on the shore";
+			break;
 		case GameMode::Brawl:
 			presence.Map = map;
 			if (m_Client.IsSpectating())

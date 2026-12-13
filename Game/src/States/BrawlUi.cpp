@@ -92,12 +92,25 @@ namespace Game
 		constexpr const char* BotLevelNames[] = { "Easy", "Normal", "Hard" };
 		constexpr const char* ArenaNames[] = { "Random", "Molten Heart", "Frozen Lake", "Sky Observatory", "Storm Peak" };
 		constexpr const char* GateTabs[] = { "Match", "Custom", "Teams" };
+		enum GateMode { GateMasters, GateBrawl, GateTests };
+		struct GateModeCard
+		{
+			UiIcon Icon;
+			const char* Title;
+			const char* Text;
+		};
+		constexpr GateModeCard GateModes[] = {
+			{ UiIcon::MagicPortal, "Master trials", "Duel a master in their domain, alone or with 3 friends" },
+			{ UiIcon::CrossedSwords, "Spellbrawl", "PvP against friends and bots, solo or in teams" },
+		};
+		constexpr uint32_t PathKindColors[] = { 0x9FDCEA, 0xD6BC84, 0xF0868E, 0xF2C978 };
 		constexpr const char* RunOnlyNames[] = { "Every kind", "Quartz", "Jade", "Sapphire", "Ruby", "Amethyst", "Prismatic", "Duelist", "Archer", "Prism Mage", "Geode Brute", "Mirror Moth", "Lens Wisp", "Obelisk" };
 		static_assert(std::size(RunOnlyNames) == std::size(RunOnlyKinds) + 1);
 		constexpr size_t StragglerMarkers = 2;
 		constexpr float StragglerDelay = 25.0f;
 
 		std::string Upper(std::string text);
+		const char* RarityName(CardRarity rarity);
 
 		struct RunItemLook
 		{
@@ -110,17 +123,24 @@ namespace Game
 			uint32_t Rarity = 0;
 		};
 
-		constexpr UiIcon SigilIcons[] = { UiIcon::EarthCrack, UiIcon::Whirlwind, UiIcon::Teleport, UiIcon::MeteorImpact, UiIcon::ArrowCluster, UiIcon::Hourglass, UiIcon::Gems, UiIcon::Sparkles, UiIcon::SkullCrossedBones, UiIcon::Crown, UiIcon::Dodge, UiIcon::HeartPlus, UiIcon::Sprint, UiIcon::Fireball };
-		static_assert(std::size(SigilIcons) == size_t(SigilId::Count));
-		constexpr UiIcon CurseIcons[] = { UiIcon::Drop, UiIcon::Backpack, UiIcon::Dodge, UiIcon::Hourglass };
-		static_assert(std::size(CurseIcons) == size_t(CurseId::Count));
+		constexpr UiIcon BoonIcons[] = {
+			UiIcon::ArrowCluster, UiIcon::ThornedArrow, UiIcon::StrikingArrows, UiIcon::OnTarget, UiIcon::SplitArrows, UiIcon::StarSwirl, UiIcon::Fireball,
+			UiIcon::Hand, UiIcon::Droplets, UiIcon::Hourglass, UiIcon::PotionBall, UiIcon::EchoRipples, UiIcon::FizzingFlask, UiIcon::PsychicWaves, UiIcon::Stopwatch,
+			UiIcon::FireSpellCast, UiIcon::Sunbeams, UiIcon::FireRing, UiIcon::MeteorImpact, UiIcon::Sparkles, UiIcon::Heartburn,
+			UiIcon::Snowflake, UiIcon::FrozenBlock, UiIcon::Shard, UiIcon::IceSpear, UiIcon::FrozenOrb,
+			UiIcon::LightningArc, UiIcon::ArcingBolt, UiIcon::LightningHelix, UiIcon::PowerLightning, UiIcon::Crown,
+			UiIcon::Biceps, UiIcon::Crosshair, UiIcon::Aura, UiIcon::Cycle, UiIcon::SkullCrack, UiIcon::Vortex, UiIcon::Prism, UiIcon::UnstableOrb,
+			UiIcon::BleedingHeart, UiIcon::HeartPlus, UiIcon::CheckedShield, UiIcon::HeartDrop, UiIcon::MagicSwirl, UiIcon::MagicPortal,
+			UiIcon::StrikingArrows, UiIcon::Crosshair, UiIcon::ArrowCluster,
+		};
+		static_assert(std::size(BoonIcons) == size_t(BoonId::Count));
+		constexpr uint32_t BoonFamilyColors[] = { 0xFFB45E, 0x7FA8FF, 0xFF7A3D, 0x8FD8FF, 0xB89CFF, 0xE58CFF, 0x7FE08F };
+		static_assert(std::size(BoonFamilyColors) == size_t(BoonFamily::Count));
+		constexpr const char* RomanStacks[] = { "", "I", "II", "III" };
 		constexpr UiIcon ServiceIcons[] = { UiIcon::Healing, UiIcon::Sparkles, UiIcon::Padlock };
 		static_assert(std::size(ServiceIcons) == size_t(ServiceId::Count));
-		constexpr uint32_t SigilColor = 0x7FD8FF;
-		constexpr uint32_t DuoColor = 0xFFD36B;
-		constexpr uint32_t CurseColor = 0xE0485A;
 		constexpr uint32_t ServiceColor = 0xB9C2D8;
-		constexpr UiIcon RuneIcons[] = { UiIcon::ArrowCluster, UiIcon::ThornedArrow, UiIcon::Cycle, UiIcon::Aura, UiIcon::BurningEmbers, UiIcon::Stopwatch, UiIcon::SplitArrows, UiIcon::OnTarget, UiIcon::EchoRipples, UiIcon::ArcingBolt, UiIcon::StarSwirl, UiIcon::PsychicWaves, UiIcon::FireRing };
+		constexpr UiIcon RuneIcons[] = { UiIcon::ArrowCluster, UiIcon::ThornedArrow, UiIcon::Cycle, UiIcon::Aura, UiIcon::BurningEmbers, UiIcon::Stopwatch, UiIcon::SplitArrows, UiIcon::OnTarget, UiIcon::EchoRipples, UiIcon::ArcingBolt, UiIcon::StarSwirl, UiIcon::PsychicWaves, UiIcon::FireRing, UiIcon::MeteorImpact, UiIcon::LightningHelix, UiIcon::Dodge, UiIcon::Cog, UiIcon::StrikingArrows, UiIcon::Sunbeams };
 		static_assert(std::size(RuneIcons) == size_t(RuneId::Count));
 		constexpr uint32_t RuneColor = 0x6FE3C4;
 		constexpr uint32_t TriggerRuneColor = 0xFFB45E;
@@ -135,6 +155,16 @@ namespace Game
 			return RuneIcons[std::min<size_t>(size_t(rune), std::size(RuneIcons) - 1)];
 		}
 
+		UiColor BoonTone(BoonId boon)
+		{
+			return Hex(BoonFamilyColors[size_t(GetBoon(boon).Family)]);
+		}
+
+		UiIcon BoonIcon(BoonId boon)
+		{
+			return BoonIcons[std::min<size_t>(size_t(boon), std::size(BoonIcons) - 1)];
+		}
+
 		std::string UpperCase(std::string text)
 		{
 			for (char& letter : text)
@@ -142,7 +172,7 @@ namespace Game
 			return text;
 		}
 
-		RunItemLook ItemLookOf(const RunCard& card)
+		RunItemLook ItemLookOf(const RunCard& card, PathMask path)
 		{
 			switch (card.Kind)
 			{
@@ -151,20 +181,11 @@ namespace Game
 				const RuneDef& rune = GetRune(card.Rune());
 				return { rune.Name, rune.Text, rune.Kind == RuneKind::Trigger ? "TRIGGER RUNE" : "RUNE", "FITS " + UpperCase(rune.Needs), RuneTone(rune.Id), RuneIcon(rune.Id), rune.Rarity >= CardRarity::Rare ? 1u : 0u };
 			}
-			case RunCardKind::Sigil:
+			case RunCardKind::Boon:
 			{
-				const SigilDef& sigil = GetSigil(SigilId(card.Id));
-				return { sigil.Name, sigil.Text, "SIGIL", *sigil.Twice ? std::string("SLOT 1 + LEFTMOST: ") + sigil.Twice : std::string("ORDERS YOUR SIGILS"), Hex(SigilColor), SigilIcons[std::min<size_t>(card.Id, std::size(SigilIcons) - 1)], 1 };
-			}
-			case RunCardKind::Duo:
-			{
-				const DuoDef& duo = GetDuo(DuoId(card.Id));
-				return { duo.Name, duo.Text, "DUO", Upper(GetAbility(duo.First).Name) + " + " + Upper(GetAbility(duo.Second).Name), Hex(DuoColor), IconFor(duo.First), 2 };
-			}
-			case RunCardKind::Curse:
-			{
-				const CurseDef& curse = GetCurse(CurseId(card.Id));
-				return { curse.Name, curse.Text, "CURSED", "CLEANSE AT A SHRINE", Hex(CurseColor), CurseIcons[std::min<size_t>(card.Id, std::size(CurseIcons) - 1)], 0 };
+				const BoonDef& boon = GetBoon(card.Boon());
+				const std::string family = UpperCase(BoonFamilyNames[size_t(boon.Family)]);
+				return { boon.Name, BoonText(boon.Id, path), UpperCase(RarityName(boon.Rarity)) + " BOON", boon.Stack > 1 ? family + "  \xC2\xB7  STACKS TO " + std::to_string(boon.Stack) : family, BoonTone(boon.Id), BoonIcon(boon.Id), uint32_t(boon.Rarity) };
 			}
 			case RunCardKind::Service:
 			{
@@ -174,6 +195,19 @@ namespace Game
 			default:
 				return { "", "", "", "", Theme::Faint, UiIcon::Emerald, 0 };
 			}
+		}
+
+		void DescribeBoon(UiTooltip& tooltip, BoonId id, uint8_t held, PathMask path)
+		{
+			const BoonDef& def = GetBoon(id);
+			const UiColor tone = BoonTone(id);
+			tooltip.Accent = tone;
+			tooltip.Header(def.Stack > 1 && held > 0 ? std::string(def.Name) + " " + RomanStacks[std::min<size_t>(held, std::size(RomanStacks) - 1)] : std::string(def.Name), Lighten(tone, 0.25f), std::nullopt, BoonIcon(id));
+			tooltip.Muted(std::string(RarityName(def.Rarity)) + " " + BoonFamilyNames[size_t(def.Family)] + " boon");
+			tooltip.Space();
+			tooltip.Text(BoonText(id, path));
+			if (def.Stack > 1)
+				tooltip.Separator().Pair("Stacks", std::to_string(held) + " of " + std::to_string(def.Stack));
 		}
 		constexpr const char* RunAffixNames[] = { "None", "Hasted", "Warded", "Splitting", "Volatile", "Vampiric", "Reflective", "Random" };
 		static_assert(std::size(RunAffixNames) == size_t(RandomAffix) + 1);
@@ -356,20 +390,28 @@ namespace Game
 			const AbilityDef& def = GetAbility(id);
 			const auto scaled = [scale](float damage) { return int(std::lround(damage * scale)); };
 			const int base = scaled(float(def.BrawlDamage));
+			if (const ComboDef* combo = FindCombo(id))
+			{
+				const int second = scaled(float(GetAbility(combo->Steps[1]).BrawlDamage));
+				const int finisher = scaled(float(GetAbility(ComboFinisher(id)).BrawlDamage));
+				return Format("%d, %d, then %d", base, second, finisher);
+			}
 			switch (id)
 			{
-			case AbilityId::Firebomb:
-				return Format("%d, then %d on the skip", base, scaled(float(GetAbility(AbilityId::FirebombSkip).BrawlDamage)));
+			case AbilityId::Eclipse:
+				return Format("%d per arc, then %d in the core or %d around it", scaled(float(GetAbility(AbilityId::EclipseSun).BrawlDamage)), base, scaled(float(def.BrawlDamage) * EclipseOuterDamage));
 			case AbilityId::StormStrike:
 				return Format("%d, then %d on the jump", base, scaled(float(GetAbility(AbilityId::StormJump).BrawlDamage)));
-			case AbilityId::CrystalSword:
-				return Format("%d, %d, then %d on the cleave", base, scaled(float(GetAbility(AbilityId::SwordSweep).BrawlDamage)), scaled(float(GetAbility(AbilityId::SwordCleave).BrawlDamage)));
 			case AbilityId::ObsidianBlades:
 				return Format("%d per blade, %d if all %u land", base, base * int(ObsidianVolley), unsigned(ObsidianVolley));
 			case AbilityId::Ashlings:
 				return Format("%d per pounce, %d if all %u land", scaled(float(GetAbility(AbilityId::AshlingDive).BrawlDamage)), scaled(float(GetAbility(AbilityId::AshlingDive).BrawlDamage * AshlingBrood)), unsigned(AshlingBrood));
 			case AbilityId::FrostSpear:
-				return Format("%d tapped, up to %d charged, %d burst", base, scaled(float(SpearFullDamage)), scaled(float(SpearBurstDamage)));
+				return Format("%d tapped, up to %d charged, %d burst", scaled(float(SpearTapDamage)), scaled(float(SpearFullDamage)), scaled(float(SpearBurstDamage)));
+			case AbilityId::FrostRift:
+				return Format("%d, or %d from the tall spikes at the far end", base, scaled(float(def.BrawlDamage) * RiftTipScale));
+			case AbilityId::DarkBolt:
+				return Format("%d from the core, %d per tick inside the ring", base, scaled(float(GetAbility(AbilityId::DarkField).BrawlDamage)));
 			case AbilityId::PurpleFireball:
 				return Format("%d tapped, up to %d charged, to everyone in the blast", base, scaled(float(FireballFullDamage)));
 			default:
@@ -383,7 +425,7 @@ namespace Game
 			if (def.Kind == AbilityKind::Shield)
 				return Format("Absorbs %.0f, %.0f mana   %.0f s if broken", double(HexShieldDurability), double(def.BrawlMana), double(HexShieldBreakCooldown));
 			const std::string cost = def.BrawlMana > 0.0f ? Format("%.0f mana", double(def.BrawlMana)) : std::string("free");
-			const std::string effect = id == AbilityId::Ashlings ? Format("%u ashlings, %d dmg pounces", unsigned(AshlingBrood), int(GetAbility(AbilityId::AshlingDive).BrawlDamage)) : id == AbilityId::ObsidianBlades ? Format("%d dmg x%u", int(def.BrawlDamage), unsigned(ObsidianVolley)) : def.ChargeTime > 0.0f ? Format("%d-%d dmg", int(def.BrawlDamage), int(ChargedShotOf(def, 1.0f).DamageScale * float(def.BrawlDamage) + 0.5f)) : def.BrawlDamage > 0 ? Format("%d dmg", int(def.BrawlDamage)) : def.Ward > 0.0f ? Format("Holds %.0f", double(DiamondWardDurability)) : std::string("Teleports");
+			const std::string effect = id == AbilityId::Ashlings ? Format("%u ashlings, %d dmg pounces", unsigned(AshlingBrood), int(GetAbility(AbilityId::AshlingDive).BrawlDamage)) : id == AbilityId::ObsidianBlades ? Format("%d dmg x%u", int(def.BrawlDamage), unsigned(ObsidianVolley)) : def.ChargeTime > 0.0f ? Format("%d-%d dmg", int(ChargedShotOf(def, 0.0f).DamageScale * float(def.BrawlDamage) + 0.5f), int(ChargedShotOf(def, 1.0f).DamageScale * float(def.BrawlDamage) + 0.5f)) : def.BrawlDamage > 0 ? Format("%d dmg", int(def.BrawlDamage)) : def.Ward > 0.0f ? Format("Holds %.0f", double(DiamondWardDurability)) : std::string("Teleports");
 			return Format("%s, %s   %g s", effect.c_str(), cost.c_str(), double(def.BrawlCooldown > 0.0f ? def.BrawlCooldown : def.Cooldown));
 		}
 
@@ -445,6 +487,21 @@ namespace Game
 			return card.Kind == CardKind::Upgrade ? WithAlpha(SkillColor(card.Spell)) : CardFrameColor(card);
 		}
 
+		constexpr size_t SpellCount = std::size(BasicSpells) + std::size(BrawlSpellPool);
+
+		AbilityId SpellAt(size_t index)
+		{
+			return index < std::size(BasicSpells) ? BasicSpells[index] : BrawlSpellPool[index - std::size(BasicSpells)];
+		}
+
+		std::optional<uint32_t> EquippedKey(AbilityId basic, const BrawlSpells& spells, AbilityId spell)
+		{
+			if (spell == basic)
+				return 0;
+			const auto slot = std::find(spells.begin(), spells.end(), spell);
+			return slot != spells.end() ? std::optional<uint32_t>(uint32_t(slot - spells.begin()) + 1) : std::nullopt;
+		}
+
 		const char* ActionWord(AbilityId id)
 		{
 			switch (id)
@@ -466,9 +523,13 @@ namespace Game
 			case AbilityId::FrostSpear:
 				return "Charge";
 			case AbilityId::CrystalSword:
-				return "Combo";
-			case AbilityId::Firebomb:
-				return "Lob";
+				return "Melee";
+			case AbilityId::FrostRift:
+				return "Ground wave";
+			case AbilityId::DarkBolt:
+				return "Rolling orb";
+			case AbilityId::Eclipse:
+				return "Twin arcs";
 			case AbilityId::ObsidianBlades:
 				return "Volley";
 			case AbilityId::StormStrike:
@@ -507,7 +568,7 @@ namespace Game
 			const CardDef& card = GetCard(id);
 			const UiColor color = CardFrameColor(card);
 			tooltip.Accent = WithAlpha(color, 0.85f);
-			tooltip.Header(card.Name, color, std::nullopt, IconFor(id));
+			tooltip.Header(card.Name, color, id);
 			tooltip.Space(2.0f).Text(card.Description, Theme::Text, 15.0f).Space(4.0f);
 			if (card.Tags != 0)
 				tooltip.Pair("Tags", TagNames(card.Tags));
@@ -556,7 +617,7 @@ namespace Game
 			if (def.BrawlDamage > 0)
 				pair("Damage", SpellDamage(id, run ? run->DamageScale : 1.0f));
 			if (!run)
-				pair("Mana", def.BrawlMana > 0.0f ? Format("%.0f", double(def.BrawlMana)) : std::string("free"));
+				pair("Mana", FindCombo(id) ? Format("%.0f, %.0f, then %.0f", double(def.BrawlMana), double(GetAbility(FindCombo(id)->Steps[1]).BrawlMana), double(GetAbility(ComboFinisher(id)).BrawlMana)) : def.BrawlMana > 0.0f ? Format("%.0f", double(def.BrawlMana)) : std::string("free"));
 			const float shove = DamagePushScale;
 			if (id == AbilityId::PurpleFireball)
 			{
@@ -580,6 +641,7 @@ namespace Game
 				pair("Full charge", Format("%.1f s, pierces %u rivals", double(def.ChargeTime), unsigned(SpearFullPierce)));
 				pair("Hold longer", Format("it flies at full power after %.0f s", double(ChargeHoldSeconds)));
 				pair("Burst", Format("%.1f around where it stops, shove %.1f", double(SpearBurstRadius), double(SpearBurstPush * shove)));
+				pair("Pinned", Format("%.1f s frozen if it drives them into a wall within %.0f", double(SpearPinSeconds), double(SpearPinReach)));
 			}
 			else if (id == AbilityId::GlacialNova)
 			{
@@ -593,16 +655,37 @@ namespace Game
 				pair("Shove", Format("%.1f", double(def.Push * shove)));
 			else if (def.Push < 0.0f)
 				pair("Pull", "through the center");
-			if (id == AbilityId::CrystalSword)
+			if (const ComboDef* combo = FindCombo(id))
+				pair("Combo", Format("hold or tap for three casts, up to %.1f s apart. A dodge or another spell doesn't end it", double(combo->Window)));
+			if (id == AbilityId::EmberBolt)
+			{
+				pair("Fireball", Format("the third cast: larger, shove %.1f", double(GetAbility(AbilityId::EmberFlare).Push * shove)));
+			}
+			else if (id == AbilityId::FrostRift)
+			{
+				const float scale = run ? run->DamageScale : 1.0f;
+				pair("Reach", Format("%.0f, opening to %.1f wide", double(RiftReach), double(2.0f * RiftWide)));
+				pair("Slows", Format("by %.0f%% for %.1f s", double((1.0f - RimeMoveScale) * 100.0f), double(RiftRime)));
+				pair("Standing spikes", Format("last %.1f s. Your next rift shatters them for %d", double(RiftStand), int(std::lround(float(GetAbility(AbilityId::RiftShatter).BrawlDamage) * scale))));
+			}
+			else if (id == AbilityId::DarkBolt)
+			{
+				pair("Range", Format("%.1f. It passes through everyone and never stops", double(def.ProjectileRange)));
+				pair("Ring", Format("%.1f across, hits every %.2f s and slows by %.0f%%", double(2.0f * GetAbility(AbilityId::DarkField).ImpactRadius), double(DarkFieldStep), double((1.0f - RimeMoveScale) * 100.0f)));
+			}
+			else if (id == AbilityId::CrystalSword)
 			{
 				const AbilityDef& cleave = GetAbility(AbilityId::SwordCleave);
-				pair("Press again", Format("within %.1f s: sweep back, then an overhead cleave", double(SwordWindow)));
 				pair("Lunge", Format("up to %.1f toward the cursor, %.1f on the cleave", double(def.Lunge), double(cleave.Lunge)));
 				pair("Reach", Format("%.1f in a wide arc, %.1f on the cleave", double(def.Lunge + def.Reach), double(cleave.Lunge + cleave.Reach)));
 				pair("Cleave", Format("shove %.1f along a narrow line", double(cleave.Push * shove)));
 			}
-			else if (id == AbilityId::Firebomb)
-				pair("Skips", Format("%.1f further, shove %.1f", double(FirebombSkipDistance), double(GetAbility(AbilityId::FirebombSkip).Push * shove)));
+			else if (id == AbilityId::Eclipse)
+			{
+				pair("Bursts", Format("%.1f s after the cast up close, %.1f s at full range", double(EclipseSpan(EclipseNearest)), double(EclipseSpan(def.Range))));
+				pair("Size", Format("core %.1f across, light %.1f across", double(2.0f * def.ImpactRadius * EclipseCore), double(2.0f * def.ImpactRadius)));
+				pair("Stun", Format("%.2f s in the core", double(PvpStunDuration(def.Stun))));
+			}
 			else if (id == AbilityId::StormStrike)
 				pair("Jumps", Format("once, up to %.1f", double(GetAbility(AbilityId::StormJump).Range)));
 			else if (id == AbilityId::Ashlings)
@@ -622,11 +705,11 @@ namespace Game
 				pair("Steer", Format("%.1f s after you pick the spot", double(def.CastTime)));
 				pair("Spike", Format("%.1f long, skewers every rival on it", double(def.Reach)));
 			}
-			if (def.Kind == AbilityKind::Projectile && def.ChargeTime <= 0.0f)
+			if (def.Kind == AbilityKind::Projectile && def.ChargeTime <= 0.0f && id != AbilityId::DarkBolt)
 				pair("Range", Format("%.1f", double(def.ProjectileRange)));
-			else if (def.Kind == AbilityKind::Ground || def.Kind == AbilityKind::Dash)
+			else if ((def.Kind == AbilityKind::Ground && id != AbilityId::FrostRift) || def.Kind == AbilityKind::Dash)
 				pair("Range", Format("%.1f", double(def.Range)));
-			else if (def.Reach > 0.0f && id != AbilityId::CrystalSword)
+			else if (def.Reach > 0.0f && id != AbilityId::CrystalSword && id != AbilityId::FrostRift)
 				pair("Reach", Format("%.1f", double(def.Reach)));
 			if (def.Chain > 0)
 				pair("Jumps", std::to_string(def.Chain));
@@ -643,7 +726,7 @@ namespace Game
 			const AbilityDef& def = GetAbility(id);
 			const UiColor color = WithAlpha(SkillColor(id));
 			tooltip.Accent = WithAlpha(color, 0.85f);
-			tooltip.Header(def.Name, color, std::nullopt, IconFor(id));
+			tooltip.Header(def.Name, color, id);
 			tooltip.Space(2.0f).Text(def.Description, Theme::Text, 15.0f).Space(4.0f);
 			tooltip.Pair("Role", ActionWord(id));
 			const SpellSheet sheet = SpellStats(id, run);
@@ -655,11 +738,29 @@ namespace Game
 
 		CardTag SpellSchool(AbilityId id)
 		{
-			const TagMask tags = SpellTags(id);
-			for (size_t tag = 0; tag < size_t(CardTag::Count); tag++)
-				if (tags & TagBit(CardTag(tag)))
-					return CardTag(tag);
-			return CardTag::Fire;
+			switch (id)
+			{
+			case AbilityId::FrostSpear:
+			case AbilityId::GlacialNova:
+			case AbilityId::FrostRift:
+				return CardTag::Frost;
+			case AbilityId::ArcLightning:
+			case AbilityId::StormStrike:
+				return CardTag::Storm;
+			case AbilityId::ObsidianBlades:
+			case AbilityId::GravityWell:
+			case AbilityId::Warp:
+			case AbilityId::DarkBolt:
+				return CardTag::Mana;
+			case AbilityId::CrystalSword:
+				return CardTag::Blood;
+			case AbilityId::EarthSpike:
+			case AbilityId::DiamondWard:
+			case AbilityId::HexShield:
+				return CardTag::Guard;
+			default:
+				return CardTag::Fire;
+			}
 		}
 	}
 
@@ -1485,7 +1586,8 @@ namespace Game
 		tagStyle.Tracking = apex || forbidden ? 4.0f : 1.8f;
 		const std::string tag = card.Kind == CardKind::Upgrade ? "UPGRADE  \xC2\xB7  " + Upper(GetAbility(card.Spell).Name) : forbidden ? std::string("FORBIDDEN") : apex ? std::string("APEX") : aspect ? std::string("ASPECT") : std::string("WILD CARD");
 		draw.TextAligned(tagRect, tag, tagStyle, { 0.5f, 0.5f });
-		draw.Icon(IconFor(id), iconRect, { .Color = WithAlpha(Lighten(tint, 0.55f), fade), .ColorBottom = WithAlpha(tint, fade), .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f * fade), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f * fade), .GlowColor = WithAlpha(tint, (apex || legendary || forbidden ? 0.35f : 0.18f) * fade) });
+		if (!draw.Art(id, UiRect::Centered(iconRect.Center(), glm::vec2(iconSize * 1.36f - 5.0f)), { .Tier = ArtTierFor(card.Rarity), .Mask = ArtMask::Circle, .Tint = WithAlpha(UiColor(1.0f), fade), .Accent = WithAlpha(rarity, 1.0f), .Hover = lift, .Mouse = ui.GetMouse(), .Seed = float(id) * 0.6180339f }))
+			draw.Icon(IconFor(id), iconRect, { .Color = WithAlpha(Lighten(tint, 0.55f), fade), .ColorBottom = WithAlpha(tint, fade), .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f * fade), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f * fade), .GlowColor = WithAlpha(tint, (apex || legendary || forbidden ? 0.35f : 0.18f) * fade) });
 		body.CutTop(iconSize + 22.0f);
 		TextStyle nameStyle = Theme::Title(small ? 17.0f : 21.0f);
 		nameStyle.Color = WithAlpha(Theme::Text, fade);
@@ -1519,14 +1621,10 @@ namespace Game
 			nameStyle.ColorBottom = WithAlpha(Lighten(rarity, 0.45f), fade);
 			nameStyle.GlowColor = WithAlpha(rarity, 0.3f * fade);
 		}
-		const bool run = m_Client.GetSession().Mode == GameMode::Shardfall;
-		const RunLoadout& held = m_Client.GetLocalPlayer().Run;
-		const uint8_t stack = run && IsStackable(id) ? StackOf(held.Cards, held.Second, held.Third, id) : uint8_t(0);
-		constexpr const char* StackNames[] = { "", " II", " III" };
-		draw.TextAligned(body.CutTop(small ? 22.0f : 28.0f), std::string(card.Name) + (stack > 0 && stack < MaxCardStack ? StackNames[stack] : ""), nameStyle, { 0.5f, 0.5f });
+		draw.TextAligned(body.CutTop(small ? 22.0f : 28.0f), card.Name, nameStyle, { 0.5f, 0.5f });
 		body.CutTop(small ? 4.0f : 8.0f);
 		const UiRect footer = body.CutBottom(18.0f);
-		draw.TextWrapped(body, run ? RunCardDescription(id) : card.Description, Theme::Body(small ? 12.0f : 14.5f, WithAlpha(Theme::Muted, fade)), 0.5f, 1.05f);
+		draw.TextWrapped(body, card.Description, Theme::Body(small ? 12.0f : 14.5f, WithAlpha(Theme::Muted, fade)), 0.5f, 1.05f);
 		TextStyle footStyle = Theme::Bold(11.5f, WithAlpha(rarity, 0.9f * fade));
 		footStyle.Tracking = 1.4f;
 		if (taken)
@@ -1584,9 +1682,40 @@ namespace Game
 			const UiColor rarity = apex ? WithAlpha(ApexColor(m_Time)) : CardFrameColor(card);
 			const UiColor tint = apex ? rarity : CardTint(card);
 			draw.Rect(tile, { .Fill = Theme::SlotTop, .FillBottom = Theme::SlotBottom, .Border = WithAlpha(rarity, apex ? 1.0f : 0.85f), .BorderWidth = apex || card.Rarity == CardRarity::Forbidden ? 1.8f : 1.2f, .Glow = WithAlpha(rarity, apex || card.Rarity == CardRarity::Forbidden ? 0.35f : 0.0f), .GlowSize = 10.0f, .Chamfer = 6.0f });
-			draw.Icon(IconFor(card.Id), tile.Shrink(size * 0.17f), { .Color = Lighten(tint, 0.5f), .ColorBottom = tint, .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
+			if (!draw.Art(card.Id, tile.Shrink(2.0f), { .Tier = ArtTierFor(card.Rarity), .Chamfer = 5.0f, .Accent = WithAlpha(rarity, 1.0f), .Seed = float(card.Id) * 0.6180339f }))
+				draw.Icon(IconFor(card.Id), tile.Shrink(size * 0.17f), { .Color = Lighten(tint, 0.5f), .ColorBottom = tint, .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
 			if (ui.Interact(Ui::MakeId("ownedcard", uint64_t(card.Id) + uint64_t(size * 1000.0f)), tile).Hovered)
 				DescribeCard(ui.Tooltip(), card.Id);
+		}
+	}
+
+	void SessionState::DrawBoonRow(UiRect area, const BoonStacks& boons, float size, const char* empty)
+	{
+		Ui& ui = m_App.GetUi();
+		UiDrawList& draw = ui.Draw();
+		const size_t count = size_t(std::count_if(boons.begin(), boons.end(), [](uint8_t stack) { return stack > 0; }));
+		if (count == 0)
+		{
+			if (empty)
+				draw.TextAligned(area, empty, Theme::Body(13.5f, Theme::Faint), { 0.0f, 0.5f });
+			return;
+		}
+		size = std::max(std::min(size, (area.W + 6.0f) / float(count) - 6.0f), 16.0f);
+		for (const BoonDef& boon : Boons)
+		{
+			const uint8_t held = StackOf(boons, boon.Id);
+			if (held == 0 || area.W < size)
+				continue;
+			const UiRect tile = UiRect::Centered({ area.X + size * 0.5f, area.Center().y }, { size, size });
+			area.CutLeft(size + 6.0f);
+			const UiColor tone = BoonTone(boon.Id);
+			const UiColor frame = boon.Rarity == CardRarity::Legendary ? Theme::GoldLight : boon.Rarity == CardRarity::Rare ? Lighten(tone, 0.3f) : WithAlpha(tone, 0.7f);
+			draw.Rect(tile, { .Fill = Theme::SlotTop, .FillBottom = Theme::SlotBottom, .Border = frame, .BorderWidth = boon.Rarity == CardRarity::Common ? 1.2f : 1.8f, .Glow = WithAlpha(frame, boon.Rarity == CardRarity::Legendary ? 0.35f : 0.0f), .GlowSize = 10.0f, .Chamfer = 6.0f });
+			draw.Icon(BoonIcon(boon.Id), tile.Shrink(size * 0.17f), { .Color = Lighten(tone, 0.5f), .ColorBottom = tone, .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
+			if (held > 1)
+				draw.TextAligned(tile.Shrink(2.0f, 1.0f), std::to_string(held), Theme::Floating(11.0f, Theme::Text, UiFont::Bold), { 1.0f, 1.0f });
+			if (ui.Interact(Ui::MakeId("ownedboon", uint64_t(boon.Id) + uint64_t(size * 1000.0f)), tile).Hovered)
+				DescribeBoon(ui.Tooltip(), boon.Id, held, m_Client.GetLocalPlayer().Run.Path);
 		}
 	}
 
@@ -1604,37 +1733,43 @@ namespace Game
 		UiRect content = area.Shrink(16.0f, 10.0f);
 		TextStyle labelStyle = Theme::Bold(12.0f, Theme::Muted);
 		labelStyle.Tracking = 1.6f;
-		draw.TextAligned(content.CutTop(16.0f), m_SelectedSpell ? "NOW CLICK A KEY BELOW, OR DRAG THE SPELL ONTO IT" : "SPELLBOOK  \xC2\xB7  DRAG A SPELL ONTO RMB, Q OR R BELOW", labelStyle, { 0.5f, 0.5f });
+		draw.TextAligned(content.CutTop(16.0f), m_SelectedSpell ? std::string("NOW CLICK A KEY BELOW, OR DRAG THE SPELL ONTO IT") : "SPELLBOOK  \xC2\xB7  DRAG A SPELL ONTO ITS KEY BELOW. BASIC SPELLS GO ON " + Upper(SlotKey(0)), labelStyle, { 0.5f, 0.5f });
 		content.CutTop(8.0f);
 		constexpr float Gap = 10.0f;
-		const float count = float(std::size(BrawlSpellPool));
-		const float size = std::min({ content.H, 58.0f, (content.W - (count - 1.0f) * Gap) / count });
-		const float total = float(std::size(BrawlSpellPool)) * size + float(std::size(BrawlSpellPool) - 1) * Gap;
-		float x = content.Center().x - total * 0.5f;
-		for (size_t i = 0; i < std::size(BrawlSpellPool); i++)
+		constexpr float Divide = 18.0f;
+		const float count = float(SpellCount);
+		const float size = std::min({ content.H, 58.0f, (content.W - Divide - (count - 1.0f) * Gap) / count });
+		float x = content.Center().x - (count * size + (count - 1.0f) * Gap + Divide) * 0.5f;
+		for (size_t i = 0; i < SpellCount; i++)
 		{
-			const AbilityId spell = BrawlSpellPool[i];
+			const AbilityId spell = SpellAt(i);
+			if (i == std::size(BasicSpells))
+			{
+				draw.Rect({ x + (Divide - Gap) * 0.5f, content.Y + 4.0f, 1.0f, size - 8.0f }, { .Fill = WithAlpha(Theme::Edge, 0.6f) });
+				x += Divide;
+			}
 			const UiRect tile{ x, content.Y, size, size };
 			x += size + Gap;
 			const UiId id = Ui::MakeId("stripspell", i);
 			const UiInteraction interaction = ui.Interact(id, tile);
 			ui.OfferDrag(id, SpellPayload, int(spell));
-			const auto equipped = std::find(spells.begin(), spells.end(), spell);
-			const bool owned = equipped != spells.end();
+			const std::optional<uint32_t> key = EquippedKey(m_Client.GetPreferredBasic(), spells, spell);
+			const bool owned = key.has_value();
 			const bool selected = m_SelectedSpell == spell;
 			const float hover = ui.Animate(id, interaction.Hovered || selected);
 			if (interaction.Clicked)
 				m_SelectedSpell = selected ? std::nullopt : std::optional<AbilityId>(spell);
 			const UiColor color = WithAlpha(SkillColor(spell));
 			draw.Rect(tile.Translate({ 0.0f, -3.0f * hover }), { .Fill = Theme::SlotTop, .FillBottom = Theme::SlotBottom, .Border = selected ? Theme::Astral : WithAlpha(color, owned ? 0.95f : 0.45f + 0.4f * hover), .BorderWidth = selected ? 2.2f : 1.3f, .Glow = WithAlpha(color, owned ? 0.18f : 0.08f * hover), .GlowSize = 12.0f, .Chamfer = 9.0f });
-			draw.Icon(IconFor(spell), tile.Translate({ 0.0f, -3.0f * hover }).Shrink(size * 0.16f), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
+			if (!draw.Art(spell, tile.Translate({ 0.0f, -3.0f * hover }).Shrink(2.0f), { .Chamfer = 7.5f, .Saturation = owned ? 1.0f : 0.75f, .Hover = hover }))
+				draw.Icon(IconFor(spell), tile.Translate({ 0.0f, -3.0f * hover }).Shrink(size * 0.16f), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
 			if (owned)
 			{
-				const std::string key = SlotKey(uint32_t(equipped - spells.begin()) + 1);
+				const std::string label = SlotKey(*key);
 				const TextStyle keyStyle = Theme::Bold(10.5f, Theme::GoldLight);
-				const UiRect badge{ tile.Right() - draw.MeasureWidth(key, keyStyle) - 12.0f, tile.Bottom() - 15.0f, draw.MeasureWidth(key, keyStyle) + 9.0f, 14.0f };
+				const UiRect badge{ tile.Right() - draw.MeasureWidth(label, keyStyle) - 12.0f, tile.Bottom() - 15.0f, draw.MeasureWidth(label, keyStyle) + 9.0f, 14.0f };
 				draw.Rect(badge, { .Fill = Rgba(0.08f, 0.06f, 0.02f, 0.94f), .Border = WithAlpha(Theme::Gold, 0.9f), .BorderWidth = 1.0f, .Chamfer = 3.0f });
-				draw.TextAligned(badge, key, keyStyle, { 0.5f, 0.5f });
+				draw.TextAligned(badge, label, keyStyle, { 0.5f, 0.5f });
 			}
 			if (interaction.Hovered && !ui.GetDrag())
 				DescribeSpell(ui.Tooltip(), spell);
@@ -1652,11 +1787,12 @@ namespace Game
 			spell = spells[size_t(*moved)];
 		else if (clicked && m_SelectedSpell)
 			spell = m_SelectedSpell;
-		if (!spell || slot >= BrawlSlots)
+		if (!spell || slot > BrawlSlots || (slot == 0 && !IsBasic(*spell)))
 			return false;
-		if (spells[slot] != *spell)
+		const AbilityId held = IsBasic(*spell) ? m_Client.GetPreferredBasic() : spells[slot - 1];
+		if (held != *spell)
 		{
-			m_Client.PreferSpell(slot, *spell);
+			m_Client.PreferSpell(slot > 0 ? slot - 1 : 0, *spell);
 			m_App.GetGameAudio().PlayUi(Cue::UiConfirm, 0.7f);
 		}
 		m_SelectedSpell.reset();
@@ -1673,9 +1809,10 @@ namespace Game
 	{
 		Ui& ui = m_App.GetUi();
 		const UiPayload* drag = ui.GetDrag();
-		if (!drag || (drag->Type != SpellPayload && drag->Type != KeyPayload))
+		if (!drag || (drag->Type != SpellPayload && drag->Type != KeyPayload && drag->Type != RunSlotPayload))
 			return;
-		const AbilityId spell = drag->Type == SpellPayload ? AbilityId(drag->Value) : m_Client.GetPreferredSpells()[size_t(std::clamp(drag->Value, 0, int(BrawlSlots) - 1))];
+		const AbilityId spell = drag->Type == SpellPayload ? AbilityId(drag->Value) : drag->Type == RunSlotPayload ? m_Client.GetTraits().Skills[size_t(std::clamp(drag->Value, 0, int(AbilitySlots) - 1))].Ability : m_Client.GetPreferredSpells()[size_t(std::clamp(drag->Value, 0, int(BrawlSlots) - 1))];
+		const UiLayer layer = ui.GetLayer();
 		const UiColor color = WithAlpha(SkillColor(spell));
 		ui.SetLayer(UiLayer::Overlay);
 		UiDrawList& draw = ui.Draw();
@@ -1683,7 +1820,7 @@ namespace Game
 		draw.Shadow(ghost, 12.0f, 16.0f, WithAlpha(color, 0.45f), { 0.0f, 4.0f });
 		draw.Rect(ghost, { .Fill = Theme::SlotTop, .FillBottom = Theme::SlotBottom, .Border = Theme::Astral, .BorderWidth = 2.0f, .Chamfer = 9.0f });
 		draw.Icon(IconFor(spell), ghost.Shrink(9.0f), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f) });
-		ui.SetLayer(UiLayer::Windows);
+		ui.SetLayer(layer);
 	}
 
 	void SessionState::DrawBrawlLoadout()
@@ -1878,7 +2015,7 @@ namespace Game
 			TextStyle label = Theme::Bold(12.0f, Theme::Gold);
 			label.Tracking = 1.6f;
 			draw.TextAligned(text.CutTop(18.0f), "RANDOM SPELLS", label, { 0.0f, 0.5f });
-			draw.TextWrapped(text, "Everyone gets three new spells when each round starts, bots included. Your spellbook comes back after the match.", Theme::Body(14.5f, Theme::Text));
+			draw.TextWrapped(text, "Everyone gets three new spells when each round starts, bots included. You keep your basic spell. Your spellbook comes back after the match.", Theme::Body(14.5f, Theme::Text));
 			return;
 		}
 		DrawSpellStrip(strip);
@@ -1897,15 +2034,13 @@ namespace Game
 			const UiRect rect = area.CutLeft(SlotWidth);
 			area.CutLeft(SlotGap);
 			const bool basic = slot == 0;
-			const AbilityId spell = basic ? BrawlBasic : spells[slot - 1];
+			const AbilityId spell = basic ? m_Client.GetPreferredBasic() : spells[slot - 1];
 			const UiId id = Ui::MakeId("book.slot", slot);
 			const UiInteraction interaction = ui.Interact(id, rect);
-			const bool target = !basic && drag && (drag->Type == SpellPayload || drag->Type == KeyPayload) && rect.Contains(ui.GetMouse());
+			const bool target = drag && (drag->Type == SpellPayload ? IsBasic(AbilityId(drag->Value)) == basic : drag->Type == KeyPayload && !basic) && rect.Contains(ui.GetMouse());
 			if (!basic)
-			{
 				ui.OfferDrag(id, KeyPayload, int(slot - 1));
-				AcceptSpellDrop(rect, slot - 1, false);
-			}
+			AcceptSpellDrop(rect, slot, false);
 			if (interaction.Pressed && m_BookSpell != spell)
 			{
 				m_BookSpell = spell;
@@ -1914,11 +2049,12 @@ namespace Game
 			const bool viewed = m_BookSpell == spell;
 			const UiColor color = WithAlpha(SkillColor(spell));
 			ui.Card(rect, ui.Animate(id, interaction.Hovered || target || viewed), ui.Animate(id ^ 1u, target || viewed), target ? Theme::Astral : color);
-			draw.Icon(IconFor(spell), UiRect::Centered({ rect.X + 34.0f, rect.Center().y }, glm::vec2(42.0f)), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
+			if (!draw.Art(spell, UiRect::Centered({ rect.X + 34.0f, rect.Center().y }, glm::vec2(42.0f)), { .Chamfer = 7.0f }))
+				draw.Icon(IconFor(spell), UiRect::Centered({ rect.X + 34.0f, rect.Center().y }, glm::vec2(42.0f)), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
 			const std::string key = SlotKey(basic ? 0u : uint32_t(slot));
-			TextStyle keyStyle = Theme::Bold(11.5f, basic ? Theme::Muted : Theme::Gold);
+			TextStyle keyStyle = Theme::Bold(11.5f, Theme::Gold);
 			keyStyle.Tracking = 1.4f;
-			draw.TextAligned({ rect.X + 66.0f, rect.Y + 12.0f, rect.W - 74.0f, 16.0f }, basic ? key + "  \xC2\xB7  ALWAYS" : key, keyStyle, { 0.0f, 0.5f });
+			draw.TextAligned({ rect.X + 66.0f, rect.Y + 12.0f, rect.W - 74.0f, 16.0f }, basic ? key + "  \xC2\xB7  BASIC" : key, keyStyle, { 0.0f, 0.5f });
 			draw.TextFit({ rect.X + 66.0f, rect.Y + 30.0f, rect.W - 74.0f, 24.0f }, GetAbility(spell).Name, Theme::Bold(16.5f, viewed ? Theme::GoldLight : Theme::Text));
 		}
 		draw.TextWrapped(area.Shrink(10.0f, 8.0f), "Pick a spell from the list to read about it. Drag it onto a key, or equip it from its page.", Theme::Body(14.0f, Theme::Muted));
@@ -1930,63 +2066,61 @@ namespace Game
 		UiDrawList& draw = ui.Draw();
 		constexpr float RowHeight = 58.0f;
 		constexpr float RowGap = 6.0f;
-		constexpr size_t Count = std::size(BrawlSpellPool) + 1;
-		const auto spellAt = [](size_t index) { return index == 0 ? BrawlBasic : BrawlSpellPool[index - 1]; };
 		const UiId scrollId = Ui::MakeId("book.list");
 		if (const int step = Rdn::Input::IsKeyPressed(Rdn::KeyCode::Down) ? 1 : Rdn::Input::IsKeyPressed(Rdn::KeyCode::Up) ? -1 : 0; step != 0 && !m_App.UiWantsKeyboard())
 		{
 			size_t index = 0;
-			for (size_t i = 0; i < Count; i++)
-				if (spellAt(i) == m_BookSpell)
+			for (size_t i = 0; i < SpellCount; i++)
+				if (SpellAt(i) == m_BookSpell)
 					index = i;
-			index = size_t(std::clamp(int(index) + step, 0, int(Count) - 1));
-			if (spellAt(index) != m_BookSpell)
+			index = size_t(std::clamp(int(index) + step, 0, int(SpellCount) - 1));
+			if (SpellAt(index) != m_BookSpell)
 				m_App.GetGameAudio().PlayUi(Cue::UiClick, 0.6f);
-			m_BookSpell = spellAt(index);
+			m_BookSpell = SpellAt(index);
 			const float top = float(index) * (RowHeight + RowGap);
 			ui.ScrollTo(scrollId, top, top + RowHeight, area.H);
 		}
-		const float scroll = ui.Scroll(scrollId, area, float(Count) * (RowHeight + RowGap) - RowGap);
+		const float scroll = ui.Scroll(scrollId, area, float(SpellCount) * (RowHeight + RowGap) - RowGap);
 		draw.PushClip(area);
-		for (size_t i = 0; i < Count; i++)
+		for (size_t i = 0; i < SpellCount; i++)
 		{
 			const UiRect row{ area.X, area.Y + float(i) * (RowHeight + RowGap) - scroll, area.W - 16.0f, RowHeight };
 			if (row.Bottom() < area.Y || row.Y > area.Bottom())
 				continue;
-			const AbilityId spell = spellAt(i);
-			const bool basic = i == 0;
+			const AbilityId spell = SpellAt(i);
+			const bool basic = IsBasic(spell);
 			const UiId id = Ui::MakeId("book.row", i);
 			const UiInteraction interaction = ui.Interact(id, row);
-			if (!basic)
-				ui.OfferDrag(id, SpellPayload, int(spell));
+			ui.OfferDrag(id, SpellPayload, int(spell));
 			if (interaction.Pressed && m_BookSpell != spell)
 			{
 				m_BookSpell = spell;
 				m_App.GetGameAudio().PlayUi(Cue::UiClick, 0.6f);
 			}
 			const bool viewed = m_BookSpell == spell;
-			const auto equipped = std::find(spells.begin(), spells.end(), spell);
+			const std::optional<uint32_t> equipped = EquippedKey(m_Client.GetPreferredBasic(), spells, spell);
 			const UiColor color = WithAlpha(SkillColor(spell));
 			ui.Card(row, ui.Animate(id, interaction.Hovered || viewed), ui.Animate(id ^ 1u, viewed), color);
 			const UiRect frame{ row.X + 10.0f, row.Y + 9.0f, 40.0f, 40.0f };
 			draw.Rect(frame, { .Fill = Theme::SlotTop, .FillBottom = Theme::SlotBottom, .Border = WithAlpha(color, viewed ? 0.9f : 0.45f), .BorderWidth = 1.2f, .Chamfer = 7.0f });
-			draw.Icon(IconFor(spell), frame.Shrink(6.0f), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
+			if (!draw.Art(spell, frame.Shrink(1.5f), { .Chamfer = 6.0f }))
+				draw.Icon(IconFor(spell), frame.Shrink(6.0f), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
 
-			const std::string key = basic ? SlotKey(0) : equipped != spells.end() ? SlotKey(uint32_t(equipped - spells.begin()) + 1) : std::string();
+			const std::string key = equipped ? SlotKey(*equipped) : std::string();
 			float textRight = row.Right() - 10.0f;
 			if (!key.empty())
 			{
-				const TextStyle keyStyle = Theme::Bold(11.5f, basic ? Theme::Muted : Theme::GoldLight);
+				const TextStyle keyStyle = Theme::Bold(11.5f, Theme::GoldLight);
 				const float width = draw.MeasureWidth(key, keyStyle) + 12.0f;
 				const UiRect badge{ row.Right() - width - 12.0f, row.Center().y - 8.0f, width, 16.0f };
-				draw.Rect(badge, { .Fill = Rgba(0.08f, 0.06f, 0.02f, 0.94f), .Border = WithAlpha(basic ? Theme::Edge : Theme::Gold, 0.9f), .BorderWidth = 1.0f, .Chamfer = 3.0f });
+				draw.Rect(badge, { .Fill = Rgba(0.08f, 0.06f, 0.02f, 0.94f), .Border = WithAlpha(Theme::Gold, 0.9f), .BorderWidth = 1.0f, .Chamfer = 3.0f });
 				draw.TextAligned(badge, key, keyStyle, { 0.5f, 0.5f });
 				textRight = badge.X - 8.0f;
 			}
 			const float textLeft = row.X + 62.0f;
 			draw.TextFit({ textLeft, row.Y + 8.0f, textRight - textLeft, 22.0f }, GetAbility(spell).Name, Theme::Bold(16.0f, viewed ? Theme::GoldLight : Theme::Text));
 			const TextStyle roleStyle = Theme::Body(13.0f, Theme::Muted);
-			const std::string role = std::string(ActionWord(spell)) + "  \xC2\xB7  ";
+			const std::string role = std::string(basic ? "Basic" : ActionWord(spell)) + "  \xC2\xB7  ";
 			draw.TextAligned({ textLeft, row.Y + 30.0f, textRight - textLeft, 18.0f }, role, roleStyle, { 0.0f, 0.5f });
 			const CardTag school = SpellSchool(spell);
 			const float schoolLeft = textLeft + draw.MeasureWidth(role, roleStyle);
@@ -2001,7 +2135,7 @@ namespace Game
 		UiDrawList& draw = ui.Draw();
 		const AbilityId spell = m_BookSpell;
 		const AbilityDef& def = GetAbility(spell);
-		const bool basic = spell == BrawlBasic;
+		const bool basic = IsBasic(spell);
 		const UiColor color = WithAlpha(SkillColor(spell));
 		draw.Rect(area, { .Fill = Rgba(0.035f, 0.035f, 0.07f, 0.55f), .FillBottom = Rgba(0.02f, 0.02f, 0.04f, 0.7f), .Radius = 2.0f, .Border = WithAlpha(color, 0.35f), .BorderWidth = 1.0f, .Glow = WithAlpha(color, 0.05f), .GlowSize = 18.0f });
 		UiRect content = area.Shrink(24.0f, 20.0f);
@@ -2009,7 +2143,8 @@ namespace Game
 		UiRect header = content.CutTop(72.0f);
 		const UiRect frame = header.CutLeft(72.0f);
 		draw.Rect(frame, { .Fill = Theme::SlotTop, .FillBottom = Theme::SlotBottom, .Border = WithAlpha(color, 0.9f), .BorderWidth = 1.5f, .Glow = WithAlpha(color, 0.22f), .GlowSize = 14.0f, .Chamfer = 10.0f });
-		draw.Icon(IconFor(spell), frame.Shrink(11.0f), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
+		if (!draw.Art(spell, frame.Shrink(2.0f), { .Chamfer = 9.0f }))
+			draw.Icon(IconFor(spell), frame.Shrink(11.0f), { .Color = Lighten(color, 0.5f), .ColorBottom = color, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
 		header.CutLeft(18.0f);
 		TextStyle title = Theme::Title(30.0f);
 		title.Tracking = 1.2f;
@@ -2028,40 +2163,40 @@ namespace Game
 			draw.TextAligned(rect, text, style, { 0.5f, 0.5f });
 		};
 		const CardTag school = SpellSchool(spell);
+		if (basic)
+			chip("BASIC", Theme::AccentLight);
 		chip(Upper(ActionWord(spell)), Theme::AccentLight);
 		chip(Upper(CardTagNames[size_t(school)]), TagColor(school));
-		const auto equipped = std::find(spells.begin(), spells.end(), spell);
-		if (basic)
-			chip("ALWAYS ON " + Upper(SlotKey(0)), Theme::Muted);
-		else if (equipped != spells.end())
-			chip("ON " + Upper(SlotKey(uint32_t(equipped - spells.begin()) + 1)), Theme::Gold);
+		const std::optional<uint32_t> equipped = EquippedKey(m_Client.GetPreferredBasic(), spells, spell);
+		if (equipped)
+			chip("ON " + Upper(SlotKey(*equipped)), Theme::Gold);
 
 		content.CutTop(18.0f);
-		UiRect equip = content.CutTop(basic ? 24.0f : 58.0f);
-		if (basic)
-			draw.TextWrapped(equip, "Every mage casts Ember Bolt with " + SlotKey(0) + ". It can't be swapped out, but cards can still upgrade it.", Theme::Body(14.0f, Theme::Muted));
-		else
+		UiRect equip = content.CutTop(58.0f);
 		{
 			TextStyle label = Theme::Bold(11.5f, Theme::Muted);
 			label.Tracking = 1.5f;
 			draw.TextAligned(equip.CutLeft(84.0f).CutTop(38.0f), "EQUIP TO", label, { 0.0f, 0.5f });
-			for (uint32_t slot = 0; slot < BrawlSlots; slot++)
+			for (uint32_t slot = basic ? 0 : 1; slot <= (basic ? 0 : BrawlSlots); slot++)
 			{
 				UiRect cell = equip.CutLeft(150.0f);
 				equip.CutLeft(10.0f);
-				const bool here = spells[slot] == spell;
-				const std::string text = here ? "On " + SlotKey(slot + 1) : SlotKey(slot + 1);
+				const AbilityId held = basic ? m_Client.GetPreferredBasic() : spells[slot - 1];
+				const bool here = held == spell;
+				const std::string text = here ? "On " + SlotKey(slot) : SlotKey(slot);
 				if (ui.Button(Ui::MakeId("book.equip", slot), cell.CutTop(38.0f), text, here ? ButtonKind::Normal : ButtonKind::Primary, !here, here ? std::optional<UiIcon>(UiIcon::CheckMark) : std::nullopt))
 				{
-					m_Client.PreferSpell(slot, spell);
+					m_Client.PreferSpell(slot > 0 ? slot - 1 : 0, spell);
 					m_App.GetGameAudio().PlayUi(Cue::UiConfirm, 0.7f);
 				}
 				if (!here)
 				{
-					const std::string swap = (equipped != spells.end() ? "swaps with " : "replaces ") + std::string(GetAbility(spells[slot]).Name);
+					const std::string swap = (equipped ? "swaps with " : "replaces ") + std::string(GetAbility(held).Name);
 					draw.TextFit(cell.CutTop(20.0f), swap, Theme::Body(12.5f, Theme::Faint), { 0.5f, 1.0f });
 				}
 			}
+			if (basic)
+				draw.TextWrapped(equip.Shrink(6.0f, 2.0f), "Your basic spell is always with you, in every mode. You pick one of four.", Theme::Body(13.5f, Theme::Muted));
 		}
 		content.CutTop(10.0f);
 		draw.Rect({ content.X, content.Y, content.W * 0.5f, 1.0f }, { .Fill = WithAlpha(Theme::Edge, 0.0f), .FillBottom = WithAlpha(Theme::Edge, 0.5f), .Horizontal = true });
@@ -2147,7 +2282,7 @@ namespace Game
 		UiDrawList& draw = ui.Draw();
 		const BrawlSpells& spells = m_Client.GetPreferredSpells();
 		if (m_BookSpell == AbilityId::Count)
-			m_BookSpell = spells[0];
+			m_BookSpell = m_Client.GetPreferredBasic();
 		content = content.Shrink(6.0f, 4.0f);
 		const UiRect footer = content.CutBottom(20.0f);
 		content.CutBottom(12.0f);
@@ -2382,13 +2517,26 @@ namespace Game
 	{
 		Ui& ui = m_App.GetUi();
 		constexpr float Width = 860.0f;
-		constexpr float Height = 724.0f;
-		const UiRect home{ (ui.GetSize().x - Width) * 0.5f, std::max((ui.GetSize().y - Height) * 0.5f - 66.0f, 12.0f), Width, Height };
+		const float tall = std::min(806.0f, ui.GetSize().y - 24.0f);
+		const float height = m_GateMode == GateMasters ? std::min(580.0f, tall) : tall;
+		const UiRect home{ (ui.GetSize().x - Width) * 0.5f, std::max((ui.GetSize().y - tall) * 0.5f - 66.0f, 12.0f), Width, height };
 		bool open = true;
-		UiRect content = ui.Window(Ui::MakeId("calderagate"), "Caldera Gate", home, &open);
+		UiRect content = ui.Window(Ui::MakeId("calderagate"), "The Gate", home, &open);
 		if (!open)
 		{
 			m_Station.reset();
+			return;
+		}
+		DrawGateModes(content.CutTop(70.0f));
+		content.CutTop(12.0f);
+		if (m_GateMode == GateMasters)
+		{
+			DrawMastersTab(content);
+			return;
+		}
+		if (m_GateMode == GateTests)
+		{
+			DrawShardfallTests(content);
 			return;
 		}
 		TidyBrawlSeats();
@@ -2405,20 +2553,299 @@ namespace Game
 		DrawGateFooter(footer);
 	}
 
-	void SessionState::DrawShardRift()
+	void SessionState::DrawGateModes(UiRect area)
 	{
 		Ui& ui = m_App.GetUi();
 		UiDrawList& draw = ui.Draw();
-		constexpr float Width = 820.0f;
-		constexpr float Height = 650.0f;
-		const UiRect home{ (ui.GetSize().x - Width) * 0.5f, std::max((ui.GetSize().y - Height) * 0.5f - 66.0f, 12.0f), Width, Height };
-		bool open = true;
-		UiRect content = ui.Window(Ui::MakeId("shardrift"), "Shard Rift", home, &open);
-		if (!open)
+		constexpr float Gap = 12.0f;
+		const float width = (area.W - Gap) * 0.5f;
+		for (size_t i = 0; i < std::size(GateModes); i++)
 		{
-			m_Station.reset();
-			return;
+			const GateModeCard& mode = GateModes[i];
+			const UiRect card = area.CutLeft(width);
+			area.CutLeft(Gap);
+			const UiId id = Ui::MakeId("gatemode", i);
+			const UiInteraction interaction = ui.Interact(id, card);
+			if (interaction.Clicked)
+				m_GateMode = int(i);
+			const bool chosen = m_GateMode == int(i);
+			const float hover = ui.Animate(id, interaction.Hovered || chosen);
+			draw.Rect(card, { .Fill = Lighten(Rgba(0.08f, 0.065f, 0.13f, 0.95f), chosen ? 0.07f : 0.03f * hover), .FillBottom = Rgba(0.035f, 0.03f, 0.07f, 0.95f), .Border = WithAlpha(Theme::Accent, chosen ? 1.0f : 0.35f + 0.4f * hover), .BorderWidth = chosen ? 2.0f : 1.2f, .Glow = WithAlpha(Theme::Accent, chosen ? 0.16f : 0.0f), .GlowSize = 12.0f, .Chamfer = 10.0f });
+			UiRect text = card.Shrink(16.0f, 9.0f);
+			const UiRect icon = text.CutLeft(38.0f);
+			text.CutLeft(14.0f);
+			draw.Icon(mode.Icon, UiRect::Centered(icon.Center(), { 34.0f, 34.0f }), { .Color = chosen ? Theme::AccentLight : Theme::Muted, .ColorBottom = chosen ? Theme::Accent : Theme::Faint, .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
+			draw.TextAligned(text.CutTop(22.0f), mode.Title, Theme::Title(20.0f), { 0.0f, 0.5f });
+			draw.TextWrapped(text, mode.Text, Theme::Body(13.0f, chosen ? Theme::Text : Theme::Muted), 0.0f, 1.0f);
 		}
+	}
+
+	void SessionState::DrawMastersTab(UiRect content)
+	{
+		Ui& ui = m_App.GetUi();
+		UiDrawList& draw = ui.Draw();
+		content.CutTop(draw.TextWrapped(content, "Each master hosts a run through their domain. They watch you fight their servants room by room, then meet you in their sanctum. Pick a door after every room; health only comes back at rest altars.", Theme::Body(14.5f, Theme::Text)) + 14.0f);
+		const UiRect footer = content.CutBottom(52.0f);
+		const auto fact = [&](UiRect& text, const char* label, std::string_view value)
+		{
+			UiRect row = text.CutTop(24.0f);
+			TextStyle style = Theme::Bold(12.0f, Theme::Muted);
+			style.Tracking = 1.6f;
+			draw.TextAligned(row.CutLeft(104.0f), label, style, { 0.0f, 0.5f });
+			draw.TextFit(row, value, Theme::Body(14.5f, Theme::Text));
+		};
+		for (size_t i = 1; i < std::size(Masters); i++)
+		{
+			const MasterDef& master = Masters[i];
+			const UiRect card = content.CutTop(214.0f);
+			content.CutTop(10.0f);
+			ui.Panel(card, 12.0f);
+			UiRect text = card.Shrink(22.0f, 16.0f);
+			UiRect head = text.CutTop(34.0f);
+			const TextStyle nameStyle = Theme::Title(27.0f);
+			draw.TextAligned(head.CutLeft(draw.MeasureWidth(master.Name, nameStyle) + 12.0f), master.Name, nameStyle, { 0.0f, 0.5f });
+			draw.TextAligned(head, master.Title, Theme::Body(16.0f, Theme::Muted), { 0.0f, 0.6f });
+			text.CutTop(6.0f);
+			text.CutTop(draw.TextWrapped(text, master.Story, Theme::Body(14.5f, Theme::Text)) + 10.0f);
+			fact(text, "DOMAIN", Format("%s, %s and %s", GetMapDef(master.Zones[0]).Name, GetMapDef(master.Zones[1]).Name, GetMapDef(master.Zones[2]).Name));
+			fact(text, "SANCTUM", Format("The %s, beyond the last door", master.SanctumName));
+			fact(text, "SERVANTS", master.Minions);
+		}
+		UiRect more = content.CutTop(32.0f);
+		if (ui.Button(Ui::MakeId("gatetests"), more.CutRight(190.0f), "Shardfall test runs", ButtonKind::Normal))
+			m_GateMode = GateTests;
+		draw.TextFit(more, "More masters are on their way.", Theme::Body(13.5f, Theme::Faint));
+
+		const RunRules defaults;
+		const uint32_t players = std::max<uint32_t>(uint32_t(m_Client.GetPlayers().size()), 1u);
+		const bool fits = players <= ShardfallMaxPlayers;
+		UiRect bar = footer;
+		const UiRect start = bar.CutRight(260.0f);
+		bar.CutRight(12.0f);
+		const std::string who = fits ? Format("%u of %u seats taken. Everyone here comes along.", unsigned(players), unsigned(ShardfallMaxPlayers)) : Format("%u mages are here, a run takes at most %u.", unsigned(players), unsigned(ShardfallMaxPlayers));
+		draw.TextFit({ bar.X, bar.Y, bar.W - 12.0f, 24.0f }, who, Theme::Body(14.0f, fits ? Theme::Muted : Theme::Danger));
+		if (m_RunRules != defaults)
+			draw.TextFit({ bar.X, bar.Y + 24.0f, bar.W - 12.0f, 22.0f }, "Test settings are on", Theme::Bold(14.0f, Theme::Warning));
+		if (ui.Button(Ui::MakeId("masterstart"), start, "Enter Veyra's domain", ButtonKind::Primary, fits, UiIcon::MagicPortal))
+		{
+			RunRules rules = m_RunRules;
+			rules.Master = MasterId::Veyra;
+			m_Client.StartShardfall(rules);
+			m_Station.reset();
+		}
+	}
+
+	void SessionState::DrawPathTab(UiRect content)
+	{
+		Ui& ui = m_App.GetUi();
+		UiDrawList& draw = ui.Draw();
+		const CharacterProfile& profile = m_Client.GetProfile();
+		const uint32_t points = m_Client.GetPathPoints();
+		const uint8_t preset = profile.PathPreset;
+		const PathMask mask = profile.Paths[preset];
+		const uint32_t spent = uint32_t(std::popcount(mask));
+		UiRect side = content.CutRight(300.0f);
+		content.CutRight(14.0f);
+		const UiRect field = content;
+		draw.Rect(field, { .Fill = Hex(0x0C0A18, 0.95f), .FillBottom = Hex(0x050409, 0.97f), .Border = WithAlpha(Theme::Edge, 0.45f), .BorderWidth = 1.0f, .Chamfer = 14.0f, .Seed = 0.71f, .Stars = 0.7f });
+		const glm::vec2 center = field.Center() + glm::vec2(0.0f, 14.0f);
+		const float reach = std::min(field.W, field.H) * 0.5f - 58.0f;
+		constexpr float Wobble[PathDepth] = { 0.0f, 0.075f, -0.055f, 0.055f, -0.03f, 0.0f };
+		const auto angleOf = [&](uint32_t branch, uint32_t depth) { return -0.5f * Pi + 2.0f * Pi * float(branch) / float(PathBranches) + Wobble[depth] * (branch % 2 == 0 ? 1.0f : -1.0f); };
+		const auto radiusOf = [&](uint32_t depth) { return reach * (0.25f + 0.138f * float(depth)); };
+		const auto polar = [&](float angle, float radius) { return center + glm::vec2(std::cos(angle), std::sin(angle)) * radius; };
+		const auto spot = [&](PathNode node) { return polar(angleOf(PathBranchOf(node), PathDepthOf(node)), radiusOf(PathDepthOf(node))); };
+		const auto curve = [&](glm::vec2 from, glm::vec2 to, float bow, float width, UiColor color, float flow)
+		{
+			const glm::vec2 mid = 0.5f * (from + to);
+			glm::vec2 normal(from.y - to.y, to.x - from.x);
+			if (glm::dot(normal, mid - center) < 0.0f)
+				normal = -normal;
+			const glm::vec2 bend = mid + normal * bow;
+			constexpr uint32_t Steps = 16;
+			glm::vec2 last = from;
+			for (uint32_t i = 1; i <= Steps; i++)
+			{
+				const float t = float(i) / float(Steps);
+				const glm::vec2 point = (1.0f - t) * (1.0f - t) * from + 2.0f * (1.0f - t) * t * bend + t * t * to;
+				draw.Line(last, point, width, color);
+				last = point;
+			}
+			if (flow <= 0.0f)
+				return;
+			for (uint32_t k = 0; k < 2; k++)
+			{
+				const float t = std::fmod(m_Time * 0.35f + float(k) * 0.5f + flow, 1.0f);
+				const glm::vec2 point = (1.0f - t) * (1.0f - t) * from + 2.0f * (1.0f - t) * t * bend + t * t * to;
+				draw.Circle(point, 2.4f, WithAlpha(Theme::GoldLight, 0.85f * std::sin(t * Pi)));
+			}
+		};
+		const auto link = [&](glm::vec2 from, glm::vec2 to, float bow, bool lit, bool half, float flow)
+		{
+			if (lit)
+			{
+				curve(from, to, bow, 7.0f, WithAlpha(Theme::Gold, 0.16f), 0.0f);
+				curve(from, to, bow, 2.6f, WithAlpha(Theme::Gold, 0.9f), flow);
+			}
+			else
+				curve(from, to, bow, half ? 2.0f : 1.4f, half ? WithAlpha(Theme::Accent, 0.45f) : WithAlpha(Theme::Faint, 0.3f), 0.0f);
+		};
+		for (uint32_t branch = 0; branch < PathBranches; branch++)
+		{
+			const PathNode root = PathAt(branch, 0);
+			link(center, spot(root), 0.0f, HasPath(mask, root), true, float(branch) * 0.21f);
+		}
+		for (const PathNodeDef& node : PathNodes)
+		{
+			const PathMask near = PathNeighbours(node.Id);
+			for (uint32_t i = uint32_t(node.Id) + 1; i < uint32_t(PathNode::Count); i++)
+			{
+				const PathNode other = PathNode(i);
+				if (!(near & PathBit(other)))
+					continue;
+				const bool ring = PathDepthOf(node.Id) == PathDepthOf(other);
+				const bool spine = PathBranchOf(node.Id) == PathBranchOf(other);
+				const bool lit = HasPath(mask, node.Id) && HasPath(mask, other);
+				const bool half = HasPath(mask, node.Id) != HasPath(mask, other);
+				const float bow = spine ? (PathDepthOf(node.Id) % 2 == 0 ? 0.12f : -0.12f) : ring ? 0.1f : 0.06f;
+				link(spot(node.Id), spot(other), bow, lit, half, float(i) * 0.137f);
+			}
+		}
+		const float breathe = 0.5f + 0.5f * std::sin(m_Time * 1.6f);
+		draw.Circle(center, 30.0f + 3.0f * breathe, WithAlpha(Theme::Gold, 0.07f + 0.04f * float(spent) / float(PathHold)));
+		draw.Circle(center, 17.0f, Hex(0x1A1430, 0.98f), WithAlpha(Theme::Gold, 0.9f), 1.6f);
+		draw.Diamond(center, 13.0f, WithAlpha(Theme::Gold, 0.35f + 0.25f * breathe), WithAlpha(Theme::GoldLight, 0.9f), 1.0f);
+		for (uint32_t branch = 0; branch < PathBranches; branch++)
+		{
+			const float angle = -0.5f * Pi + 2.0f * Pi * float(branch) / float(PathBranches);
+			const glm::vec2 label = polar(angle, radiusOf(PathDepth - 1) + 66.0f) + glm::vec2(0.0f, std::sin(angle) > 0.3f ? 8.0f : std::sin(angle) < -0.3f ? -6.0f : 0.0f);
+			draw.TextAligned(UiRect::Centered(label, { 180.0f, 20.0f }), Upper(PathBranchDefs[branch].Name), Theme::Caps(13.5f, Theme::AccentLight, 2.4f), { 0.5f, 0.5f });
+			draw.TextAligned(UiRect::Centered(label + glm::vec2(0.0f, 17.0f), { 200.0f, 16.0f }), PathBranchDefs[branch].Engines, Theme::Body(11.5f, Theme::Faint), { 0.5f, 0.5f });
+		}
+		const PathNodeDef* hovered = nullptr;
+		for (const PathNodeDef& node : PathNodes)
+		{
+			const glm::vec2 at = spot(node.Id);
+			const float size = node.Kind == PathKind::Keystone ? 24.0f : node.Kind == PathKind::Pact ? 17.0f : node.Kind == PathKind::Rule ? 14.0f : 11.5f;
+			const bool taken = HasPath(mask, node.Id);
+			const bool open = PathCanTake(mask, node.Id, points);
+			const bool loose = taken && PathCanDrop(mask, node.Id);
+			const UiId id = Ui::MakeId("pathnode", uint32_t(node.Id));
+			const UiInteraction io = ui.Interact(id, UiRect::Centered(at, glm::vec2(size * 2.0f + 8.0f)));
+			const float hover = ui.Animate(id, io.Hovered);
+			const UiColor tone = Hex(PathKindColors[size_t(node.Kind)]);
+			const float pulse = 0.5f + 0.5f * std::sin(m_Time * 3.0f + float(node.Id));
+			const float grow = size * (1.0f + 0.12f * hover);
+			if (taken)
+				draw.Circle(at, grow * 1.9f, WithAlpha(tone, 0.12f + 0.08f * breathe));
+			else if (open)
+				draw.Circle(at, grow * 1.5f, WithAlpha(Theme::Accent, 0.05f + 0.06f * pulse));
+			const UiColor rim = taken ? Lighten(tone, 0.2f) : open ? WithAlpha(Theme::Accent, 0.6f + 0.35f * pulse) : WithAlpha(Theme::Faint, 0.45f + 0.3f * hover);
+			const UiColor fill = taken ? WithAlpha(Darken(tone, 0.35f), 0.96f) : Hex(0x100D1C, 0.97f);
+			if (node.Kind == PathKind::Pact)
+			{
+				draw.Diamond(at, grow * 2.3f, fill, rim, taken ? 2.0f : 1.4f);
+				draw.Diamond(at, grow * 1.0f, taken ? WithAlpha(Lighten(tone, 0.45f), 0.9f) : WithAlpha(tone, 0.22f));
+			}
+			else
+			{
+				draw.Circle(at, grow, fill, rim, taken ? 2.0f : 1.4f);
+				if (node.Kind == PathKind::Keystone)
+					draw.Circle(at, grow * 0.72f, UiColor(0.0f), WithAlpha(tone, taken ? 0.9f : 0.35f), 1.2f);
+				draw.Circle(at, grow * (node.Kind == PathKind::Bias ? 0.38f : 0.45f), taken ? WithAlpha(Lighten(tone, 0.45f), 0.95f) : WithAlpha(tone, open ? 0.35f : 0.15f));
+			}
+			if (io.Hovered)
+				draw.TextAligned(UiRect::Centered(at + glm::vec2(0.0f, grow + 13.0f), { 170.0f, 16.0f }), node.Name, Theme::Floating(12.5f, taken ? Theme::GoldLight : open ? Theme::Text : Theme::Muted, UiFont::Bold), { 0.5f, 0.5f });
+			if (io.Hovered)
+				hovered = &node;
+			if (io.Clicked && loose)
+			{
+				m_Client.SetPath(preset, mask & ~PathBit(node.Id));
+				m_App.GetGameAudio().PlayUi(Cue::UiConfirm, 0.4f, 0.8f);
+			}
+			else if (io.Clicked && open)
+			{
+				m_Client.SetPath(preset, mask | PathBit(node.Id));
+				m_App.GetGameAudio().PlayUi(Cue::UiConfirm, 0.6f, 1.1f);
+			}
+		}
+
+		TextStyle big = Theme::Title(34.0f);
+		big.Color = Theme::GoldLight;
+		big.ColorBottom = Theme::Gold;
+		draw.TextAligned(side.CutTop(22.0f), "THE PATH", Theme::Caps(13.0f, Theme::Muted, 2.4f), { 0.0f, 0.5f });
+		UiRect tally = side.CutTop(44.0f);
+		draw.TextAligned(tally, Format("%u / %u", unsigned(spent), unsigned(points)), big, { 0.0f, 0.5f });
+		draw.TextAligned(tally, spent >= points ? "all points placed" : Format("%u to place", unsigned(points - spent)), Theme::Body(13.5f, spent >= points ? Theme::Success : Theme::Muted), { 1.0f, 0.5f });
+		side.CutTop(10.0f);
+		UiRect bar = side.CutTop(34.0f);
+		const float presetWidth = (bar.W - 2.0f * 6.0f) / float(PathPresets);
+		for (uint8_t i = 0; i < PathPresets; i++)
+		{
+			const UiRect button = bar.CutLeft(presetWidth);
+			bar.CutLeft(6.0f);
+			if (ui.Button(Ui::MakeId("pathpreset", i), button, Format("Path %s", RomanStacks[i + 1]), i == preset ? ButtonKind::Primary : ButtonKind::Normal) && i != preset)
+				m_Client.SetPath(i, PathValid(profile.Paths[i], points) ? profile.Paths[i] : 0);
+		}
+		side.CutTop(8.0f);
+		if (ui.Button(Ui::MakeId("pathclear"), side.CutTop(32.0f), "Clear this path", ButtonKind::Normal, mask != 0))
+			m_Client.SetPath(preset, 0);
+		side.CutTop(14.0f);
+		const UiRect legend = side.CutBottom(118.0f);
+		UiRect card = side;
+		draw.Rect(card, { .Fill = Hex(0x150F28, 0.75f), .FillBottom = Hex(0x07060E, 0.85f), .Border = WithAlpha(hovered ? Hex(PathKindColors[size_t(hovered->Kind)]) : Theme::Edge, 0.6f), .BorderWidth = 1.0f, .Chamfer = 12.0f, .Aether = 0.4f, .Seed = 0.53f });
+		card = card.Shrink(14.0f, 12.0f);
+		if (hovered)
+		{
+			const UiColor tone = Hex(PathKindColors[size_t(hovered->Kind)]);
+			const bool taken = HasPath(mask, hovered->Id);
+			draw.TextAligned(card.CutTop(18.0f), Upper(Format("%s %s", PathBranchDefs[PathBranchOf(hovered->Id)].Name, PathKindNames[size_t(hovered->Kind)])), Theme::Caps(11.5f, tone, 1.8f), { 0.0f, 0.5f });
+			draw.TextAligned(card.CutTop(30.0f), hovered->Name, Theme::Title(22.0f), { 0.0f, 0.5f });
+			card.CutTop(6.0f);
+			card.CutTop(draw.TextWrapped(card, hovered->Text, Theme::Body(14.5f, Theme::Text), 0.0f, 1.1f) + 12.0f);
+			const bool open = PathCanTake(mask, hovered->Id, points);
+			const char* status = taken ? (PathCanDrop(mask, hovered->Id) ? "Taken. Click to take it back." : "Taken. Other nodes hang from it.") : open ? "Click to take it." : spent >= points ? "No points left. Take a node back first." : "Take a linked node first.";
+			draw.TextWrapped(card, status, Theme::Body(13.5f, taken ? Theme::Success : open ? Theme::Gold : Theme::Muted));
+		}
+		else
+		{
+			draw.TextAligned(card.CutTop(26.0f), "Shape your run", Theme::Title(20.0f), { 0.0f, 0.5f });
+			card.CutTop(6.0f);
+			draw.TextWrapped(card, "Start at any node beside the heart and follow the links outward. Neighbouring branches cross at the middle rings and join at the fifth. Hover a node to read it, click to take it or take it back. Changes apply from your next run.", Theme::Body(14.0f, Theme::Muted), 0.0f, 1.1f);
+		}
+		UiRect rows = legend;
+		for (size_t kind = 0; kind < std::size(PathKindNames); kind++)
+		{
+			UiRect row = rows.CutTop(26.0f);
+			const UiColor tone = Hex(PathKindColors[kind]);
+			const glm::vec2 mark{ row.X + 12.0f, row.Center().y };
+			if (PathKind(kind) == PathKind::Pact)
+				draw.Diamond(mark, 17.0f, WithAlpha(Darken(tone, 0.35f), 0.95f), tone, 1.2f);
+			else
+				draw.Circle(mark, PathKind(kind) == PathKind::Keystone ? 9.0f : 7.0f, WithAlpha(Darken(tone, 0.35f), 0.95f), tone, 1.2f);
+			constexpr const char* Meaning[] = { "tilts your offers, small bonus", "adds an effect", "a strength for a cost", "changes how a run plays" };
+			draw.TextAligned({ row.X + 30.0f, row.Y, row.W - 30.0f, row.H }, Format("%s  \xC2\xB7  %s", PathKindNames[kind], Meaning[kind]), Theme::Body(13.0f, Theme::Muted), { 0.0f, 0.5f });
+		}
+	}
+
+	void SessionState::DrawPathWindow()
+	{
+		Ui& ui = m_App.GetUi();
+		const float width = std::min(1180.0f, ui.GetSize().x - 24.0f);
+		const float height = std::min(800.0f, ui.GetSize().y - 24.0f);
+		const UiRect home{ (ui.GetSize().x - width) * 0.5f, std::max((ui.GetSize().y - height) * 0.5f - 66.0f, 12.0f), width, height };
+		bool open = true;
+		const UiRect content = ui.Window(Ui::MakeId("pathwindow"), "The Path", home, &open);
+		if (open)
+			DrawPathTab(content);
+		else
+			m_Station.reset();
+	}
+
+	void SessionState::DrawShardfallTests(UiRect content)
+	{
+		Ui& ui = m_App.GetUi();
+		UiDrawList& draw = ui.Draw();
 		content.CutTop(draw.TextWrapped(content, "Shardfall is a co-op crystal hunt for up to four mages. Each of the three acts is a branching map of rooms: you pick every door, and each door shows what waits behind it. Fight rooms hold sleeping packs of crystal fighters and crawlers, champions fight in phases, and shops, shrines and rest rooms let you shape your build with shards, sigils and duo cards. Spells shove enemies, so knock them into walls and into each other. Each act ends at a guardian. Health never comes back on its own: you heal only at rest altars, at the merchant and when a guardian falls. Spells are free, and mana lets you overcast a spell that is still recharging. Kills spill shards for the merchant, and every cleared room gives the one reward shown on its door.", Theme::Body(14.5f, Theme::Text)) + 12.0f);
 		UiRect strip = content.CutTop(28.0f);
 		const size_t crawlers = size_t(std::count_if(std::begin(RunOnlyKinds), std::end(RunOnlyKinds), [](EntityKind kind) { return IsCrawlerKind(kind); }));
@@ -2519,7 +2946,7 @@ namespace Game
 			const BrawlSpells& spells = m_Client.GetPreferredSpells();
 			for (uint32_t slot = 0; slot <= BrawlSlots; slot++)
 			{
-				const AbilityId spell = slot == 0 ? BrawlBasic : spells[slot - 1];
+				const AbilityId spell = slot == 0 ? m_Client.GetPreferredBasic() : spells[slot - 1];
 				const UiRect icon = icons.CutLeft(40.0f);
 				icons.CutLeft(10.0f);
 				const UiColor color = WithAlpha(SkillColor(spell));
@@ -3083,19 +3510,9 @@ namespace Game
 			return def && def->Damage > 0;
 		}
 
-		std::string RankStep(AbilityId spell, uint8_t rank)
+		std::string RankStep(AbilityId spell, uint8_t)
 		{
-			std::vector<std::string> parts;
-			if (DealsDamage(spell))
-				parts.push_back(Format("+%.0f%% damage", double(RankDamage * 100.0f)));
-			if (rank % 2 == 0)
-				parts.push_back(Format("%.0f%% faster cooldown", double((1.0f - RankCooldown) * 100.0f)));
-			else if (const RankMilestone* milestone = MilestoneAt(spell, rank))
-				parts.push_back(milestone->Text);
-			std::string text;
-			for (size_t i = 0; i < parts.size(); i++)
-				text += (i == 0 ? "" : ", ") + parts[i];
-			return text;
+			return DealsDamage(spell) ? Format("+%.0f%% damage", double(RankDamage * 100.0f)) : std::string();
 		}
 
 		std::string RunCardName(const RunCard& card)
@@ -3106,8 +3523,8 @@ namespace Game
 				return GetAbility(card.Spell()).Name;
 			case RunCardKind::Rank:
 				return std::string(GetAbility(card.Spell()).Name) + " rank up";
-			case RunCardKind::Card:
-				return GetCard(card.Upgrade()).Name;
+			case RunCardKind::Boon:
+				return GetBoon(card.Boon()).Name;
 			case RunCardKind::Rune:
 				return std::string(GetRune(card.Rune()).Name) + " rune";
 			default:
@@ -3119,7 +3536,9 @@ namespace Game
 		{
 			if (card.Kind == RunCardKind::Rune)
 				return RuneIcon(card.Rune());
-			return card.Kind == RunCardKind::Card ? IconFor(card.Upgrade()) : card.Kind == RunCardKind::None ? UiIcon::Hourglass : IconFor(card.Spell());
+			if (card.Kind == RunCardKind::Boon)
+				return BoonIcon(card.Boon());
+			return card.Kind == RunCardKind::None ? UiIcon::Hourglass : IconFor(card.Spell());
 		}
 
 		const char* SpellFormName(AbilityId spell)
@@ -3166,8 +3585,8 @@ namespace Game
 		{
 			if (card.Kind == RunCardKind::Rune)
 				return RuneTone(card.Rune());
-			if (card.Kind == RunCardKind::Card)
-				return CardTint(GetCard(card.Upgrade()));
+			if (card.Kind == RunCardKind::Boon)
+				return BoonTone(card.Boon());
 			if (card.Kind == RunCardKind::None)
 				return Theme::Faint;
 			return WithAlpha(SkillColor(card.Spell()));
@@ -3179,11 +3598,11 @@ namespace Game
 		Ui& ui = m_App.GetUi();
 		UiDrawList& draw = ui.Draw();
 		const UiRect face = rect.Translate({ 0.0f, -8.0f * hover });
-		if (card.Kind == RunCardKind::Card)
-			DrawCardFace(rect, card.Upgrade(), hover, 1.0f, key, false, reveal, 0.0f, 0.0f);
-		else if (card.Kind >= RunCardKind::Sigil)
+		if (card.Kind >= RunCardKind::Boon)
 		{
-			const RunItemLook look = ItemLookOf(card);
+			RunItemLook look = ItemLookOf(card, m_Client.GetLocalPlayer().Run.Path);
+			if (const uint8_t held = card.Kind == RunCardKind::Boon ? StackOf(m_Client.GetLocalPlayer().Run.Boons, card.Boon()) : uint8_t(0); held > 0 && GetBoon(card.Boon()).Stack > 1)
+				look.Name += std::string(" ") + RomanStacks[std::min<size_t>(held + 1u, std::size(RomanStacks) - 1)];
 			const float fade = Smooth(0.0f, 0.35f, reveal);
 			const bool small = face.W < 200.0f;
 			UiRect body = face.Shrink(18.0f, 16.0f);
@@ -3206,7 +3625,7 @@ namespace Game
 			draw.TextWrapped(body, look.Text, Theme::Body(small ? 12.0f : 14.0f, WithAlpha(Theme::Muted, fade)), 0.5f, 1.05f);
 			TextStyle footStyle = Theme::Bold(small ? 10.0f : 11.5f, WithAlpha(look.Color, 0.9f * fade));
 			footStyle.Tracking = 1.4f;
-			draw.TextAligned(footer, look.Footer, footStyle, { 0.5f, 0.5f });
+			draw.TextFit(footer.Shrink(8.0f, 0.0f), look.Footer, footStyle, { 0.5f, 0.5f });
 			if (key)
 			{
 				const UiRect badge{ face.Right() - 32.0f, face.Y + 10.0f, 22.0f, 20.0f };
@@ -3222,7 +3641,7 @@ namespace Game
 			const RunLoadout& loadout = m_Client.GetLocalPlayer().Run;
 			const uint8_t rank = std::clamp<uint8_t>(RankOf(loadout, spell), 1, MaxSpellRank - 1);
 			const UiColor tint = WithAlpha(SkillColor(spell));
-			const bool milestone = !fresh && MilestoneAt(spell, uint8_t(rank + 1)) != nullptr;
+			const bool milestone = false;
 			const UiColor frame = fresh || milestone ? Theme::Gold : tint;
 			UiRect body = face.Shrink(18.0f, 16.0f);
 			const UiRect tagRect = body.CutTop(18.0f);
@@ -3255,7 +3674,7 @@ namespace Game
 			const UiRect footer = body.CutBottom(18.0f);
 			const RunSpellDef* pitch = FindRunSpell(spell);
 			const std::string step = RankStep(spell, uint8_t(rank + 1));
-			const std::string text = fresh ? std::string(pitch && *pitch->Pitch ? pitch->Pitch : def.Description) : small ? std::string(1, char(std::toupper(static_cast<unsigned char>(step[0])))) + step.substr(1) + "." : Format("Rank %s to %s: ", RomanRanks[rank], RomanRanks[rank + 1]) + step + ".";
+			const std::string text = fresh ? std::string(pitch && *pitch->Pitch ? pitch->Pitch : def.Description) : step.empty() ? Format("Rank %s to %s.", RomanRanks[rank], RomanRanks[rank + 1]) : small ? std::string(1, char(std::toupper(static_cast<unsigned char>(step[0])))) + step.substr(1) + "." : Format("Rank %s to %s: ", RomanRanks[rank], RomanRanks[rank + 1]) + step + ".";
 			draw.TextWrapped(body, text, Theme::Body(small ? 12.0f : 14.5f, WithAlpha(Theme::Muted, fade)), 0.5f, 1.05f);
 			TextStyle footStyle = Theme::Bold(small ? 10.0f : 11.5f, WithAlpha(fresh ? Theme::Gold : tint, 0.9f * fade));
 			footStyle.Tracking = 1.4f;
@@ -3283,7 +3702,7 @@ namespace Game
 		UiDrawList& draw = ui.Draw();
 		for (uint32_t slot = 0; slot < AbilitySlots && area.W >= size; slot++)
 		{
-			const AbilityId spell = slot == 0 ? BrawlBasic : loadout.Spells[slot - 1];
+			const AbilityId spell = slot == 0 ? loadout.Basic : loadout.Spells[slot - 1];
 			const UiRect tile = UiRect::Centered({ area.X + size * 0.5f, area.Center().y }, { size, size });
 			area.CutLeft(size + 8.0f);
 			const bool empty = spell == AbilityId::Count;
@@ -3307,6 +3726,45 @@ namespace Game
 		}
 	}
 
+	void SessionState::DrawOfferBadge(const RunLoadout& run)
+	{
+		Ui& ui = m_App.GetUi();
+		UiDrawList& draw = ui.Draw();
+		const glm::vec2 size = ui.GetSize();
+		const float fresh = std::clamp(m_OfferFresh / 2.5f, 0.0f, 1.0f);
+		const float pulse = 0.5f + 0.5f * std::sin(m_Time * 3.2f);
+		const UiRect plate{ size.x - 26.0f - 290.0f, size.y - 186.0f - 74.0f - 10.0f * fresh * fresh, 290.0f, 60.0f };
+		const UiId id = Ui::MakeId("offerbadge");
+		const UiInteraction interaction = ui.Interact(id, plate);
+		const float hover = ui.Animate(id, interaction.Hovered);
+		const UiColor tone = run.Focus == RunCardKind::Rune ? Theme::Astral : Theme::Gold;
+		draw.Rect(plate, { .Fill = Hex(0x1A1330, 0.92f), .FillBottom = Hex(0x09070F, 0.94f), .Border = WithAlpha(tone, 0.55f + 0.3f * pulse + 0.15f * hover), .BorderWidth = 1.4f, .Glow = WithAlpha(tone, 0.12f + 0.12f * pulse + 0.35f * fresh), .GlowSize = 18.0f + 16.0f * fresh, .Chamfer = 12.0f, .Aether = 0.55f, .Seed = 0.61f });
+		UiRect inner = plate;
+		inner.CutLeft(12.0f);
+		const UiRect sigil = inner.CutLeft(40.0f);
+		const glm::vec2 heart = sigil.Center();
+		draw.Diamond(heart, 19.0f + 2.0f * pulse, Rgba(0.08f, 0.05f, 0.14f, 0.95f), WithAlpha(tone, 0.85f), 1.5f);
+		draw.Diamond(heart, 11.0f, WithAlpha(tone, 0.25f + 0.2f * pulse), WithAlpha(Lighten(tone, 0.3f), 0.7f), 1.0f);
+		draw.TextAligned(UiRect::Centered(heart, { 36.0f, 20.0f }), std::to_string(std::max<uint32_t>(run.Offers, 1u)), Theme::Floating(15.0f, Theme::GoldLight, UiFont::Bold), { 0.5f, 0.5f });
+		inner.CutLeft(10.0f);
+		const std::string key = m_App.GetControls().Label(Action::Upgrades);
+		const UiRect cap = UiRect::Centered({ inner.Right() - 26.0f, inner.Center().y }, { std::max(30.0f, draw.MeasureWidth(key, Theme::Bold(14.0f)) + 16.0f), 28.0f });
+		inner.CutRight(cap.W + 20.0f);
+		draw.Rect(cap, { .Fill = Rgba(0.12f, 0.1f, 0.16f, 0.95f), .FillBottom = Rgba(0.05f, 0.04f, 0.07f, 0.95f), .Radius = 5.0f, .Border = WithAlpha(Theme::Edge, 0.9f), .BorderWidth = 1.0f });
+		draw.TextAligned(cap, key, Theme::Bold(14.0f, Theme::GoldLight), { 0.5f, 0.5f });
+		TextStyle head = Theme::Caps(13.0f, Theme::GoldLight, 1.8f);
+		draw.TextAligned(inner.CutTop(inner.H * 0.52f), run.Offers > 1 ? Format("%u UPGRADES READY", unsigned(run.Offers)) : std::string("UPGRADE READY"), head, { 0.0f, 1.0f });
+		const char* what = run.Focus == RunCardKind::Boon ? "Choose a boon" : run.Focus == RunCardKind::Rune ? "Choose a rune" : run.Focus == RunCardKind::Spell ? "Learn a new spell" : run.Focus == RunCardKind::Rank ? "Rank up a spell" : "Choose a card";
+		draw.TextAligned(inner, what, Theme::Body(13.0f, Theme::Muted), { 0.0f, 0.15f });
+		if (interaction.Clicked)
+		{
+			m_OffersOpen = true;
+			m_OfferLock = 0.3f;
+			m_RunReveal = 0.0f;
+			m_App.GetGameAudio().PlayUi(Cue::UiConfirm, 0.6f);
+		}
+	}
+
 	void SessionState::DrawRunOffer()
 	{
 		const GameStatus& status = m_Client.GetStatus();
@@ -3315,29 +3773,54 @@ namespace Game
 		{
 			m_RunPending.reset();
 			m_RunBanishing = false;
+			m_OffersOpen = false;
 			return;
 		}
 		const RunLoadout& run = local.Run;
+		Ui& ui = m_App.GetUi();
+		m_OfferFresh = std::max(m_OfferFresh - ui.GetDeltaTime(), 0.0f);
 		if (!(run.Offer == m_SeenOffer) || run.Offers != m_SeenOffers)
 		{
 			if (run.HasOffer() && !(run.Offer == m_SeenOffer))
 			{
 				m_RunReveal = 0.0f;
-				if (!m_RunPending)
+				if (!m_RunPending && !m_OffersOpen)
+				{
 					m_App.GetGameAudio().PlayUi(Cue::UiNotify, 0.5f);
+					m_OfferFresh = 2.5f;
+				}
 			}
 			m_SeenOffer = run.Offer;
 			m_SeenOffers = run.Offers;
 			m_RunPending.reset();
 			m_RunBanishing = m_RunBanishing && run.Banishes > 0;
 		}
-		if (!run.HasOffer() || m_Paused)
+		if (!run.HasOffer())
+		{
+			m_OffersOpen = false;
 			return;
-		Ui& ui = m_App.GetUi();
+		}
+		if (m_Paused)
+			return;
+		if (!m_App.UiWantsKeyboard() && m_App.GetControls().Pressed(Action::Upgrades))
+		{
+			m_OffersOpen = !m_OffersOpen;
+			m_OfferLock = 0.3f;
+			m_RunReveal = 0.0f;
+			m_RunBanishing = false;
+			m_App.GetGameAudio().PlayUi(Cue::UiConfirm, m_OffersOpen ? 0.6f : 0.35f, m_OffersOpen ? 1.0f : 0.85f);
+		}
+		if (m_App.GetSettings().OpenPanel == 1)
+		{
+			m_OffersOpen = true;
+			m_App.GetSettings().OpenPanel = 0;
+		}
+		if (!m_OffersOpen)
+			return DrawOfferBadge(run);
 		const glm::vec2 size = ui.GetSize();
 		m_RunReveal += ui.GetDeltaTime();
-		const bool modal = status.Run.Paused;
-		const bool ready = !m_RunPending;
+		m_OfferLock = std::max(m_OfferLock - ui.GetDeltaTime(), 0.0f);
+		const bool ready = !m_RunPending && m_OfferLock <= 0.0f;
 		const auto take = [&](uint32_t choice)
 		{
 			const RunCard& card = run.Offer[choice];
@@ -3349,12 +3832,12 @@ namespace Game
 			else
 			{
 				m_Client.PickRunCard(choice);
-				if (card.Kind == RunCardKind::Rune)
+				if (card.Kind == RunCardKind::Rune && run.Offers <= 1)
 				{
 					m_GrimoireOpen = true;
 					m_MerchantOpen = false;
 				}
-				const CardRarity rarity = card.Kind == RunCardKind::Card ? GetCard(card.Upgrade()).Rarity : card.Kind == RunCardKind::Rune ? GetRune(card.Rune()).Rarity : card.Kind == RunCardKind::Spell ? CardRarity::Rare : CardRarity::Common;
+				const CardRarity rarity = card.Kind == RunCardKind::Boon ? GetBoon(card.Boon()).Rarity : card.Kind == RunCardKind::Rune ? GetRune(card.Rune()).Rarity : card.Kind == RunCardKind::Spell ? CardRarity::Rare : CardRarity::Common;
 				m_App.GetGameAudio().PlayUi(PickCue(rarity));
 			}
 			m_RunPending = choice;
@@ -3368,47 +3851,39 @@ namespace Game
 		uint32_t count = 0;
 		for (const RunCard& card : run.Offer)
 			count += card.IsEmpty() ? 0u : 1u;
-		const float cardWidth = modal ? 250.0f : 178.0f;
-		const float cardHeight = modal ? std::clamp(size.y * 0.36f, 250.0f, 330.0f) : 238.0f;
-		const float gap = modal ? 36.0f : 12.0f;
+		const float cardWidth = 250.0f;
+		const float cardHeight = std::clamp(size.y * 0.36f, 250.0f, 330.0f);
+		const float gap = 40.0f;
 		const float rowWidth = float(count) * cardWidth + float(count - 1) * gap;
-		float top = 0.0f;
-		float left = 0.0f;
-		if (modal)
-		{
-			ui.SetLayer(UiLayer::World);
-			ui.Draw().Rect(ui.GetScreen(), { .Fill = Rgba(0.02f, 0.012f, 0.05f, 0.62f), .FillBottom = Rgba(0.02f, 0.012f, 0.05f, 0.72f) });
-			ui.SetLayer(UiLayer::Windows);
-			ui.Block(ui.GetScreen());
-			top = std::max(size.y * 0.5f - cardHeight * 0.5f - 40.0f, 150.0f);
-			left = size.x * 0.5f - rowWidth * 0.5f;
-		}
-		else
-		{
-			top = size.y - 186.0f - cardHeight - 34.0f;
-			left = size.x - rowWidth - 26.0f;
-		}
+		const float open = std::clamp(m_RunReveal / 0.25f, 0.0f, 1.0f);
+		ui.SetLayer(UiLayer::World);
+		ui.Draw().Rect(ui.GetScreen(), { .Fill = Rgba(0.015f, 0.01f, 0.035f, 0.66f * open), .FillBottom = Rgba(0.02f, 0.012f, 0.05f, 0.8f * open) });
+		ui.SetLayer(UiLayer::Windows);
+		ui.Block(ui.GetScreen());
+		const float top = std::max(size.y * 0.5f - cardHeight * 0.5f - 30.0f, 160.0f);
+		const float left = size.x * 0.5f - rowWidth * 0.5f;
 		UiDrawList& draw = ui.Draw();
-		if (modal)
+		const UiRect stage{ left - 46.0f, top - 110.0f, rowWidth + 92.0f, cardHeight + 110.0f + 96.0f };
+		draw.Rect(stage, { .Fill = Hex(0x150F28, 0.55f * open), .FillBottom = Hex(0x06050C, 0.75f * open), .Border = WithAlpha(Theme::Edge, 0.45f * open), .BorderWidth = 1.0f, .Glow = WithAlpha(Theme::Gold, 0.05f * open), .GlowSize = 40.0f, .Chamfer = 22.0f, .Aether = 0.6f, .Seed = 0.29f });
+		TextStyle heading = Theme::Title(30.0f);
+		heading.Tracking = 4.0f;
+		heading.Color = Theme::GoldLight;
+		heading.ColorBottom = Theme::Gold;
+		const std::string title = m_RunBanishing ? std::string("BANISH A CARD") : status.Run.Phase == RunPhase::Respite && run.Offers == 1 ? std::string("THE GUARDIAN'S LEGACY") : run.Focus == RunCardKind::Boon ? std::string("CHOOSE A BOON") : run.Focus == RunCardKind::Rune ? std::string("CHOOSE A RUNE") : run.Focus == RunCardKind::Spell ? std::string("CHOOSE A NEW SPELL") : run.Focus == RunCardKind::Rank ? std::string("RANK UP A SPELL") : std::string("CHOOSE A CARD");
+		const UiRect titleRow{ 0.0f, top - 90.0f, size.x, 40.0f };
+		draw.TextAligned(titleRow, title, heading, { 0.5f, 0.5f });
+		const float titleWidth = draw.MeasureWidth(title, heading);
+		for (const float side : { -1.0f, 1.0f })
 		{
-			TextStyle heading = Theme::Title(30.0f);
-			heading.Tracking = 3.0f;
-			heading.Color = Theme::GoldLight;
-			heading.ColorBottom = Theme::Gold;
-			const std::string title = m_RunBanishing ? std::string("BANISH A CARD") : status.Run.Phase == RunPhase::Respite && run.Offers == 1 ? std::string("THE GUARDIAN'S LEGACY") : run.Focus == RunCardKind::Sigil ? std::string("CHOOSE A SIGIL") : run.Focus == RunCardKind::Rune ? std::string("CHOOSE A RUNE") : run.Focus == RunCardKind::Spell ? std::string("CHOOSE A NEW SPELL") : run.Focus == RunCardKind::Rank ? std::string("RANK UP A SPELL") : std::string("CHOOSE A CARD");
-			draw.TextAligned({ 0.0f, top - 92.0f, size.x, 40.0f }, title, heading, { 0.5f, 0.5f });
-			std::string hint = m_RunBanishing ? "Click a card to remove it from this run for good. A new one takes its place." : "Choose one. Press 1, 2 or 3. The run waits while you choose.";
-			if (run.Offers > 1 && !m_RunBanishing)
-				hint += Format(" %u more after this one.", unsigned(run.Offers - 1));
-			draw.TextAligned({ 0.0f, top - 54.0f, size.x, 22.0f }, hint, Theme::Floating(15.5f, Theme::Text, UiFont::Body), { 0.5f, 0.5f });
+			const glm::vec2 tip(size.x * 0.5f + side * (titleWidth * 0.5f + 26.0f), titleRow.Center().y);
+			draw.Diamond(tip, 6.0f, WithAlpha(Theme::Gold, 0.85f), WithAlpha(Theme::GoldLight, 0.9f), 1.0f);
+			const UiRect wing = side < 0.0f ? UiRect{ tip.x - 150.0f, tip.y - 0.75f, 138.0f, 1.5f } : UiRect{ tip.x + 12.0f, tip.y - 0.75f, 138.0f, 1.5f };
+			draw.Rect(wing, { .Fill = WithAlpha(Theme::Gold, side < 0.0f ? 0.0f : 0.7f), .FillBottom = WithAlpha(Theme::Gold, side < 0.0f ? 0.7f : 0.0f), .Horizontal = true });
 		}
-		else
-		{
-			TextStyle label = Theme::Bold(12.0f, Theme::GoldLight);
-			label.Tracking = 1.6f;
-			const std::string line = (m_RunBanishing ? std::string("BANISH: CLICK A CARD") : "LEVEL UP  \xC2\xB7  PRESS 1, 2 OR 3") + (run.Offers > 1 ? Format("  \xC2\xB7  %u WAITING", unsigned(run.Offers)) : std::string());
-			draw.TextAligned({ left, top - 26.0f, rowWidth, 18.0f }, line, label, { 0.5f, 0.5f });
-		}
+		std::string hint = m_RunBanishing ? "Click a card to remove it from this run for good. A new one takes its place." : status.Run.Paused ? "The run waits while you choose." : "The fight goes on while you choose.";
+		if (run.Offers > 1 && !m_RunBanishing)
+			hint += Format("  %u more after this one.", unsigned(run.Offers - 1));
+		draw.TextAligned({ 0.0f, top - 50.0f, size.x, 22.0f }, hint, Theme::Floating(15.0f, Theme::Muted, UiFont::Body), { 0.5f, 0.5f });
 
 		float x = left;
 		for (uint32_t i = 0; i < CardChoices; i++)
@@ -3416,34 +3891,27 @@ namespace Game
 			const RunCard& card = run.Offer[i];
 			if (card.IsEmpty())
 				continue;
-			const float reveal = std::clamp((m_RunReveal - 0.1f * float(i)) / 0.45f, 0.0f, 1.0f);
+			const float reveal = std::clamp((m_RunReveal - 0.08f * float(i)) / 0.4f, 0.0f, 1.0f);
 			const float rise = 1.0f - reveal;
-			const UiRect rect{ x, top + 36.0f * rise * rise * rise, cardWidth, cardHeight };
+			const UiRect rect{ x, top + 40.0f * rise * rise * rise, cardWidth, cardHeight };
 			x += cardWidth + gap;
 			const UiId id = Ui::MakeId("runcard", i);
 			const UiInteraction interaction = ui.Interact(id, rect);
 			const float hover = ui.Animate(id, ready && interaction.Hovered);
 			if (ready && interaction.Clicked)
 				take(i);
+			if (hover > 0.01f)
+				draw.Rect(rect.Translate({ 0.0f, -8.0f * hover }), { .Glow = WithAlpha(m_RunBanishing ? Theme::Danger : Theme::Gold, 0.22f * hover), .GlowSize = 30.0f, .Chamfer = 16.0f });
 			DrawRunCardFace(rect, card, hover, ready ? std::optional<uint32_t>(i) : std::nullopt, reveal, m_RunBanishing);
 			if (m_RunPending == i)
 				draw.Rect(rect.Translate({ 0.0f, -8.0f * hover }), { .Border = WithAlpha(Theme::Success, 0.9f), .BorderWidth = 2.0f, .Glow = WithAlpha(Theme::Success, 0.3f), .GlowSize = 14.0f, .Chamfer = 16.0f });
-			if (interaction.Hovered && !modal)
-			{
-				if (card.Kind == RunCardKind::Card)
-					DescribeCard(ui.Tooltip(), card.Upgrade());
-				else if (card.Kind == RunCardKind::Rune)
-					DescribeRune(ui.Tooltip(), card.Rune());
-				else if (card.Kind == RunCardKind::Spell || card.Kind == RunCardKind::Rank)
-					DescribeSpell(ui.Tooltip(), card.Spell());
-			}
 		}
 
-		const float buttonHeight = modal ? 40.0f : 28.0f;
-		const float buttonWidth = modal ? 190.0f : (rowWidth - 2.0f * 8.0f) / 3.0f;
-		const float buttonGap = modal ? 14.0f : 8.0f;
-		UiRect buttons{ modal ? size.x * 0.5f - (3.0f * buttonWidth + 2.0f * buttonGap) * 0.5f : left, top + cardHeight + (modal ? 26.0f : 10.0f), 3.0f * buttonWidth + 2.0f * buttonGap, buttonHeight };
-		if (ui.Button(Ui::MakeId("run.reroll"), buttons.CutLeft(buttonWidth), Format(modal ? "Reroll  (%u left)" : "Reroll %u", unsigned(run.Rerolls)), ButtonKind::Normal, ready && run.Rerolls > 0))
+		const float buttonHeight = 40.0f;
+		const float buttonWidth = 190.0f;
+		const float buttonGap = 14.0f;
+		UiRect buttons{ size.x * 0.5f - (3.0f * buttonWidth + 2.0f * buttonGap) * 0.5f, top + cardHeight + 28.0f, 3.0f * buttonWidth + 2.0f * buttonGap, buttonHeight };
+		if (ui.Button(Ui::MakeId("run.reroll"), buttons.CutLeft(buttonWidth), Format("Reroll  (%u left)", unsigned(run.Rerolls)), ButtonKind::Normal, ready && run.Rerolls > 0))
 		{
 			m_Client.RerollRunCards();
 			m_RunPending = uint32_t(CardChoices);
@@ -3451,7 +3919,7 @@ namespace Game
 			m_App.GetGameAudio().PlayUi(Cue::UiConfirm, 0.7f);
 		}
 		buttons.CutLeft(buttonGap);
-		if (ui.Button(Ui::MakeId("run.banish"), buttons.CutLeft(buttonWidth), m_RunBanishing ? std::string("Cancel") : Format(modal ? "Banish  (%u left)" : "Banish %u", unsigned(run.Banishes)), m_RunBanishing ? ButtonKind::Primary : ButtonKind::Normal, ready && (run.Banishes > 0 || m_RunBanishing)))
+		if (ui.Button(Ui::MakeId("run.banish"), buttons.CutLeft(buttonWidth), m_RunBanishing ? std::string("Cancel") : Format("Banish  (%u left)", unsigned(run.Banishes)), m_RunBanishing ? ButtonKind::Primary : ButtonKind::Normal, ready && (run.Banishes > 0 || m_RunBanishing)))
 			m_RunBanishing = !m_RunBanishing;
 		buttons.CutLeft(buttonGap);
 		if (ui.Button(Ui::MakeId("run.skip"), buttons.CutLeft(buttonWidth), std::string("Skip"), ButtonKind::Normal, ready))
@@ -3461,17 +3929,17 @@ namespace Game
 			m_RunBanishing = false;
 			m_App.GetGameAudio().PlayUi(Cue::UiConfirm, 0.6f);
 		}
-		if (!modal)
-			return;
-		const UiRect strip = UiRect::Centered({ size.x * 0.5f, top + cardHeight + 26.0f + buttonHeight + 58.0f }, { 640.0f, 62.0f });
+		const std::string closeKey = m_App.GetControls().Label(Action::Upgrades);
+		draw.TextAligned({ 0.0f, top + cardHeight + 28.0f + buttonHeight + 10.0f, size.x, 20.0f }, "1, 2, 3 or click to choose   \xC2\xB7   " + closeKey + " or Esc to decide later", Theme::Floating(13.0f, Theme::Faint, UiFont::Body), { 0.5f, 0.5f });
+		const UiRect strip = UiRect::Centered({ size.x * 0.5f, top + cardHeight + 28.0f + buttonHeight + 74.0f }, { 640.0f, 62.0f });
 		UiRect spells = strip;
 		UiRect cards = spells.CutRight(300.0f);
 		TextStyle label = Theme::Bold(11.5f, Theme::Muted);
 		label.Tracking = 1.4f;
 		draw.TextAligned(spells.CutTop(16.0f), "YOUR SPELLS", label, { 0.0f, 0.5f });
 		DrawRunSpells(spells.CutTop(40.0f), run, 36.0f);
-		draw.TextAligned(cards.CutTop(16.0f), "YOUR CARDS", label, { 0.0f, 0.5f });
-		DrawCardRow(cards.CutTop(36.0f), run.Cards, 28.0f, "None yet");
+		draw.TextAligned(cards.CutTop(16.0f), "YOUR BOONS", label, { 0.0f, 0.5f });
+		DrawBoonRow(cards.CutTop(36.0f), run.Boons, 28.0f, "None yet");
 	}
 
 	void SessionState::DrawRunRecap()
@@ -3640,6 +4108,7 @@ namespace Game
 		if (level->Doors.size() == DoorSlots && phase == RunPhase::Act && run.Room != NoRoom)
 		{
 			const ActMap map = MakeActMap(m_Client.GetSession().Run.Seed, run.Act);
+			const int32_t nearGate = NearGate();
 			unsigned living = 0;
 			for (const EntityState& entity : m_Client.GetEntities())
 				living += entity.Kind == EntityKind::Player && !entity.Has(EntityFlags::Dead) ? 1u : 0u;
@@ -3647,6 +4116,8 @@ namespace Game
 			{
 				const uint8_t target = DoorTarget(map, run.Room, slot);
 				if (!(level->DoorMask & (1u << slot)) || target == NoRoom)
+					continue;
+				if (m_Client.GetSession().Run.Master != MasterId::None && !run.DoorsPlaced && !run.Cleared)
 					continue;
 				const MapRoom& room = map.At(target);
 				const UiColor tone = WithAlpha(RoomTone(room.Kind));
@@ -3656,7 +4127,7 @@ namespace Game
 				if (run.Cleared && living > 1 && run.Votes[slot] > 0)
 					label += Format("   %u/%u", unsigned(run.Votes[slot]), living);
 				const float pulse = run.Cleared ? 0.7f + 0.3f * std::sin(m_Time * 4.0f + float(slot)) : 0.45f;
-				const std::optional<glm::vec2> seen = ProjectToScreen(Ground(level->Doors[slot], 2.6f));
+				const std::optional<glm::vec2> seen = ProjectToScreen(Ground(DoorAt(level->Doors, run, slot), 2.6f));
 				if (!seen)
 					continue;
 				const glm::vec2 point = ui.ToLogical(*seen);
@@ -3664,6 +4135,15 @@ namespace Game
 					draw.TextAligned(UiRect::Centered(point, { 280.0f, 20.0f }), label, Theme::Floating(run.Cleared ? 15.0f : 13.0f, run.Cleared ? Lighten(tone, 0.3f) : WithAlpha(tone, 0.55f), UiFont::Bold), { 0.5f, 0.5f });
 				else
 					edgeMarker(point, tone, label, pulse);
+				if (nearGate != int32_t(slot) || !safe.Contains(point))
+					continue;
+				const std::string key = m_App.GetControls().Label(Action::Interact);
+				const bool voted = m_GateVote == slot;
+				const std::string prompt = !voted ? key + "  Enter the gate" : living > 1 ? Format("Waiting for the party  %u/%u   \xC2\xB7   %s  cancel", unsigned(run.Votes[slot]), living, key.c_str()) : std::string("Entering...");
+				const TextStyle style = Theme::Floating(16.0f, voted ? Theme::GoldLight : Theme::Text, UiFont::Bold);
+				const UiRect plate = UiRect::Centered(point + glm::vec2(0.0f, 30.0f), { std::max(draw.MeasureWidth(prompt, style) + 36.0f, 150.0f), 30.0f });
+				draw.Rect(plate, { .Fill = Rgba(0.03f, 0.02f, 0.07f, 0.82f), .Border = WithAlpha(Lighten(tone, 0.2f), 0.55f + 0.3f * pulse), .BorderWidth = 1.2f, .Glow = WithAlpha(tone, 0.25f), .GlowSize = 10.0f, .Chamfer = 8.0f });
+				draw.TextAligned(plate, prompt, style, { 0.5f, 0.5f });
 			}
 			const RoomKind calm = CurrentRoomKind();
 			if ((calm == RoomKind::Shop || calm == RoomKind::Shrine) && level->Altars.size() == 2)
@@ -3715,7 +4195,6 @@ namespace Game
 		constexpr float MultiWindow = 0.35f;
 		constexpr uint32_t MultiKills = 6;
 		constexpr float MultiShow = 1.4f;
-		constexpr float PerfectShow = 1.1f;
 
 		struct StreakTier
 		{
@@ -3740,6 +4219,113 @@ namespace Game
 					tier = &candidate;
 			return tier;
 		}
+	}
+
+	bool SessionState::GateOpen(uint8_t slot) const
+	{
+		const Level* level = m_Client.GetLevel();
+		const RunStatus& run = m_Client.GetStatus().Run;
+		if (!level || m_Client.GetSession().Mode != GameMode::Shardfall || level->Doors.size() != DoorSlots || !run.Cleared || run.Phase != RunPhase::Act || run.Room == NoRoom || !(level->DoorMask & (1u << slot)))
+			return false;
+		return DoorTarget(MakeActMap(m_Client.GetSession().Run.Seed, run.Act), run.Room, slot) != NoRoom;
+	}
+
+	int32_t SessionState::NearGate() const
+	{
+		const Level* level = m_Client.GetLevel();
+		const EntityState* self = m_Client.FindEntity(m_Client.GetPlayerNetId());
+		if (!level || !self || self->Has(EntityFlags::Dead) || level->Doors.size() != DoorSlots)
+			return -1;
+		const RunStatus& run = m_Client.GetStatus().Run;
+		int32_t best = -1;
+		float closest = (DoorReach - 0.3f) * (DoorReach - 0.3f);
+		for (uint8_t slot = 0; slot < DoorSlots; slot++)
+			if (m_GateRise[slot] >= 0.6f)
+				if (const float distance = LengthSquared(self->Position - DoorAt(level->Doors, run, slot)); distance < closest)
+				{
+					closest = distance;
+					best = slot;
+				}
+		return best;
+	}
+
+	bool SessionState::EnterGate()
+	{
+		const int32_t slot = NearGate();
+		if (slot < 0)
+			return false;
+		const Vec2 spot = DoorAt(m_Client.GetLevel()->Doors, m_Client.GetStatus().Run, uint8_t(slot));
+		m_GateVote = m_GateVote == uint8_t(slot) ? NoRoom : uint8_t(slot);
+		m_Client.EnterDoor(m_GateVote == NoRoom ? uint32_t(NoRoom) : uint32_t(slot));
+		if (m_GateVote != NoRoom)
+		{
+			m_App.GetGameAudio().PlayGate(spot, true);
+			m_Effects->Burst(Fx::ShadeMelt, Ground(spot) + glm::vec3(0.0f, 0.2f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 1.2f);
+		}
+		else
+			m_App.GetGameAudio().PlayUi(Cue::UiConfirm, 0.4f, 0.8f);
+		return true;
+	}
+
+	void SessionState::UpdateGates(float dt)
+	{
+		const Level* level = m_Client.GetLevel();
+		const RunStatus& run = m_Client.GetStatus().Run;
+		const EntityState* self = m_Client.FindEntity(m_Client.GetPlayerNetId());
+		for (uint8_t slot = 0; slot < DoorSlots; slot++)
+		{
+			if (!GateOpen(slot))
+			{
+				m_GateRise[slot] = 0.0f;
+				continue;
+			}
+			const Vec2 spot = DoorAt(level->Doors, run, slot);
+			const glm::vec3 base = Ground(spot);
+			if (m_GateRise[slot] <= 0.0f)
+			{
+				m_App.GetGameAudio().PlayGate(spot, false);
+				m_Effects->Burst(Fx::ShadeMelt, base + glm::vec3(0.0f, 0.1f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 1.6f);
+			}
+			m_GateRise[slot] = std::min(m_GateRise[slot] + dt / GateRiseSeconds, 1.0f);
+			const float rising = 1.0f - m_GateRise[slot];
+			const float calm = 0.1f + (m_GateVote == slot ? 0.5f : 0.0f) + (run.Votes[slot] > 0 ? 0.2f : 0.0f);
+			const uint64_t key = (uint64_t(0x6A7Eu) << 32) | (uint64_t(slot) << 4);
+			const glm::vec3 left = base - glm::vec3(GateHalfWidth + 0.25f, 0.0f, 0.0f);
+			const glm::vec3 right = base + glm::vec3(GateHalfWidth + 0.25f, 0.0f, 0.0f);
+			m_Effects->Along(Fx::ShadeFlame, key, left, right, dt * std::max(rising, calm), 0.9f);
+			if (rising > 0.0f)
+			{
+				const float reach = GateSpring * std::min(m_GateRise[slot] * 1.4f, 1.0f);
+				m_Effects->Along(Fx::ShadeFlame, key | 1u, left, left + glm::vec3(0.0f, reach, 0.0f), dt * rising, 0.8f);
+				m_Effects->Along(Fx::ShadeFlame, key | 2u, right, right + glm::vec3(0.0f, reach, 0.0f), dt * rising, 0.8f);
+			}
+		}
+		if (m_App.GetSettings().GateStage && self)
+		{
+			if (!m_GateStageSpot)
+				m_GateStageSpot = self->Position + Vec2(3.0f, -1.5f);
+			const float before = std::fmod(m_GateStageClock, 7.0f);
+			m_GateStageClock += dt;
+			const float phase = std::fmod(m_GateStageClock, 7.0f);
+			const glm::vec3 base = Ground(*m_GateStageSpot);
+			if (phase < before)
+			{
+				m_App.GetGameAudio().PlayGate(*m_GateStageSpot, false);
+				m_Effects->Burst(Fx::ShadeMelt, base + glm::vec3(0.0f, 0.1f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 1.6f);
+			}
+			const float rising = 1.0f - std::min(phase / GateRiseSeconds, 1.0f);
+			const glm::vec3 left = base - glm::vec3(GateHalfWidth + 0.25f, 0.0f, 0.0f);
+			const glm::vec3 right = base + glm::vec3(GateHalfWidth + 0.25f, 0.0f, 0.0f);
+			const float reach = GateSpring * std::min((1.0f - rising) * 1.4f, 1.0f);
+			m_Effects->Along(Fx::ShadeFlame, 0x6A7E00000F0ull, left, right, dt * std::max(rising, 0.1f), 0.9f);
+			if (rising > 0.0f)
+			{
+				m_Effects->Along(Fx::ShadeFlame, 0x6A7E00000F1ull, left, left + glm::vec3(0.0f, reach, 0.0f), dt * rising, 0.8f);
+				m_Effects->Along(Fx::ShadeFlame, 0x6A7E00000F2ull, right, right + glm::vec3(0.0f, reach, 0.0f), dt * rising, 0.8f);
+			}
+		}
+		if (m_GateVote != NoRoom && (!GateOpen(m_GateVote) || !self || LengthSquared(self->Position - DoorAt(level->Doors, run, m_GateVote)) > DoorLeave * DoorLeave))
+			m_GateVote = NoRoom;
 	}
 
 	void SessionState::UpdateRunFeel(float dt)
@@ -3788,14 +4374,6 @@ namespace Game
 		const uint32_t self = m_Client.GetPlayerId();
 		for (const HitEvent& hit : m_Client.GetNewHits())
 		{
-			if (hit.Ability == uint8_t(AbilityId::PerfectDodge) && hit.Target == m_Client.GetPlayerNetId())
-			{
-				m_PerfectAge = 0.0f;
-				m_Effects->Burst(Fx::ArcaneBurst, Ground(hit.Position, 0.8f), glm::vec3(0.0f, 1.0f, 0.0f), 1.3f, glm::vec3(1.0f, 0.86f, 0.5f));
-				m_Effects->Shockwave(Ground(hit.Position, 0.05f), 2.2f, 0.4f, 0.45f, 0.2f);
-				m_App.GetGameAudio().PlayUi(Cue::UiRare, 0.5f, 1.35f);
-				AddTrauma(0.12f);
-			}
 			if (!hit.Killed || hit.Attacker != self || hit.OnPlayer)
 				continue;
 			const StreakTier* before = TierOf(m_Streak);
@@ -3837,26 +4415,6 @@ namespace Game
 			m_RecentKills.clear();
 		}
 		m_MultiAge += dt;
-		m_PerfectAge += dt;
-	}
-
-	void SessionState::DrawPerfectDodge()
-	{
-		if (m_Client.GetSession().Mode != GameMode::Shardfall || m_PerfectAge >= PerfectShow)
-			return;
-		Ui& ui = m_App.GetUi();
-		UiDrawList& draw = ui.Draw();
-		const glm::vec2 size = ui.GetSize();
-		const float fade = std::clamp((PerfectShow - m_PerfectAge) / 0.35f, 0.0f, 1.0f);
-		const float pop = 1.0f + 0.25f * std::max(1.0f - m_PerfectAge / 0.15f, 0.0f);
-		const float y = size.y * 0.34f - 18.0f * m_PerfectAge;
-		TextStyle title = Theme::Title(30.0f * pop);
-		title.Color = WithAlpha(Theme::GoldLight, fade);
-		title.ColorBottom = WithAlpha(Theme::Gold, fade);
-		title.GlowColor = WithAlpha(Theme::Gold, 0.4f * fade);
-		title.ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f * fade);
-		draw.TextAligned({ 0.0f, y, size.x, 36.0f }, "Perfect dodge", title, { 0.5f, 0.5f });
-		draw.TextAligned({ 0.0f, y + 32.0f, size.x, 20.0f }, "Your next spell crits", Theme::Floating(15.0f, WithAlpha(Theme::Text, fade), UiFont::Body), { 0.5f, 0.5f });
 	}
 
 	void SessionState::DrawRunStreak()
@@ -3985,7 +4543,7 @@ namespace Game
 		const RunStatus& run = m_Client.GetStatus().Run;
 		const LocalPlayerState& local = m_Client.GetLocalPlayer();
 		const RoomKind kind = CurrentRoomKind();
-		const bool calm = kind == RoomKind::Shop || kind == RoomKind::Shrine || kind == RoomKind::Rest;
+		const bool calm = kind == RoomKind::Shop || kind == RoomKind::Shrine;
 		if (!calm || run.Phase != RunPhase::Act || !local.Valid || m_Paused)
 		{
 			if (!calm)
@@ -3996,23 +4554,22 @@ namespace Game
 		if (key != m_MerchantRoom)
 		{
 			m_MerchantRoom = key;
-			m_MerchantOpen = kind != RoomKind::Rest;
+			m_MerchantOpen = true;
 		}
 		Ui& ui = m_App.GetUi();
 		UiDrawList& draw = ui.Draw();
 		const RunLoadout& loadout = local.Run;
-		const char* noun = kind == RoomKind::Shop ? "the merchant" : kind == RoomKind::Shrine ? "the shrine" : "your sigils";
+		const char* noun = kind == RoomKind::Shop ? "the merchant" : "the shrine";
 		if (!m_MerchantOpen)
 		{
 			draw.TextAligned({ 0.0f, ui.GetSize().y - 230.0f, ui.GetSize().x, 22.0f }, std::string("E  open ") + noun, Theme::Floating(15.0f, Theme::GoldLight, UiFont::Bold), { 0.5f, 0.5f });
 			return;
 		}
 		constexpr float Width = 690.0f;
-		const float height = kind == RoomKind::Shop ? 640.0f : kind == RoomKind::Shrine ? 520.0f : 260.0f;
+		const float height = kind == RoomKind::Shop ? 520.0f : 400.0f;
 		const UiRect home{ 24.0f, 110.0f, Width, height };
 		bool open = true;
-		const char* title = kind == RoomKind::Shop ? "Crystal Merchant" : kind == RoomKind::Shrine ? "Old Shrine" : "Sigils";
-		UiRect content = ui.Window(Ui::MakeId("merchant"), title, home, &open);
+		UiRect content = ui.Window(Ui::MakeId("merchant"), kind == RoomKind::Shop ? "Crystal Merchant" : "Old Shrine", home, &open);
 		if (!open)
 		{
 			m_MerchantOpen = false;
@@ -4021,43 +4578,7 @@ namespace Game
 		const UiColor shardTone = Hex(0x8FE3FF);
 		draw.TextAligned(content.CutTop(24.0f), Format("%u shards", unsigned(loadout.Shards)), Theme::Bold(17.0f, shardTone), { 0.0f, 0.5f });
 		content.CutTop(8.0f);
-		if (kind == RoomKind::Shop)
-		{
-			for (uint32_t slot = 0; slot < ShopSlots; slot++)
-			{
-				const RunCard& item = loadout.Stock[slot];
-				if (item.IsEmpty())
-					continue;
-				UiRect row = content.CutTop(70.0f).Shrink(0.0f, 4.0f);
-				const bool sold = (loadout.Sold & (1u << slot)) != 0;
-				const uint16_t price = ItemPrice(item, loadout.Draughts);
-				RunItemLook look;
-				if (item.Kind == RunCardKind::Card)
-				{
-					const CardDef& card = GetCard(item.Upgrade());
-					look = { card.Name, RunCardDescription(item.Upgrade()), "CARD", "", card.Rarity >= CardRarity::Legendary ? Theme::GoldLight : card.Rarity >= CardRarity::Rare ? Hex(0xB59CFF) : Hex(0xC8D2E8), IconFor(item.Upgrade()), 0 };
-				}
-				else
-					look = ItemLookOf(item);
-				const float alpha = sold ? 0.4f : 1.0f;
-				draw.Rect(row, { .Fill = Rgba(0.04f, 0.035f, 0.08f, 0.85f * alpha), .Border = WithAlpha(look.Color, 0.55f * alpha), .BorderWidth = 1.0f, .Chamfer = 8.0f });
-				UiRect inner = row.Shrink(10.0f, 6.0f);
-				draw.Icon(look.Icon, inner.CutLeft(46.0f).Shrink(2.0f, 4.0f), { .Color = WithAlpha(Lighten(look.Color, 0.5f), alpha), .ColorBottom = WithAlpha(look.Color, alpha), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
-				inner.CutLeft(8.0f);
-				const UiRect button = UiRect::Centered(inner.CutRight(118.0f).Center(), { 108.0f, 32.0f });
-				UiRect header = inner.CutTop(20.0f);
-				TextStyle tag = Theme::Bold(10.5f, WithAlpha(look.Color, 0.9f * alpha));
-				tag.Tracking = 1.4f;
-				draw.TextAligned(header.CutRight(80.0f), look.Tag, tag, { 1.0f, 0.5f });
-				draw.TextAligned(header, look.Name, Theme::Bold(15.5f, WithAlpha(Lighten(look.Color, 0.3f), alpha)), { 0.0f, 0.5f });
-				draw.TextWrapped(inner, look.Text, Theme::Body(12.5f, WithAlpha(Theme::Muted, alpha)), 0.0f, 1.0f);
-				if (sold)
-					draw.TextAligned(button, "Sold", Theme::Bold(14.0f, Theme::Faint), { 0.5f, 0.5f });
-				else if (ui.Button(Ui::MakeId("buy", slot), button, Format("Buy  %u", unsigned(price)), ButtonKind::Primary, loadout.Shards >= price))
-					m_Client.BuyRunItem(slot);
-			}
-		}
-		else if (kind == RoomKind::Shrine)
+		if (kind == RoomKind::Shrine)
 		{
 			for (uint32_t choice = 1; choice < uint32_t(ShrineChoice::Count); choice++)
 			{
@@ -4074,72 +4595,63 @@ namespace Game
 				else if (ui.Button(Ui::MakeId("shrine", choice), button, "Choose", ButtonKind::Primary, loadout.Rested == 0))
 					m_Client.UseShrine(choice);
 			}
-		}
-		content.CutTop(10.0f);
-		if (kind == RoomKind::Shrine)
 			return;
-		ui.Separator(content.CutTop(20.0f), "YOUR SIGILS");
-		draw.TextFit(content.CutTop(20.0f), "The sigil in the first slot works twice with Leftmost Rule. Arrows swap neighbours.", Theme::Body(13.0f, Theme::Faint));
-		UiRect row = content.CutTop(110.0f);
-		const float slotWidth = row.W / float(SigilSlots);
-		for (uint32_t slot = 0; slot < SigilSlots; slot++)
+		}
+		for (uint32_t slot = 0; slot < ShopSlots; slot++)
 		{
-			UiRect cell = row.CutLeft(slotWidth).Shrink(4.0f, 4.0f);
-			const SigilId sigil = loadout.Sigils[slot];
-			draw.Rect(cell, { .Fill = Rgba(0.04f, 0.035f, 0.08f, 0.85f), .Border = WithAlpha(sigil == SigilId::None ? Theme::Edge : Hex(SigilColor), 0.7f), .BorderWidth = 1.0f, .Chamfer = 8.0f });
-			UiRect inner = cell.Shrink(8.0f, 6.0f);
-			draw.TextAligned(inner.CutTop(16.0f), Format("SLOT %u", slot + 1), Theme::Bold(10.5f, Theme::Faint), { 0.5f, 0.5f });
-			if (sigil == SigilId::None)
-			{
-				draw.TextAligned(inner, "empty", Theme::Body(13.0f, Theme::Faint), { 0.5f, 0.5f });
+			const RunCard& item = loadout.Stock[slot];
+			if (item.IsEmpty())
 				continue;
-			}
-			const SigilDef& def = GetSigil(sigil);
-			const UiRect name = inner.CutTop(36.0f);
-			draw.TextWrapped(name, def.Name, Theme::Bold(13.5f, Lighten(Hex(SigilColor), 0.3f)), 0.5f, 1.0f);
-			if (ui.Interact(Ui::MakeId("sigiltip", slot), name).Hovered)
-			{
-				UiTooltip& tooltip = ui.Tooltip();
-				tooltip.Header(def.Name, Hex(SigilColor));
-				tooltip.Text(def.Text);
-			}
-			UiRect buttons = inner.CutBottom(26.0f);
-			const float third = buttons.W / 3.0f;
-			if (ui.Button(Ui::MakeId("sigilleft", slot), buttons.CutLeft(third).Shrink(2.0f, 0.0f), "<", ButtonKind::Normal, slot > 0))
-				m_Client.SwapSigils(slot, slot - 1);
-			const UiRect sell = buttons.CutLeft(third).Shrink(2.0f, 0.0f);
-			if (kind == RoomKind::Shop && ui.Button(Ui::MakeId("sigilsell", slot), sell, Format("+%u", unsigned(float(def.Price) * SigilSellShare)), ButtonKind::Normal, true))
-				m_Client.SellSigil(slot);
-			if (ui.Button(Ui::MakeId("sigilright", slot), buttons.Shrink(2.0f, 0.0f), ">", ButtonKind::Normal, slot + 1 < SigilSlots))
-				m_Client.SwapSigils(slot, slot + 1);
+			UiRect row = content.CutTop(70.0f).Shrink(0.0f, 4.0f);
+			const bool sold = (loadout.Sold & (1u << slot)) != 0;
+			const uint16_t price = ShopPrice(loadout, item);
+			const RunItemLook look = ItemLookOf(item, loadout.Path);
+			const float alpha = sold ? 0.4f : 1.0f;
+			draw.Rect(row, { .Fill = Rgba(0.04f, 0.035f, 0.08f, 0.85f * alpha), .Border = WithAlpha(look.Color, 0.55f * alpha), .BorderWidth = 1.0f, .Chamfer = 8.0f });
+			UiRect inner = row.Shrink(10.0f, 6.0f);
+			draw.Icon(look.Icon, inner.CutLeft(46.0f).Shrink(2.0f, 4.0f), { .Color = WithAlpha(Lighten(look.Color, 0.5f), alpha), .ColorBottom = WithAlpha(look.Color, alpha), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
+			inner.CutLeft(8.0f);
+			const UiRect button = UiRect::Centered(inner.CutRight(118.0f).Center(), { 108.0f, 32.0f });
+			UiRect header = inner.CutTop(20.0f);
+			TextStyle tag = Theme::Bold(10.5f, WithAlpha(look.Color, 0.9f * alpha));
+			tag.Tracking = 1.4f;
+			draw.TextAligned(header.CutRight(130.0f), look.Tag, tag, { 1.0f, 0.5f });
+			draw.TextAligned(header, look.Name, Theme::Bold(15.5f, WithAlpha(Lighten(look.Color, 0.3f), alpha)), { 0.0f, 0.5f });
+			draw.TextWrapped(inner, look.Text, Theme::Body(12.5f, WithAlpha(Theme::Muted, alpha)), 0.0f, 1.0f);
+			if (item.Kind == RunCardKind::Boon && ui.Interact(Ui::MakeId("stocktip", slot), row).Hovered)
+				DescribeBoon(ui.Tooltip(), item.Boon(), StackOf(loadout.Boons, item.Boon()), loadout.Path);
+			if (sold)
+				draw.TextAligned(button, "Sold", Theme::Bold(14.0f, Theme::Faint), { 0.5f, 0.5f });
+			else if (ui.Button(Ui::MakeId("buy", slot), button, Format("Buy  %u", unsigned(price)), ButtonKind::Primary, loadout.Shards >= price))
+				m_Client.BuyRunItem(slot);
 		}
-		if (kind != RoomKind::Shop)
-			return;
-		std::vector<CardId> owned;
-		for (const CardId id : RunCardPool)
-			if (HasCard(loadout.Cards, id))
-				owned.push_back(id);
+		std::vector<BoonId> owned;
+		for (const BoonDef& boon : Boons)
+			if (HasBoon(loadout.Boons, boon.Id))
+				owned.push_back(boon.Id);
 		constexpr float RowHeight = 30.0f;
 		const UiRect side{ home.Right() + 12.0f, home.Y, 380.0f, std::min(104.0f + RowHeight * float(std::max<size_t>(owned.size(), 1)), 640.0f) };
-		UiRect cards = ui.Window(Ui::MakeId("merchantcards"), "Your Cards", side);
-		draw.TextFit(cards.CutTop(20.0f), "Sell a card you no longer want for half its price.", Theme::Body(13.0f, Theme::Faint));
-		cards.CutTop(6.0f);
+		UiRect list = ui.Window(Ui::MakeId("merchantboons"), "Your Boons", side);
+		draw.TextFit(list.CutTop(20.0f), "Sell one stack of a boon for half its price.", Theme::Body(13.0f, Theme::Faint));
+		list.CutTop(6.0f);
 		if (owned.empty())
-			draw.TextAligned(cards.CutTop(RowHeight), "No cards yet", Theme::Body(14.0f, Theme::Faint), { 0.0f, 0.5f });
-		for (const CardId id : owned)
+			draw.TextAligned(list.CutTop(RowHeight), "No boons yet", Theme::Body(14.0f, Theme::Faint), { 0.0f, 0.5f });
+		for (const BoonId id : owned)
 		{
-			if (cards.H < RowHeight)
+			if (list.H < RowHeight)
 				break;
-			UiRect line = cards.CutTop(RowHeight).Shrink(0.0f, 2.0f);
-			const CardDef& card = GetCard(id);
-			const uint8_t stack = StackOf(loadout.Cards, loadout.Second, loadout.Third, id);
-			const UiColor tint = card.Rarity >= CardRarity::Legendary ? Theme::GoldLight : card.Rarity >= CardRarity::Rare ? Hex(0xB59CFF) : Hex(0xC8D2E8);
+			UiRect line = list.CutTop(RowHeight).Shrink(0.0f, 2.0f);
+			const BoonDef& boon = GetBoon(id);
+			const uint8_t stack = StackOf(loadout.Boons, id);
+			const UiColor tint = Lighten(BoonTone(id), 0.2f);
 			const UiRect button = line.CutRight(96.0f);
-			draw.TextAligned(line, stack > 1 ? Format("%s  x%u", card.Name, unsigned(stack)) : std::string(card.Name), Theme::Bold(14.0f, tint), { 0.0f, 0.5f });
-			if (ui.Interact(Ui::MakeId("cardtip", uint64_t(id)), line).Hovered)
-				ui.Tooltip().Header(card.Name, tint, std::nullopt, IconFor(id)).Text(RunCardDescription(id));
-			if (ui.Button(Ui::MakeId("cardsell", uint64_t(id)), button, Format("Sell +%u", unsigned(CardSellPrice(id))), ButtonKind::Normal, true))
-				m_Client.SellCard(id);
+			draw.Icon(BoonIcon(id), line.CutLeft(RowHeight).Shrink(3.0f), { .Color = Lighten(tint, 0.4f), .ColorBottom = tint });
+			line.CutLeft(6.0f);
+			draw.TextAligned(line, stack > 1 ? Format("%s  x%u", boon.Name, unsigned(stack)) : std::string(boon.Name), Theme::Bold(14.0f, tint), { 0.0f, 0.5f });
+			if (ui.Interact(Ui::MakeId("boontip", uint64_t(id)), line).Hovered)
+				DescribeBoon(ui.Tooltip(), id, stack, loadout.Path);
+			if (ui.Button(Ui::MakeId("boonsell", uint64_t(id)), button, Format("Sell +%u", unsigned(SellPrice(loadout, id))), ButtonKind::Normal, true))
+				m_Client.SellBoon(id);
 		}
 	}
 
@@ -4149,31 +4661,16 @@ namespace Game
 		if (m_Client.GetSession().Mode != GameMode::Shardfall || !local.Valid || !UsesRooms(m_Client.GetSession().Run))
 			return;
 		Ui& ui = m_App.GetUi();
-		UiDrawList& draw = ui.Draw();
 		const RunLoadout& loadout = local.Run;
-		std::vector<std::pair<std::string, UiColor>> lines;
-		lines.push_back({ Format("%u shards", unsigned(loadout.Shards)), Hex(0x8FE3FF) });
-		for (uint32_t slot = 0; slot < SigilSlots; slot++)
-			if (loadout.Sigils[slot] != SigilId::None)
-				lines.push_back({ Format("%u  ", slot + 1) + GetSigil(loadout.Sigils[slot]).Name, Lighten(Hex(SigilColor), 0.2f) });
-		for (const DuoDef& duo : Duos)
-			if (HasDuo(loadout, duo.Id))
-				lines.push_back({ duo.Name, Hex(DuoColor) });
-		for (const CurseDef& curse : Curses)
-			if (HasCurse(loadout, curse.Id))
-				lines.push_back({ std::string("Cursed: ") + curse.Name, Hex(CurseColor) });
-		float y = ui.GetSize().y - 64.0f - 20.0f * float(lines.size());
-		for (const auto& [text, color] : lines)
-		{
-			draw.Text({ 16.0f, y }, text, Theme::Floating(13.5f, color, UiFont::Bold));
-			y += 20.0f;
-		}
+		const float y = ui.GetSize().y - 84.0f;
+		ui.Draw().Text({ 16.0f, y }, Format("%u shards", unsigned(loadout.Shards)), Theme::Floating(13.5f, Hex(0x8FE3FF), UiFont::Bold));
+		DrawBoonRow({ 16.0f, y - 40.0f, 420.0f, 30.0f }, loadout.Boons, 28.0f, nullptr);
 	}
 
 	void SessionState::DrawChampionBar()
 	{
 		const RunStatus& run = m_Client.GetStatus().Run;
-		if (m_Client.GetSession().Mode != GameMode::Shardfall || run.Champion == 0 || run.Phase != RunPhase::Act)
+		if (m_Client.GetSession().Mode != GameMode::Shardfall || run.Champion == 0 || (run.Phase != RunPhase::Act && run.Phase != RunPhase::Boss))
 			return;
 		const EntityState* champion = m_Client.FindEntity(run.Champion);
 		if (!champion || champion->Has(EntityFlags::Dead))
@@ -4181,18 +4678,55 @@ namespace Game
 		Ui& ui = m_App.GetUi();
 		UiDrawList& draw = ui.Draw();
 		const ChampionDef* def = FindChampion(champion->Kind);
+		const bool veyra = champion->Kind == EntityKind::Veyra;
+		const bool probe = veyra && run.Phase == RunPhase::Act;
 		const bool enraged = champion->Has(EntityFlags::Enraged);
-		const UiColor tone = enraged ? Hex(0xFF5A3C) : Hex(0xE8B04A);
+		const UiColor tone = enraged ? (veyra ? Hex(0x8FD8FF) : Hex(0xFF5A3C)) : veyra ? Hex(0xB8E4FF) : Hex(0xE8B04A);
 		const float fill = std::clamp(float(champion->Health) / 255.0f, 0.0f, 1.0f);
 		const UiRect bar = UiRect::Centered({ ui.GetSize().x * 0.5f, 172.0f }, { 560.0f, 12.0f });
 		TextStyle name = Theme::Title(19.0f);
 		name.Tracking = 1.5f;
-		draw.TextAligned({ bar.X, bar.Y - 28.0f, bar.W, 24.0f }, Upper(def ? def->Name : "Champion") + (enraged ? "  -  ENRAGED" : ""), name, { 0.5f, 0.5f });
+		const MasterDef& master = GetMaster(MasterId::Veyra);
+		const std::string title = veyra ? std::string(master.Name) + ", " + master.Title : def ? def->Name : "Champion";
+		draw.TextAligned({ bar.X, bar.Y - 28.0f, bar.W, 24.0f }, Upper(title) + (enraged ? (veyra ? "  -  UNBOUND" : "  -  ENRAGED") : ""), name, { 0.5f, 0.5f });
 		draw.Rect(bar.Expand(3.0f), { .Fill = Rgba(0.02f, 0.0f, 0.02f, 0.85f), .Border = WithAlpha(tone, 0.6f), .BorderWidth = 1.2f, .Chamfer = 4.0f });
 		if (fill > 0.0f)
 			draw.Rect({ bar.X, bar.Y, bar.W * fill, bar.H }, { .Fill = Lighten(tone, 0.2f), .FillBottom = Darken(tone, 0.35f), .Glow = WithAlpha(tone, 0.35f), .GlowSize = 8.0f, .Chamfer = 3.0f });
-		for (const float mark : ChampionPhases)
-			draw.Diamond({ bar.X + bar.W * mark, bar.Center().y }, 12.0f, Rgba(0.04f, 0.02f, 0.05f, 0.95f), WithAlpha(fill > mark ? Theme::GoldLight : Theme::Faint, 0.9f), 1.2f);
+		const auto mark = [&](float at) { draw.Diamond({ bar.X + bar.W * at, bar.Center().y }, 12.0f, Rgba(0.04f, 0.02f, 0.05f, 0.95f), WithAlpha(fill > at ? Theme::GoldLight : Theme::Faint, 0.9f), 1.2f); };
+		if (probe)
+			mark(VeyraWithdraw);
+		else
+			for (const float at : ChampionPhases)
+				mark(at);
+		const float pulse = 0.5f + 0.5f * std::sin(m_Time * 6.0f);
+		if (champion->Warded())
+		{
+			const float ice = std::clamp(champion->GetWard(), 0.0f, 1.0f);
+			const UiColor frost = Hex(0xBFEAFF);
+			draw.Rect({ bar.X, bar.Y, bar.W * ice, bar.H }, { .Fill = WithAlpha(Lighten(frost, 0.3f), 0.85f), .FillBottom = WithAlpha(Hex(0x5FA8E0), 0.85f), .Border = WithAlpha(Hex(0xFFFFFF), 0.5f + 0.3f * pulse), .BorderWidth = 1.0f, .Glow = WithAlpha(frost, 0.4f + 0.3f * pulse), .GlowSize = 10.0f, .Chamfer = 3.0f });
+			draw.TextAligned({ bar.X, bar.Bottom() + 18.0f, bar.W, 18.0f }, "SHATTER HER ICE BEFORE THE LAKE FREEZES", Theme::Floating(14.0f, WithAlpha(frost, 0.7f + 0.3f * pulse), UiFont::Bold), { 0.5f, 0.5f });
+		}
+		const UiRect poise{ bar.X + 80.0f, bar.Bottom() + 6.0f, bar.W - 160.0f, 5.0f };
+		DrawStaggerLine(draw, poise, *champion);
+		if (champion->Warded())
+			return;
+		if (champion->Has(EntityFlags::Staggered))
+			draw.TextAligned({ bar.X, poise.Bottom() + 5.0f, bar.W, 18.0f }, "BROKEN", Theme::Floating(15.0f, WithAlpha(Hex(0xFFC24A), 0.75f + 0.25f * pulse), UiFont::Bold), { 0.5f, 0.0f });
+		else if (champion->Has(EntityFlags::Exposed))
+			draw.TextAligned({ bar.X, poise.Bottom() + 5.0f, bar.W, 18.0f }, "EXPOSED", Theme::Floating(14.0f, WithAlpha(Hex(0xFFE7A8), 0.6f + 0.4f * pulse), UiFont::Bold), { 0.5f, 0.0f });
+	}
+
+	void SessionState::DrawStaggerLine(UiDrawList& draw, const UiRect& line, const EntityState& entity) const
+	{
+		const bool broken = entity.Has(EntityFlags::Staggered);
+		const bool exposed = entity.Has(EntityFlags::Exposed);
+		const float fill = std::clamp(entity.GetPoise(), 0.0f, 1.0f);
+		draw.Rect(line.Expand(1.0f), { .Fill = Rgba(0.02f, 0.015f, 0.03f, 0.9f), .Chamfer = 1.5f });
+		if (fill <= 0.0f)
+			return;
+		const float pulse = 0.5f + 0.5f * std::sin(m_Time * 9.0f);
+		const UiColor tone = broken ? Hex(0xFFB83A) : exposed ? glm::mix(Hex(0xFFD98A), Hex(0xFFF6E0), pulse) : Hex(0xCDBF9C);
+		draw.Rect({ line.X, line.Y, line.W * fill, line.H }, { .Fill = Lighten(tone, 0.2f), .FillBottom = tone, .Glow = WithAlpha(tone, broken || exposed ? 0.65f : 0.0f), .GlowSize = broken ? 7.0f : 4.0f, .Chamfer = 1.5f });
 	}
 
 	void SessionState::DrawGrimoire()
@@ -4213,6 +4747,11 @@ namespace Game
 		const bool choosing = run.HasOffer() && status.Run.Paused;
 		const bool locked = status.Run.Fighting;
 		const glm::vec2 size = ui.GetSize();
+		if (m_App.GetSettings().OpenPanel == 2 && !locked)
+		{
+			m_GrimoireOpen = true;
+			m_App.GetSettings().OpenPanel = 0;
+		}
 		if (locked && !m_RuneFighting)
 			m_GrimoireOpen = false;
 		m_RuneFighting = locked;
@@ -4283,7 +4822,7 @@ namespace Game
 			const bool fits = held && !empty && RuneFits(*held, spell);
 			const float dim = held && !fits ? 0.38f : 1.0f;
 			const UiColor color = empty ? Theme::Faint : WithAlpha(SkillColor(spell));
-			draw.Rect(row, { .Fill = Rgba(0.04f, 0.035f, 0.08f, 0.85f * dim), .Border = WithAlpha(fits ? Hex(RuneColor) : color, (fits ? 0.85f : 0.4f) * dim), .BorderWidth = fits ? 1.5f : 1.0f, .Chamfer = 8.0f });
+			draw.Rect(row, { .Fill = Rgba(0.05f, 0.04f, 0.1f, 0.88f * dim), .FillBottom = WithAlpha(Darken(color, 0.8f), 0.9f * dim), .Border = WithAlpha(fits ? Hex(RuneColor) : color, (fits ? 0.85f : 0.4f) * dim), .BorderWidth = fits ? 1.5f : 1.0f, .Glow = WithAlpha(Hex(RuneColor), fits ? 0.18f : 0.0f), .GlowSize = 12.0f, .Chamfer = 10.0f, .Aether = 0.3f, .Seed = 0.17f * float(slot + 1) });
 			UiRect inner = row.Shrink(10.0f, 6.0f);
 			const UiRect tile = UiRect::Centered(inner.CutLeft(46.0f).Center(), { 44.0f, 44.0f });
 			inner.CutLeft(10.0f);
@@ -4302,6 +4841,15 @@ namespace Game
 			draw.TextFit(label.CutTop(26.0f), GetAbility(spell).Name, Theme::Bold(16.0f, WithAlpha(Lighten(color, 0.3f), dim)), { 0.0f, 0.7f });
 			draw.TextFit(label, Format("Rank %s   %s", RomanRanks[run.Ranks[slot]], SpellFormName(spell)), Theme::Body(12.5f, WithAlpha(Theme::Faint, dim)), { 0.0f, 0.2f });
 			const uint8_t opened = OpenSockets(run, slot);
+			for (uint32_t socket = 1; socket < MaxSockets; socket++)
+			{
+				const glm::vec2 a{ sockets.X + 24.0f + 48.0f * float(socket - 1) + 20.0f, sockets.Center().y };
+				const glm::vec2 b{ sockets.X + 24.0f + 48.0f * float(socket) - 20.0f, sockets.Center().y };
+				const bool live = socket < opened;
+				const bool joined = live && run.Sockets[slot][socket - 1] < RuneId::Count && run.Sockets[slot][socket] < RuneId::Count;
+				draw.Line(a, b, 6.0f, Rgba(0.01f, 0.01f, 0.02f, 0.9f * dim));
+				draw.Line(a, b, joined ? 2.4f : 1.4f, WithAlpha(joined ? Lighten(Hex(RuneColor), 0.15f) : Theme::Edge, (joined ? 0.95f : live ? 0.55f : 0.2f) * dim));
+			}
 			for (uint32_t socket = 0; socket < MaxSockets; socket++)
 			{
 				const glm::vec2 center{ sockets.X + 24.0f + 48.0f * float(socket), sockets.Center().y };
@@ -4322,7 +4870,12 @@ namespace Game
 				const float hover = ui.Animate(id, interaction.Hovered);
 				const bool target = fits && !locked;
 				const float beckon = 0.55f + 0.45f * std::sin(m_Time * 6.0f);
-				draw.Circle(center, 19.0f, Rgba(0.015f, 0.012f, 0.03f, 0.95f * dim), WithAlpha(target ? Lighten(Hex(RuneColor), 0.2f) : Theme::Edge, (target ? 0.45f + 0.55f * beckon : 0.6f + 0.4f * hover) * dim), target ? 1.8f : 1.2f);
+				if (target)
+					draw.Circle(center, 26.0f, WithAlpha(Hex(RuneColor), 0.1f + 0.12f * beckon));
+				draw.Circle(center, 21.0f, Rgba(0.09f, 0.07f, 0.05f, 0.95f * dim), WithAlpha(Theme::GoldDark, (0.7f + 0.3f * hover) * dim), 1.4f);
+				draw.Circle(center, 17.5f, Rgba(0.012f, 0.01f, 0.025f, 0.98f * dim), WithAlpha(target ? Lighten(Hex(RuneColor), 0.2f) : Theme::Edge, (target ? 0.45f + 0.55f * beckon : 0.35f + 0.4f * hover) * dim), target ? 1.8f : 1.0f);
+				if (!filled)
+					draw.Circle(center, 6.0f, WithAlpha(target ? Hex(RuneColor) : Theme::Edge, (target ? 0.35f + 0.3f * beckon : 0.12f) * dim));
 				if (filled)
 				{
 					ui.OfferDrag(id, RunePayload, int(rune));
@@ -4348,6 +4901,7 @@ namespace Game
 		ui.Separator(content.CutTop(20.0f), "RUNE POUCH");
 		content.CutTop(4.0f);
 		const UiRect pouch = content.CutTop(pouchHeight);
+		draw.Rect(pouch.Expand(4.0f), { .Fill = Hex(0x0E0B1A, 0.85f), .FillBottom = Hex(0x060509, 0.9f), .Border = WithAlpha(Theme::Edge, 0.35f), .BorderWidth = 1.0f, .Chamfer = 10.0f, .Seed = 0.37f, .Stars = 0.35f });
 		if (const std::optional<int> dropped = ui.AcceptDrop(pouch, RunePayload); dropped && FindRune(run, RuneId(*dropped)).IsSet())
 			remove(RuneId(*dropped));
 		if (looseCount == 0)
@@ -4382,6 +4936,36 @@ namespace Game
 			ui.SetLayer(UiLayer::Drag);
 			DrawRuneStone(ui.Draw(), RuneId(drag->Value), ui.GetMouse(), 21.0f, 1.0f, 1.0f);
 			ui.SetLayer(layer);
+		}
+	}
+
+	void SessionState::DrawArtStage()
+	{
+		Ui& ui = m_App.GetUi();
+		UiDrawList& draw = ui.Draw();
+		const glm::vec2 size = ui.GetSize();
+		constexpr std::array cards{ CardId::Chronobreak, CardId::TwinComets, CardId::Siphon, CardId::Vampirism, CardId::IceShrapnel, CardId::LastStand };
+		constexpr std::array spells{ AbilityId::CrystalSword, AbilityId::ArcLightning };
+		constexpr float Big = 92.0f;
+		constexpr float Small = 64.0f;
+		constexpr float Step = 136.0f;
+		constexpr float Row = 132.0f;
+		const float width = Step * float(cards.size() + spells.size());
+		const glm::vec2 origin{ size.x * 0.5f - width * 0.5f + Step * 0.5f, size.y * 0.5f - Row * 2.5f };
+		draw.Rect({ origin.x - Step * 0.5f, origin.y - Row * 0.5f, width, Row * 6.0f }, { .Fill = UiColor(0.03f, 0.03f, 0.05f, 0.94f) });
+		for (uint32_t tier = 0; tier < 6; ++tier)
+		{
+			const float y = origin.y + Row * float(tier);
+			for (size_t i = 0; i < cards.size(); ++i)
+			{
+				const glm::vec2 center{ origin.x + Step * float(i), y };
+				draw.Art(cards[i], UiRect::Centered(center, glm::vec2(Big)), { .Tier = ArtTier(tier), .Mask = ArtMask::Circle, .Mouse = ui.GetMouse(), .Seed = float(i) * 0.6180339f });
+			}
+			for (size_t i = 0; i < spells.size(); ++i)
+			{
+				const glm::vec2 center{ origin.x + Step * float(cards.size() + i), y };
+				draw.Art(spells[i], UiRect::Centered(center, glm::vec2(Small)), { .Tier = ArtTier(tier), .Chamfer = 8.0f, .Mouse = ui.GetMouse(), .Seed = float(i) * 0.37f });
+			}
 		}
 	}
 }

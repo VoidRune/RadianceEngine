@@ -76,7 +76,7 @@ namespace Game
 			.BaseHalf = glm::vec4(sheet.Base, sheet.HalfWidth),
 			.RightSpring = glm::vec4(glm::normalize(sheet.Right), sheet.Spring),
 			.NormalApex = glm::vec4(glm::normalize(sheet.Normal), sheet.Apex),
-			.Params = glm::vec4(sheet.Intensity, float(sheet.Seed % 997u), sheet.Surge, 0.0f),
+			.Params = glm::vec4(sheet.Intensity, float(sheet.Seed % 997u), sheet.Surge, sheet.Style),
 		});
 	}
 

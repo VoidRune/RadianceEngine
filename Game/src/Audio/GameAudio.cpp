@@ -87,6 +87,7 @@ namespace Game
 			switch (map)
 			{
 			case MapKind::Hub:
+			case MapKind::WakingShore:
 				return AmbienceScene::Hub;
 			case MapKind::ProvingHollow:
 			case MapKind::CrystalQuarry:
@@ -98,6 +99,9 @@ namespace Game
 			case MapKind::Caldera:
 				return AmbienceScene::Caldera;
 			case MapKind::FrozenLake:
+			case MapKind::FrostShore:
+			case MapKind::RimeGorge:
+			case MapKind::BlackIce:
 				return AmbienceScene::FrozenLake;
 			case MapKind::SkyRuins:
 				return AmbienceScene::SkyRuins;
@@ -231,6 +235,7 @@ namespace Game
 		}
 		m_Tracked.clear();
 		m_LastSwing.clear();
+		m_Eclipses.clear();
 		m_Buses.World.StopAll(0.4f);
 		m_Hits.clear();
 		m_PreviousHits.clear();
@@ -483,7 +488,7 @@ namespace Game
 			PlayUi(Cue::Coins, 0.7f, 1.1f);
 			PlayUi(Cue::WhooshLight, 0.35f, 0.7f, 0.25f);
 			break;
-		case StationKind::ShardRift:
+		case StationKind::Path:
 			PlayUi(Cue::GlassLight, 0.55f, 0.8f);
 			PlayUi(Cue::WhooshLight, 0.4f, 0.6f, 0.08f);
 			PlayUi(Cue::GlassLight, 0.45f, 1.3f, 0.16f);
@@ -572,6 +577,28 @@ namespace Game
 		PlayAt(Cue::FireImpact, position, 0.2f, 0.55f + 0.15f * m_Random.Float(), 0.05f);
 	}
 
+	void GameAudio::PlaySpearStick(Vec2 position)
+	{
+		PlayAt(Cue::HeavyHit, position, 0.5f, 0.85f);
+		PlayAt(Cue::IceImpact, position, 0.6f, 0.9f);
+	}
+
+	void GameAudio::PlaySpearBurst(Vec2 position, bool pinned, bool own)
+	{
+		const float loud = own ? 1.0f : 0.8f;
+		PlayAt(Cue::Glass, position, 0.9f * loud, 0.62f);
+		PlayAt(Cue::IceImpact, position, 1.0f * loud, 0.6f);
+		PlayAt(Cue::HeavyHit, position, (pinned ? 0.8f : 0.6f) * loud, 0.62f);
+		PlayAt(Cue::Explosion, position, 0.3f * loud, 1.1f);
+		PlayAt(Cue::Rock, position, 0.5f * loud, 0.75f, 0.03f);
+	}
+
+	void GameAudio::PlaySpearCrumble(Vec2 position)
+	{
+		PlayAt(Cue::Glass, position, 0.55f, 0.85f);
+		PlayAt(Cue::IceImpact, position, 0.4f, 0.95f);
+	}
+
 	void GameAudio::PlaySwordShatter(Vec2 position, bool own)
 	{
 		const float loud = own ? 1.0f : 0.8f;
@@ -599,6 +626,17 @@ namespace Game
 	void GameAudio::PlayHeartbeat(Vec2 position, float strength)
 	{
 		PlayAt(Cue::Rumble, position, 0.18f + 0.32f * strength, 0.42f + 0.08f * strength, 0.0f, 4.0f);
+	}
+
+	void GameAudio::PlayGate(Vec2 position, bool entering)
+	{
+		if (entering)
+		{
+			PlayAt(Cue::ShadeExit, position, 0.5f, 0.8f);
+			return;
+		}
+		PlayAt(Cue::ShadeEnter, position, 0.45f, 0.62f + 0.06f * m_Random.Float());
+		PlayAt(Cue::Rumble, position, 0.3f, 0.45f, 0.15f, 4.0f);
 	}
 
 	void GameAudio::PlayPour(Vec2 position, float distance)
@@ -792,6 +830,20 @@ namespace Game
 	{
 		const EntityState& before = tracked.Last;
 		const float moved = Length(entity.Position - before.Position);
+		if (entity.Kind == EntityKind::Effect && AbilityOf(entity) == AbilityId::FrostRift)
+		{
+			const RiftShape shape{ entity.Position, FromAngle(entity.Facing), entity.GetScale() };
+			const uint8_t broken = uint8_t(before.Charge & ~entity.Charge);
+			for (uint32_t row = 0; row < RiftRows; row++)
+			{
+				if ((broken & (1u << row)) == 0)
+					continue;
+				const float t = float(row) / float(RiftRows - 1);
+				PlayAt(Cue::Glass, shape.GetPoint(row), 0.12f + 0.2f * t, 0.78f - 0.16f * t + 0.05f * m_Random.Float());
+				PlayAt(Cue::IceImpact, shape.GetPoint(row), 0.12f + 0.16f * t, 0.85f - 0.2f * t, 0.005f);
+			}
+			return;
+		}
 		if (entity.Kind == EntityKind::Player)
 		{
 			const bool self = entity.NetId == m_Self;
@@ -909,8 +961,17 @@ namespace Game
 		}
 		if (Rose(before.Flags, entity.Flags, EntityFlags::Chilled))
 			PlayAt(Cue::IceImpact, entity.Position, 0.3f, 1.5f);
-		if (Rose(before.Flags, entity.Flags, EntityFlags::Stunned))
+		if (Rose(before.Flags, entity.Flags, EntityFlags::Staggered))
+		{
+			PlayAt(Cue::HeavyHit, entity.Position, 0.85f, 0.7f);
+			PlayAt(Cue::Gong, entity.Position, 0.32f, 0.55f, 0.02f);
+			PlayAt(Cue::Rumble, entity.Position, 0.45f, 0.8f);
+			PlayAt(Cue::Glass, entity.Position, 0.4f, 0.7f, 0.03f);
+		}
+		else if (Rose(before.Flags, entity.Flags, EntityFlags::Stunned))
 			PlayAt(Cue::Bell, entity.Position, 0.45f, 1.5f);
+		if (entity.Kind == EntityKind::Veyra)
+			WardSounds(entity, before, false);
 		if (IsBossKind(entity.Kind))
 		{
 			PlayBossChange(entity, before);
@@ -1021,6 +1082,8 @@ namespace Game
 		switch (last.Kind)
 		{
 		case EntityKind::Projectile:
+			if (CreditOf(AbilityOf(last)) == AbilityId::Eclipse && std::any_of(client.GetEntities().begin(), client.GetEntities().end(), [&](const EntityState& other) { return other.Kind == EntityKind::Effect && other.Owner == last.Owner && AbilityOf(other) == AbilityId::Eclipse && LengthSquared(other.Position - last.Position) < 0.8f * 0.8f; }))
+				break;
 			PlayProjectileImpact(last);
 			break;
 		case EntityKind::Loot:
@@ -1065,7 +1128,17 @@ namespace Game
 			PlayAt(Cue::IceLaunch, at, 0.5f, 1.35f);
 			break;
 		case AbilityId::EmberBolt:
-			PlayAt(Cue::FireLaunch, at, 0.7f * loud, 1.25f);
+			PlayAt(Cue::FireLaunch, at, 0.6f * loud, 1.22f + 0.08f * m_Random.Float());
+			break;
+		case AbilityId::EmberFlare:
+			PlayAt(Cue::FireLaunch, at, 0.8f * loud, 0.95f);
+			PlayAt(Cue::WhooshHeavy, at, 0.35f * loud, 1.1f);
+			break;
+		case AbilityId::DarkBolt:
+			PlayAt(Cue::WhooshHeavy, at, 0.8f * loud, 0.5f);
+			PlayAt(Cue::FireLaunch, at, 0.6f * loud, 0.5f);
+			PlayAt(Cue::Soft, at, 0.45f * loud, 0.5f, 0.01f);
+			PlayAt(Cue::Explosion, at, 0.16f * loud, 0.5f, 0.01f);
 			break;
 		case AbilityId::ArcLightning:
 			PlayAt(Cue::ShockLaunch, at, 0.75f * loud, 1.1f);
@@ -1090,6 +1163,10 @@ namespace Game
 				PlayAt(Cue::Explosion, at, 0.35f * power * loud, 0.6f);
 			break;
 		}
+		case AbilityId::EclipseSun:
+		case AbilityId::EclipseMoon:
+			PlayAt(Cue::EclipseArc, at, loud);
+			break;
 		case AbilityId::SwordThrow:
 			PlayAt(Cue::HeavySwing, at, 0.8f * loud, 0.9f);
 			PlayAt(Cue::WhooshHeavy, at, 0.6f * loud, 0.8f, 0.02f);
@@ -1133,6 +1210,14 @@ namespace Game
 			}
 			break;
 		}
+		case AbilityId::EclipseSun:
+		case AbilityId::EclipseMoon:
+			PlayAt(Cue::EclipseBreak, at);
+			break;
+		case AbilityId::DarkBolt:
+			PlayAt(Cue::Soft, at, 0.4f, 0.55f, 0.18f);
+			PlayAt(Cue::FireImpact, at, 0.2f, 0.6f, 0.2f);
+			break;
 		case AbilityId::Spit:
 			PlayAt(Cue::Soft, at, 0.45f, 1.5f);
 			break;
@@ -1147,7 +1232,11 @@ namespace Game
 			PlayAt(Cue::IceImpact, at, 0.35f, 1.3f);
 			break;
 		case AbilityId::EmberBolt:
-			PlayAt(Cue::FireImpact, at, 0.5f, 1.35f);
+			PlayAt(Cue::FireImpact, at, 0.45f, 1.35f);
+			break;
+		case AbilityId::EmberFlare:
+			PlayAt(Cue::FireImpact, at, 0.7f, 0.95f);
+			PlayAt(Cue::Explosion, at, 0.28f, 1.3f);
 			break;
 		case AbilityId::ArcLightning:
 			PlayAt(Cue::ShockHit, at, 0.55f, 1.1f);
@@ -1155,6 +1244,8 @@ namespace Game
 		case AbilityId::FrostSpear:
 		{
 			const float power = std::clamp((entity.GetScale() - 1.0f) / (SpearFullSize - 1.0f), 0.0f, 1.0f);
+			if (power >= 0.97f)
+				break;
 			PlayAt(Cue::IceImpact, at, 0.55f + 0.35f * power, 1.25f - 0.4f * power);
 			PlayAt(Cue::Glass, at, 0.3f + 0.4f * power, 1.3f - 0.35f * power);
 			break;
@@ -1243,20 +1334,39 @@ namespace Game
 			}
 			break;
 		}
-		case AbilityId::Firebomb:
-		case AbilityId::FirebombSkip:
-		case AbilityId::FirebombSkip2:
-			PlayAt(Cue::Explosion, at, 0.75f, ability == AbilityId::Firebomb ? 1.05f : 1.25f);
-			PlayAt(Cue::FireImpact, at, 0.7f, 1.1f);
+		case AbilityId::FrostRift:
+		{
+			const RiftShape shape{ entity.Position, FromAngle(entity.Facing), entity.GetScale() };
+			PlayAt(Cue::HeavySwing, at, 0.3f, 0.75f);
+			for (uint32_t row = 0; row < RiftRows; row++)
+			{
+				if ((entity.Charge & (1u << row)) == 0)
+					continue;
+				const float t = float(row) / float(RiftRows - 1);
+				const float delay = shape.GetRow(row) / RiftSpeed;
+				PlayAt(Cue::IceImpact, shape.GetPoint(row), 0.2f + 0.2f * t, 1.0f - 0.36f * t + 0.06f * m_Random.Float(), delay);
+				if (row % 3 == 1)
+					PlayAt(Cue::Rock, shape.GetPoint(row), 0.14f + 0.14f * t, 0.95f - 0.2f * t, delay);
+			}
+			if ((entity.Charge & (1u << (RiftRows - 1))) != 0)
+			{
+				PlayAt(Cue::IceLaunch, shape.GetPoint(RiftRows - 1), 0.4f, 0.6f, shape.GetReach() / RiftSpeed);
+				PlayAt(Cue::HeavyHit, shape.GetPoint(RiftRows - 1), 0.3f, 0.6f, shape.GetReach() / RiftSpeed);
+			}
 			break;
-		case AbilityId::FirebombFlame:
-			PlayAt(Cue::FireImpact, at, 0.3f, 1.35f);
+		}
+		case AbilityId::Eclipse:
+			PlayAt(Cue::EclipseBurst, at);
+			m_Eclipses[entity.Owner] = { at, GetAbility(AbilityId::Eclipse).ImpactRadius * entity.GetScale() * EclipseCore, m_Time };
 			break;
 		case AbilityId::RuneBlast:
 			PlayAt(Cue::Explosion, at, 0.45f, 1.45f);
 			break;
 		case AbilityId::RuneZone:
-			PlayAt(Cue::ManaStart, at, 0.18f, 1.2f);
+			if (Element(entity.Tag & 0xFu) == Element::Fire)
+				PlayAt(Cue::FireImpact, at, 0.22f, 0.8f);
+			else
+				PlayAt(Cue::ManaStart, at, 0.12f, 0.8f);
 			break;
 		case AbilityId::StormStrike:
 			PlayAt(Cue::ShockHit, at, 0.85f, 0.75f);
@@ -1424,6 +1534,14 @@ namespace Game
 		case AbilityId::Comet:
 			PlayAt(Cue::FireLaunch, at, 1.0f, 0.6f, lead);
 			break;
+		case AbilityId::Eclipse:
+		{
+			const float span = GetAbility(AbilityId::Eclipse).ImpactDelay + lead;
+			const bool close = span < 0.3f;
+			const bool far = span > 0.48f;
+			tracked.Loop = PlayAt(close ? Cue::EclipseRiseShort : far ? Cue::EclipseRiseLong : Cue::EclipseRiseMid, at, 1.0f, (close ? 0.24f : far ? 0.6f : 0.38f) / span);
+			break;
+		}
 		case AbilityId::EarthSpike:
 			PlayAt(Cue::EarthRise, at, 0.5f, 1.2f + 0.1f * m_Random.Float());
 			break;
@@ -1434,9 +1552,6 @@ namespace Game
 			PlayAt(Cue::Wraith, at, 0.16f, 1.35f, 0.15f);
 			PlayAt(Cue::Bell, at, 0.32f, 0.47f, 0.16f);
 			PlayAt(Cue::GlassLight, at, 0.22f, 1.9f, 0.19f);
-			break;
-		case AbilityId::Firebomb:
-			PlayAt(Cue::FireLaunch, at, 0.7f, 0.75f);
 			break;
 		case AbilityId::StormStrike:
 			PlayAt(Cue::ShockLaunch, at, 0.5f, 0.7f, lead);
@@ -1501,6 +1616,15 @@ namespace Game
 		case AbilityId::EmberBolt:
 			tracked.Loop = PlayAt(Cue::FireBuildup, at, 0.45f * loud, 1.35f);
 			break;
+		case AbilityId::EmberFlare:
+			tracked.Loop = PlayAt(Cue::FireBuildup, at, 0.6f * loud, 1.1f);
+			break;
+		case AbilityId::FrostRift:
+			PlayAt(Cue::WhooshLight, at, 0.3f * loud, 0.75f);
+			break;
+		case AbilityId::DarkBolt:
+			tracked.Loop = PlayAt(Cue::FireBuildup, at, 0.4f * loud, 0.55f);
+			break;
 		case AbilityId::Comet:
 			tracked.Loop = PlayAt(Cue::FireBuildup, at, loud, 0.85f);
 			break;
@@ -1532,6 +1656,9 @@ namespace Game
 			break;
 		case AbilityId::GravityWell:
 			tracked.Loop = PlayAt(Cue::ManaStart, at, 0.8f * loud, 0.75f);
+			break;
+		case AbilityId::Eclipse:
+			PlayAt(Cue::EclipseForm, at, loud);
 			break;
 		case AbilityId::Ashlings:
 			tracked.Loop = PlayAt(Cue::FireBuildup, at, 0.55f * loud, 1.1f);
@@ -1956,8 +2083,6 @@ namespace Game
 		{
 			if (played++ >= MaxHitSounds)
 				break;
-			if (hit.Ability == uint8_t(AbilityId::PerfectDodge))
-				continue;
 			if (hit.Warded)
 			{
 				PlayWardHit(hit);
@@ -1971,6 +2096,8 @@ namespace Game
 			const auto it = m_Tracked.find(hit.Target);
 			const EntityKind kind = it != m_Tracked.end() ? it->second.Last.Kind : hit.OnPlayer ? EntityKind::Player : EntityKind::Chaser;
 			const Vec2 at = hit.Position;
+			if (const auto eclipse = m_Eclipses.find(hit.Attacker); hit.Ability == uint8_t(AbilityId::Eclipse) && eclipse != m_Eclipses.end() && m_Time - eclipse->second.Time < 1.0f && Length(at - eclipse->second.At) <= eclipse->second.Core + PlayerRadius + 0.15f)
+				PlayAt(Cue::EclipseCore, at);
 			if (hit.Ability == uint8_t(AbilityId::EarthSpike))
 				PlayAt(Cue::EarthSkewer, at, hit.Target == m_Self ? 1.0f : 0.75f);
 			if (hit.Ability < uint8_t(AbilityId::Count) && CreditOf(AbilityId(hit.Ability)) == AbilityId::CrystalSword)
@@ -2019,7 +2146,8 @@ namespace Game
 					break;
 				case Element::Cold:
 					PlayAt(Cue::BodyLight, at, 0.45f);
-					PlayAt(Cue::GlassLight, at, 0.45f, 1.2f);
+					if (hit.Ability >= uint8_t(AbilityId::Count) || CreditOf(AbilityId(hit.Ability)) != AbilityId::FrostRift)
+						PlayAt(Cue::GlassLight, at, 0.45f, 1.2f);
 					break;
 				case Element::Lightning:
 					PlayAt(Cue::BodyLight, at, 0.45f);

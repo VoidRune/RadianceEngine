@@ -3,7 +3,6 @@
 #include "GBuffer.glsl"
 #include "Brdf.glsl"
 #include "Rc.glsl"
-#include "Environment.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -12,8 +11,6 @@ layout(set = 0, binding = 2) uniform sampler2D RadianceLevels[LevelCount];
 layout(set = 0, binding = 3) uniform sampler2D EmitterLevels[LevelCount];
 layout(set = 0, binding = 4) uniform sampler2D Upper;
 layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D Merged;
-layout(set = 0, binding = 6) uniform sampler2D EnvironmentMap;
-layout(set = 0, binding = 7) uniform sampler2D SkyMask;
 layout(set = 0, binding = 8) uniform usampler2D Probes;
 layout(set = 0, binding = 9) uniform usampler2D UpperProbes;
 
@@ -165,19 +162,12 @@ vec4 Continue(vec4 traced, vec4 upper)
 	return vec4(traced.rgb + traced.a * upper.rgb, traced.a * upper.a);
 }
 
-vec3 SkyRadiance(vec3 worldDirection)
+vec4 ExtendRay(vec3 origin, vec3 from, vec3 rayDirection)
 {
-	return Rc.Environment.x > 0.0 ? SampleEnvironment(EnvironmentMap, Rc.Environment, worldDirection, 1.0 / max(Rc.Environment.w, 1.0)) : EnvironmentRadiance(worldDirection);
+	return March(origin, from, from + rayDirection * max(Rc.Shading.z - pc.Interval.y, 0.0), 8u, 0.0);
 }
 
-vec4 ExtendRay(vec3 origin, vec3 from, vec3 rayDirection, vec3 worldDirection)
-{
-	vec4 traced = March(origin, from, from + rayDirection * max(Rc.Shading.z - pc.Interval.y, 0.0), 8u, 0.0);
-	float open = Rc.Environment.x > 0.0 ? SkyOpenness(SkyMask, Rc.SkyMaskTransform, (Rc.InverseView * vec4(origin, 1.0)).xyz) : 1.0;
-	return vec4(traced.rgb + traced.a * open * SkyRadiance(worldDirection), traced.a * open);
-}
-
-vec4 MergeUpper(uvec4 placed, vec3 origin, vec3 normal, vec3 worldNormal, vec3 start, vec3 rayDirection, ivec2 direction, vec3 worldDirection, float escape)
+vec4 MergeUpper(uvec4 placed, vec3 origin, vec3 normal, vec3 worldNormal, vec3 start, vec3 rayDirection, ivec2 direction, float escape)
 {
 	float spacing = pc.Interval.w;
 	vec2 coordinate = DomainCoordinate(origin) + 0.5;
@@ -222,7 +212,7 @@ vec4 MergeUpper(uvec4 placed, vec3 origin, vec3 normal, vec3 worldNormal, vec3 s
 	float confidence = smoothstep(0.05, 0.3, total);
 	if (confidence >= 1.0)
 		return Reconnect ? Continue(prefix, matched) : matched;
-	vec4 fallback = ExtendRay(origin, end, rayDirection, worldDirection);
+	vec4 fallback = ExtendRay(origin, end, rayDirection);
 	if (Reconnect)
 		fallback = Continue(March(origin, middle, end, branchSteps, 0.0), fallback);
 	return Continue(prefix, mix(fallback, matched, confidence));
@@ -254,18 +244,13 @@ void main()
 	float escape = (pc.Cascade.w & 1u) != 0u ? Escape(start) : 0.0;
 	vec4 result;
 	if (pc.Cascade.z != 0u)
-	{
-		vec4 traced = March(origin, start, base + rayDirection * pc.Interval.y, pc.Cascade.y, escape);
-		float open = Rc.Environment.x > 0.0 ? SkyOpenness(SkyMask, Rc.SkyMaskTransform, (Rc.InverseView * vec4(origin, 1.0)).xyz) : 1.0;
-		float visibility = traced.a * open;
-		result = vec4(traced.rgb + visibility * SkyRadiance(worldDirection), visibility);
-	}
+		result = March(origin, start, base + rayDirection * pc.Interval.y, pc.Cascade.y, escape);
 	else if (Reconnect)
-		result = MergeUpper(placed, origin, normal, worldNormal, start, rayDirection, direction, worldDirection, escape);
+		result = MergeUpper(placed, origin, normal, worldNormal, start, rayDirection, direction, escape);
 	else
 	{
 		vec4 traced = March(origin, start, base + rayDirection * pc.Interval.y, pc.Cascade.y, escape);
-		result = traced.a > 0.0 ? Continue(traced, MergeUpper(placed, origin, normal, worldNormal, start, rayDirection, direction, worldDirection, 0.0)) : traced;
+		result = traced.a > 0.0 ? Continue(traced, MergeUpper(placed, origin, normal, worldNormal, start, rayDirection, direction, 0.0)) : traced;
 	}
 	imageStore(Merged, texel, result);
 }

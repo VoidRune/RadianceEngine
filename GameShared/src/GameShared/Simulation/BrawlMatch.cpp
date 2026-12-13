@@ -800,11 +800,12 @@ namespace Game
 
 	bool MatchDirector::PickSpell(World& world, Entity player, uint32_t playerId, uint32_t slot, AbilityId spell)
 	{
-		if (m_Mode != GameMode::Brawl || m_Rules.RandomSpells || playerId >= MaxPlayers || slot >= BrawlSlots || !IsBrawlSpell(spell) || m_Phase == MatchPhase::Ended)
+		if (m_Mode != GameMode::Brawl || (m_Rules.RandomSpells && !IsBasic(spell)) || playerId >= MaxPlayers || m_Phase == MatchPhase::Ended)
 			return false;
 		if (m_Brawl.Phase != BrawlPhase::Draft && m_Brawl.Phase != BrawlPhase::Pick)
 			return false;
-		if (!AssignSpell(m_Brawlers[playerId].Loadout.Spells, slot, spell))
+		BrawlLoadout& loadout = m_Brawlers[playerId].Loadout;
+		if (!ChooseSpell(loadout.Basic, loadout.Spells, slot, spell))
 			return false;
 		world.RefreshTraits(player);
 		return true;
@@ -960,7 +961,7 @@ namespace Game
 					scaled *= GlassCannonDamageDealt;
 				if (HasCard(dealt, CardId::Brittle) && chilled)
 					scaled *= BrittleScale;
-				if (HasCard(dealt, CardId::Conductive) && CreditOf(AbilityId(ability)) == AbilityId::EmberBolt && target.MarkTime > 0.0f && target.MarkedBy == attacker)
+				if (HasCard(dealt, CardId::Conductive) && IsBasic(CreditOf(AbilityId(ability))) && target.MarkTime > 0.0f && target.MarkedBy == attacker)
 				{
 					scaled *= ConductiveScale;
 					target.MarkTime = 0.0f;
@@ -1067,7 +1068,7 @@ namespace Game
 					m_Brawlers[attacker].BloodShield = std::min(cap, m_Brawlers[attacker].BloodShield + heal - mend);
 				}
 			}
-			if (HasCard(cards, CardId::Kindling) && source != AbilityId::EmberBolt)
+			if (HasCard(cards, CardId::Kindling) && !IsBasic(source))
 				Ignite(victim, attacker, KindlingDamage, KindlingSeconds);
 			if (HasCard(cards, CardId::Conductive) && (source == AbilityId::ArcLightning || source == AbilityId::StormStrike))
 			{
@@ -1093,8 +1094,8 @@ namespace Game
 		if (victim >= MaxPlayers || attacker == victim)
 			return;
 		Brawler& brawler = m_Brawlers[victim];
+		brawler.IgniteRate = std::max(brawler.IgniteLeft > 0.0f ? brawler.IgniteRate : 0.0f, damage / std::max(seconds, 0.1f));
 		brawler.IgniteLeft = std::max(brawler.IgniteLeft, damage);
-		brawler.IgniteRate = damage / std::max(seconds, 0.1f);
 		brawler.IgniteBy = attacker;
 	}
 

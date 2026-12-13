@@ -31,7 +31,7 @@ namespace Game
 
 	LaunchOptions ParseLaunchOptions(int argc, char** argv)
 	{
-		constexpr std::string_view usage = "usage: Game [--host [port]] [--join address[:port]] [--name name] [--new-character] [--no-save] [--data-dir folder] [--export-props] [--shardfall] [--run-minute 0..12] [--run-level 1..30] [--spawns 0..300] [--shards 25..500] [--only quartz|jade|sapphire|ruby|amethyst|prismatic|duelist|archer|mage|brute|moth|wisp|obelisk] [--arena hollow|quarry|terrace] [--endless] [--run-seed n] [--affix hasted|warded|splitting|volatile|vampiric|reflective|random] [--immortal] [--runes] [--brawl [rounds]] [--brawl-map caldera|lake|ruins|peak|random] [--bots 0..11] [--bot-skill easy|normal|hard] [--teams 2..4] [--health 25..500] [--mana 25..500] [--damage 25..300] [--cast-speed 50..300] [--cooldown-speed 50..300] [--move-speed 50..200] [--mana-regen 0..300] [--knockback 25..300] [--random-spells] [--no-apex] [--apex-draft] [--no-crumble] [--no-winner-card] [--spectate] [--volume 0..1] [--music-volume 0..1] [--effects-volume 0..1] [--mute] [--lag ms] [--loss percent] [--no-validation] [--no-shader-cache] [--splash] [--no-splash] [--capture-audio file.wav] [--log-audio] [--debug-view lit|albedo|normal|roughness|metallic|occlusion|emission|sun|ambient|shadow|irradiance|gisource|translucency] [--tonemap softclip|neutral|agx|aces|linear] [--shadows off|low|high] [--grass off|low|high] [--gi off|low|medium|high] [--vsync on|off] [--latency off|auto|1|2] [--frame-cap 30..240] [--render-scale 50..100] [--aa off|smaa|ssaa1.5|ssaa2] [--screen-shake 0..100] [--performance] [--exposure x] [--no-grading] [--lighting-test] [--profile-gpu] [--menu-page 0..3] [--menu-hover 0..3] [--menu-palette gold|ruby|emerald|sapphire] [--menu-event shape|even|cube|tesseract|snowflake|galaxy|phyllotaxis|icosahedron|knot|orbits|spirograph|topo|pyramids|mountains|vortex|mandelbulb|spire|lattice|frame|armillary|helix|twist|gate|hypercube|trefoil|flake] [--leviathan] [--no-distortion] [--no-trails] [--no-sun] [--no-translucency] [--no-point-lights] [--no-refraction] [--distortion-stage all|shockwaves] [--grass-stage] [--fire-stage [blast|comet|spike]] [--emote wave|salute|laugh|shrug|victory|sit] [--sword-stage] [--shade-stage [unseen]] [--ashling-stage [far|pose]] [--chrono-stage [card]] [--stage-time seconds] [--no-steam]";
+		constexpr std::string_view usage = "usage: Game [--host [port]] [--join address[:port]] [--name name] [--new-character] [--no-save] [--data-dir folder] [--export-props] [--shardfall] [--run-minute 0..12] [--run-level 1..30] [--spawns 0..300] [--shards 25..500] [--only quartz|jade|sapphire|ruby|amethyst|prismatic|duelist|archer|mage|brute|moth|wisp|obelisk] [--tutorial [1..6]] [--master veyra] [--master-layer 0..6] [--arena hollow|quarry|terrace|shore|gorge|blackice] [--endless] [--run-seed n] [--affix hasted|warded|splitting|volatile|vampiric|reflective|random] [--immortal] [--runes] [--path-points 0..10] [--brawl [rounds]] [--brawl-map caldera|lake|ruins|peak|random] [--bots 0..11] [--bot-skill easy|normal|hard] [--teams 2..4] [--health 25..500] [--mana 25..500] [--damage 25..300] [--cast-speed 50..300] [--cooldown-speed 50..300] [--move-speed 50..200] [--mana-regen 0..300] [--knockback 25..300] [--random-spells] [--no-apex] [--apex-draft] [--no-crumble] [--no-winner-card] [--spectate] [--volume 0..1] [--music-volume 0..1] [--effects-volume 0..1] [--mute] [--lag ms] [--loss percent] [--no-validation] [--no-shader-cache] [--splash] [--no-splash] [--capture-audio file.wav] [--log-audio] [--debug-view lit|albedo|normal|roughness|metallic|occlusion|emission|sun|ambient|shadow|irradiance|gisource|translucency] [--tonemap softclip|neutral|agx|aces|linear] [--shadows off|low|high] [--grass off|low|high] [--gi off|low|medium|high] [--vsync on|off] [--latency off|auto|1|2] [--frame-cap 30..240] [--render-scale 50..100] [--aa off|smaa|ssaa1.5|ssaa2] [--screen-shake 0..100] [--performance] [--exposure x] [--no-grading] [--lighting-test] [--profile-gpu] [--menu-page 0..4] [--menu-hover 0..3] [--menu-palette gold|ruby|emerald|sapphire] [--menu-event shape|even|cube|tesseract|snowflake|galaxy|phyllotaxis|icosahedron|knot|orbits|spirograph|topo|pyramids|mountains|vortex|mandelbulb|spire|lattice|frame|armillary|helix|twist|gate|hypercube|trefoil|flake] [--leviathan] [--no-distortion] [--no-trails] [--no-sun] [--no-translucency] [--no-point-lights] [--no-refraction] [--distortion-stage all|shockwaves] [--grass-stage] [--fire-stage [blast|comet|spike|linger|spear|orb|ice]] [--emote wave|salute|laugh|shrug|victory|sit] [--sword-stage] [--basic ember|sword|ice|dark] [--basic-stage] [--rift-stage [path|brawl]] [--shade-stage [unseen]] [--gate-stage] [--open-panel offers|grimoire] [--ashling-stage [far|pose]] [--chrono-stage [card]] [--stage-time seconds] [--shot-camera ex,ey,ez,fx,fy,fz] [--shot-relative] [--art-stage] [--no-steam]";
 		LaunchOptions options;
 		for (int i = 1; i < argc; i++)
 		{
@@ -72,6 +72,19 @@ namespace Game
 				if (!options.Map || !IsShardfallMap(*options.Map))
 					options.Map = MapKind::ProvingHollow;
 			}
+			else if (argument == "--tutorial")
+			{
+				options.StartMode = GameMode::Tutorial;
+				options.Map = MapKind::WakingShore;
+				uint32_t step = 0;
+				if (hasValue && ParseNumber(value, step))
+				{
+					valid = step >= 1 && step <= uint32_t(ShoreStep::Count);
+					if (valid)
+						options.Shore = ShoreStep(step - 1);
+					i++;
+				}
+			}
 			else if (argument == "--brawl")
 			{
 				options.StartMode = GameMode::Brawl;
@@ -88,11 +101,23 @@ namespace Game
 			}
 			else if (argument == "--arena" && hasValue)
 			{
-				valid = value == "hollow" || value == "quarry" || value == "terrace";
+				valid = value == "hollow" || value == "quarry" || value == "terrace" || value == "shore" || value == "gorge" || value == "blackice";
 				if (valid)
 				{
-					options.Map = value == "hollow" ? MapKind::ProvingHollow : value == "quarry" ? MapKind::CrystalQuarry : MapKind::GlassTerrace;
+					options.Map = value == "hollow" ? MapKind::ProvingHollow : value == "quarry" ? MapKind::CrystalQuarry : value == "terrace" ? MapKind::GlassTerrace : value == "shore" ? MapKind::FrostShore : value == "gorge" ? MapKind::RimeGorge : MapKind::BlackIce;
 					options.Run.Endless = true;
+				}
+				i++;
+			}
+			else if (argument == "--master" && hasValue)
+			{
+				valid = value == "veyra";
+				if (valid)
+				{
+					options.StartMode = GameMode::Shardfall;
+					options.Run.Master = MasterId::Veyra;
+					if (!options.Map || !IsShardfallMap(*options.Map))
+						options.Map = MapKind::FrostShore;
 				}
 				i++;
 			}
@@ -198,6 +223,14 @@ namespace Game
 					(minute ? options.Run.StartMinute : options.Run.StartLevel) = uint8_t(number);
 				i++;
 			}
+			else if (argument == "--master-layer" && hasValue)
+			{
+				uint32_t layer = 0;
+				valid = ParseNumber(value, layer) && layer < MapLayers;
+				if (valid)
+					options.Run.StartMinute = uint8_t(layer);
+				i++;
+			}
 			else if ((argument == "--spawns" || argument == "--shards") && hasValue)
 			{
 				uint32_t percent = 0;
@@ -231,6 +264,14 @@ namespace Game
 				options.Run.Immortal = true;
 			else if (argument == "--runes")
 				options.Run.AllRunes = true;
+			else if (argument == "--path-points" && hasValue)
+			{
+				uint32_t points = 0;
+				valid = ParseNumber(value, points) && points <= PathHold;
+				if (valid)
+					options.PathPoints = points;
+				i++;
+			}
 			else if (argument == "--mute")
 				options.Muted = true;
 			else if (argument == "--data-dir" && hasValue)
@@ -288,7 +329,7 @@ namespace Game
 			}
 			else if (argument == "--menu-page" && hasValue)
 			{
-				valid = ParseNumber(value, options.MenuPage) && options.MenuPage <= 3;
+				valid = ParseNumber(value, options.MenuPage) && options.MenuPage <= 4;
 				i++;
 			}
 			else if (argument == "--menu-hover" && hasValue)
@@ -326,6 +367,11 @@ namespace Game
 			{
 				valid = value == "on" || value == "off";
 				options.MenuPolish = value != "off";
+				i++;
+			}
+			else if (argument == "--menu-grains" && hasValue)
+			{
+				valid = ParseNumber(value, options.MenuGrains) && options.MenuGrains >= 256 && options.MenuGrains <= 1024;
 				i++;
 			}
 			else if (argument == "--menu-seed" && hasValue)
@@ -466,7 +512,45 @@ namespace Game
 				i++;
 			}
 			else if (argument == "--sword-stage")
-				options.SwordStage = true;
+			{
+				options.BasicStage = true;
+				options.Basic = AbilityId::CrystalSword;
+			}
+			else if (argument == "--basic-stage")
+				options.BasicStage = true;
+			else if (argument == "--basic" && hasValue)
+			{
+				constexpr std::pair<const char*, AbilityId> Basics[] = { { "ember", AbilityId::EmberBolt }, { "sword", AbilityId::CrystalSword }, { "ice", AbilityId::FrostRift }, { "dark", AbilityId::DarkBolt } };
+				valid = false;
+				for (const auto& [name, ability] : Basics)
+					if (SameText(name, value))
+					{
+						options.Basic = ability;
+						valid = true;
+					}
+				i++;
+			}
+			else if (argument == "--rift-stage")
+			{
+				options.RiftStage = 1;
+				if (hasValue && SameText("path", value))
+				{
+					options.RiftStage = 2;
+					i++;
+				}
+				else if (hasValue && SameText("brawl", value))
+				{
+					options.RiftStage = 3;
+					i++;
+				}
+			}
+			else if (argument == "--gate-stage")
+				options.GateStage = true;
+			else if (argument == "--open-panel" && hasValue)
+			{
+				options.OpenPanel = SameText("spellbook", value) ? 3 : SameText("grimoire", value) ? 2 : SameText("offers", value) ? 1 : 0;
+				i++;
+			}
 			else if (argument == "--shade-stage")
 			{
 				options.ShadeStage = true;
@@ -507,9 +591,9 @@ namespace Game
 			else if (argument == "--fire-stage")
 			{
 				options.FireStage = 1;
-				if (hasValue && (SameText("blast", value) || SameText("comet", value) || SameText("spike", value)))
+				if (hasValue && (SameText("blast", value) || SameText("comet", value) || SameText("spike", value) || SameText("linger", value) || SameText("spear", value) || SameText("orb", value) || SameText("ice", value)))
 				{
-					options.FireStage = SameText("blast", value) ? 2 : SameText("comet", value) ? 3 : 4;
+					options.FireStage = SameText("blast", value) ? 2 : SameText("comet", value) ? 3 : SameText("spike", value) ? 4 : SameText("linger", value) ? 5 : SameText("orb", value) ? 7 : SameText("ice", value) ? 8 : 6;
 					i++;
 				}
 			}
@@ -590,6 +674,10 @@ namespace Game
 				options.ShotCamera = camera;
 				i++;
 			}
+			else if (argument == "--art-stage")
+				options.ArtStage = true;
+			else if (argument == "--shot-relative")
+				options.ShotRelative = true;
 			else if (argument == "--profile-gpu")
 				options.ProfileGpu = true;
 			else if (argument == "--no-steam")

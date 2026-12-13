@@ -26,8 +26,8 @@ namespace Game
 		HeavyRobes,
 		ColossusBlade,
 		ShatteringFinale,
-		ClusterBomb,
-		StickyFire,
+		ReturnOrbit,
+		HarvestMoon,
 		RazorGlass,
 		SeekerBlades,
 		ForkedLightning,
@@ -175,8 +175,8 @@ namespace Game
 		{ CardId::HeavyRobes, CardKind::Wild, CardRarity::Rare, AbilityId::Count, "Heavy Robes", "You take 12% less damage, but move 15% slower.", TagGuard },
 		{ CardId::ColossusBlade, CardKind::Upgrade, CardRarity::Common, AbilityId::CrystalSword, "Colossus Blade", "Your Crystal Sword grows 35% larger and reaches 35% farther, but every strike winds up 15% slower.", TagBlood },
 		{ CardId::ShatteringFinale, CardKind::Upgrade, CardRarity::Rare, AbilityId::CrystalSword, "Shattering Finale", "Crystal Sword's overhead cleave bursts into crystal shards at the tip of the blade, hitting everyone around the tip for 4.", TagBlood },
-		{ CardId::ClusterBomb, CardKind::Upgrade, CardRarity::Common, AbilityId::Firebomb, "Cluster Bomb", "Firebomb skips twice and bursts three times, the last time biggest.", TagFire },
-		{ CardId::StickyFire, CardKind::Upgrade, CardRarity::Rare, AbilityId::Firebomb, "Sticky Fire", "Every Firebomb landing keeps burning for a second, scorching anyone who walks in.", TagFire },
+		{ CardId::ReturnOrbit, CardKind::Upgrade, CardRarity::Common, AbilityId::Eclipse, "Return Orbit", "After Eclipse slams together, both arcs fly back to you and cut every rival the slam missed.", TagGuard },
+		{ CardId::HarvestMoon, CardKind::Upgrade, CardRarity::Rare, AbilityId::Eclipse, "Harvest Moon", "Catching a rival in Eclipse's slam cuts its remaining cooldown in half.", TagGuard },
 		{ CardId::RazorGlass, CardKind::Upgrade, CardRarity::Common, AbilityId::ObsidianBlades, "Razor Glass", "Obsidian blades deal 20% more damage and cut through the first rival they hit.", TagMana },
 		{ CardId::SeekerBlades, CardKind::Upgrade, CardRarity::Rare, AbilityId::ObsidianBlades, "Seeker Blades", "Obsidian blades curve toward the nearest rival, but deal 40% less and shove 15% less.", TagMana },
 		{ CardId::ForkedLightning, CardKind::Upgrade, CardRarity::Common, AbilityId::StormStrike, "Forked Lightning", "A second bolt strikes the same spot 0.4 s later for 60% damage.", TagStorm },
@@ -188,9 +188,9 @@ namespace Game
 		{ CardId::BloodPact, CardKind::Wild, CardRarity::Rare, AbilityId::Count, "Blood Pact", "Every point of damage you take restores 2 mana.", TagBlood | TagMana },
 		{ CardId::LastStand, CardKind::Wild, CardRarity::Rare, AbilityId::Count, "Last Stand", "You deal 50% more damage while under 40% health.", TagBlood },
 		{ CardId::Vampirism, CardKind::Wild, CardRarity::Rare, AbilityId::Count, "Vampirism", "Heal for 12% of all the damage you deal.", TagBlood },
-		{ CardId::Kindling, CardKind::Wild, CardRarity::Common, AbilityId::Count, "Kindling", "Your spells, except Ember Bolt, set rivals alight for 4 damage over 2 seconds.", TagFire },
+		{ CardId::Kindling, CardKind::Wild, CardRarity::Common, AbilityId::Count, "Kindling", "Your spells, except your basic one, set rivals alight for 4 damage over 2 seconds.", TagFire },
 		{ CardId::Brittle, CardKind::Wild, CardRarity::Common, AbilityId::Count, "Brittle", "Your chills last twice as long, and chilled rivals take 25% more damage from you.", TagFrost, InBrawl, AbilityId::FrostSpear, AbilityId::GlacialNova },
-		{ CardId::Conductive, CardKind::Wild, CardRarity::Rare, AbilityId::Count, "Conductive", "Your lightning marks rivals. Your next Ember Bolt on a marked rival deals double.", TagStorm, InBrawl, AbilityId::ArcLightning, AbilityId::StormStrike },
+		{ CardId::Conductive, CardKind::Wild, CardRarity::Rare, AbilityId::Count, "Conductive", "Your lightning marks rivals. Your next basic spell hit on a marked rival deals double.", TagStorm, InBrawl, AbilityId::ArcLightning, AbilityId::StormStrike },
 		{ CardId::Overload, CardKind::Wild, CardRarity::Legendary, AbilityId::Count, "Overload", "Every fourth spell you cast costs nothing and deals 50% more.", TagStorm | TagMana },
 		{ CardId::CrystalWard, CardKind::Wild, CardRarity::Rare, AbilityId::Count, "Crystal Ward", "A crystal ward blocks the next hit completely, then shatters and re-forms 20 seconds later. Burns and lava get through.", TagGuard },
 		{ CardId::Rally, CardKind::Wild, CardRarity::Rare, AbilityId::Count, "Rally", "Under 40% health you regenerate 1.25 health a second, up to 40%. Taking damage pauses it for 2 seconds.", TagGuard },
@@ -449,12 +449,7 @@ namespace Game
 	inline constexpr float RiposteArc = 1.35f;
 	inline constexpr float ShatterTip = 0.92f;
 	inline constexpr float ShatterDelay = 0.05f;
-	inline constexpr uint32_t ClusterSkips = 2;
-	inline constexpr uint32_t StickyPulses = 3;
-	inline constexpr float StickyFirstDelay = 0.3f;
-	inline constexpr float StickyInterval = 0.35f;
-	inline constexpr float StickyRadius = 1.7f;
-	inline constexpr float StickyPush = 9.0f;
+	inline constexpr float HarvestRefund = 0.5f;
 	inline constexpr float RazorGlassScale = 1.2f;
 	inline constexpr float SeekRange = 5.0f;
 	inline constexpr float SeekTurnRate = 8.0f;
@@ -585,5 +580,6 @@ namespace Game
 	{
 		PerkAlong = 1 << 1,
 		PerkStatic = 1 << 3,
+		PerkZone = 1 << 4,
 	};
 }

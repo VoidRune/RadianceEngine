@@ -3,6 +3,7 @@
 #include <GameShared/Content/GameMode.h>
 #include <GameShared/Content/Pvp.h>
 #include <GameShared/Content/Shardfall.h>
+#include <GameShared/Content/WakingShore.h>
 #include <GameShared/Net/Transport.h>
 #include <GameShared/World/Level.h>
 #include <array>
@@ -25,6 +26,7 @@ namespace Game
 		GameMode StartMode = GameMode::Hub;
 		MatchRules Rules;
 		RunRules Run;
+		ShoreStep Shore = ShoreStep::Walk;
 		bool Muted = false;
 		bool SaveProfile = true;
 		bool NewCharacter = false;
@@ -48,6 +50,7 @@ namespace Game
 		std::optional<std::array<float, 2>> MenuAttract;
 		bool MenuPolish = true;
 		std::optional<uint32_t> MenuSeed;
+		uint32_t MenuGrains = 0;
 		int MenuEvent = -1;
 		std::optional<uint8_t> Tonemap;
 		std::optional<uint8_t> Shadows;
@@ -55,6 +58,7 @@ namespace Game
 		std::optional<uint8_t> Gi;
 		std::optional<bool> Vsync;
 		std::optional<uint32_t> FrameCap;
+		std::optional<uint32_t> PathPoints;
 		std::optional<uint8_t> Latency;
 		std::optional<uint32_t> RenderScale;
 		std::optional<uint8_t> Aa;
@@ -66,10 +70,13 @@ namespace Game
 		bool ProfileGpu = false;
 		bool Leviathan = false;
 		std::optional<Outfit> WornOutfit;
+		std::optional<AbilityId> Basic;
 		std::optional<Focus> CastFocus;
 		std::optional<Aura> WornAura;
 		std::optional<Headpiece> WornHeadpiece;
 		std::optional<std::array<float, 6>> ShotCamera;
+		bool ShotRelative = false;
+		bool ArtStage = false;
 		bool Distortion = true;
 		bool Trails = true;
 		bool Sun = true;
@@ -80,8 +87,11 @@ namespace Game
 		bool GrassStage = false;
 		uint8_t FireStage = 0;
 		uint8_t EmoteStage = 0;
-		bool SwordStage = false;
+		bool BasicStage = false;
+		uint8_t RiftStage = 0;
 		bool ShadeStage = false;
+		bool GateStage = false;
+		uint8_t OpenPanel = 0;
 		bool ShadeStageUnseen = false;
 		uint8_t AshlingStage = 0;
 		uint8_t ChronoStage = 0;

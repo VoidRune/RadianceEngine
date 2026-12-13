@@ -152,10 +152,6 @@ def table(m, target, rng):
             parts.append(pk.part(f'Table_Stud{k}{step}', stud, target, m['brass'], matrix=rotation, rng=rng, smooth=40.0))
     pedestal = [(oct(0.42), 0.0), (oct(0.42), 0.06), (oct(0.36), 0.09), (oct(0.25), 0.14), (oct(0.2), 0.2), (oct(0.18), 0.44), (oct(0.24), 0.49), (oct(0.34), TOP - 0.084)]
     parts.append(pk.part('Table_Pedestal', pk.lathe(pedestal, 8, math.pi / 8.0), target, m['stone'], rng=rng, bevel=(0.012, 2, 30.0)))
-    stool = [(oct(0.17), 0.0), (oct(0.17), 0.04), (oct(0.11), 0.08), (oct(0.09), 0.3), (oct(0.15), 0.34), (oct(0.18), 0.4), (oct(0.17), 0.42)]
-    for direction in (-1.0, 1.0):
-        parts.append(pk.part(f'Table_Stool{int(direction)}', pk.lathe(stool, 8, math.pi / 8.0), target, m['stone'], matrix=Matrix.Translation((direction * (edge + 0.42), 0.0, 0.0)), rng=rng, bevel=(0.01, 2, 30.0)))
-        parts.append(pk.part(f'Table_Cushion{int(direction)}', pk.lathe([(0.0, 0.42), (0.15, 0.42), (0.16, 0.44), (0.13, 0.47), (0.0, 0.475)], 16), target, m['cloth_white' if direction < 0 else 'cloth_black'], matrix=Matrix.Translation((direction * (edge + 0.42), 0.0, 0.0)), rng=rng, smooth=50.0))
     return kit.join(parts, 'Table')
 
 
@@ -170,8 +166,6 @@ def build(target):
         'stone': pk.stone_material('TableStone', light=(0.4, 0.37, 0.33), dark=(0.22, 0.2, 0.18), bake_size=1024),
         'light': marble_material('BoardLight', (0.62, 0.58, 0.5), (0.5, 0.46, 0.4), scale=3.0, veins=0.5, roughness=0.38, bake_size=1024),
         'dark': marble_material('BoardDark', (0.16, 0.16, 0.19), (0.1, 0.1, 0.12), scale=3.0, veins=0.35, roughness=0.34, bake_size=1024),
-        'cloth_white': pk.leather_material('CushionLight', tone=(0.55, 0.5, 0.42), bake_size=128),
-        'cloth_black': pk.leather_material('CushionDark', tone=(0.12, 0.05, 0.04), bake_size=128),
     }
     objects = [table(m, target, rng)]
     for side, prefix in (('white', 'White'), ('black', 'Black')):
@@ -185,7 +179,7 @@ def main():
     kit.reset()
     target = kit.collection('Export')
     objects = build(target)
-    pk.unwrap_all(objects, {'FrostGem': 0.02, 'EmberGem': 0.02, 'Brass': 0.01, 'CushionLight': 0.02, 'CushionDark': 0.02})
+    pk.unwrap_all(objects, {'FrostGem': 0.02, 'EmberGem': 0.02, 'Brass': 0.01})
     if args.get('--out'):
         pk.export(objects, args['--out'], NAME, ao_distance=0.1)
     if args.get('--preview'):

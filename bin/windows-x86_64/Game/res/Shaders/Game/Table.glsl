@@ -42,6 +42,7 @@ struct TableFrame
 	vec4 Wave;
 	vec4 Attract;
 	vec4 Wave2;
+	vec4 Grains2;
 };
 
 layout(std430, set = 0, binding = 0) readonly buffer TableFrameBuffer { TableFrame F; };
@@ -92,6 +93,7 @@ layout(std430, set = 0, binding = 0) readonly buffer TableFrameBuffer { TableFra
 #define uGrainW int(F.Grains.x)
 #define uGrainCount uint(F.Grains.y)
 #define uSmapPx F.Grains.z
+#define uGrainR F.Grains2.x
 #define uDt F.Sim0.x
 #define uEnergy F.Sim0.y
 #define uLevitate F.Sim0.z

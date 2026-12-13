@@ -240,4 +240,9 @@ namespace Game
 		_set_purecall_handler(OnPureCall);
 		_set_invalid_parameter_handler(OnInvalidParameter);
 	}
+
+	void LowerThreadPriority()
+	{
+		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+	}
 }

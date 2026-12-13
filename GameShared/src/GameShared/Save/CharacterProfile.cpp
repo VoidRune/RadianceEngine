@@ -15,7 +15,7 @@ namespace Game
 		using Json = nlohmann::json;
 
 		constexpr uint32_t ProfileVersion = 3;
-		constexpr const char* AbilityKeys[] = { "Roll", "Bite", "Spit", "Slam", "Firestrike", "TomeVolley", "PageStorm", "ShelfCrush", "ArcaneRing", "ArcaneBurst", "InkSpiral", "CrystalSpike", "TailSweep", "Eruption", "ShardBurst", "CrystalRain", "EmberBolt", "Gust", "Comet", "Warp", "GlacialNova", "GravityWell", "ArcLightning", "DiamondWard", "FrostSpear", "CrystalSword", "Firebomb", "ObsidianBlades", "StormStrike", "FirebombSkip", "FirebombSkip2", "StormJump", "SwordSweep", "SwordCleave", "SwordShatter", "FirebombFlame", "Ignite", "ShatterBurst", "EarthSpike", "PurpleFireball", "HexShield", "GlacialEruption", "WellBurst", "WarpWake", "CrawlerBite", "Pounce", "ShardSpit", "RubyBurst", "RubyShard", "Aftershock", "Resonance", "Ascension", "ShardBomb", "FrostClock", "DuelistSlash", "DuelistCleave", "DuelistThrust", "DuelistLunge", "ArcherShot", "ArcherVolley", "PerfectDodge", "BruteSlam", "BruteQuake", "MothDust", "MothDive", "LensBeam", "LensFlare", "ObeliskPulse", "VolatileBlast", "GeodeToss", "LensSweep", "RuneZone", "RuneBlast", "SwordThrow", "Ashlings", "AshlingDive", "AshlingBlast", "Chronobreak" };
+		constexpr const char* AbilityKeys[] = { "Roll", "Bite", "Spit", "Slam", "Firestrike", "TomeVolley", "PageStorm", "ShelfCrush", "ArcaneRing", "ArcaneBurst", "InkSpiral", "CrystalSpike", "TailSweep", "Eruption", "ShardBurst", "CrystalRain", "EmberBolt", "Gust", "Comet", "Warp", "GlacialNova", "GravityWell", "ArcLightning", "DiamondWard", "FrostSpear", "CrystalSword", "Eclipse", "ObsidianBlades", "StormStrike", "EclipseSun", "EclipseMoon", "StormJump", "SwordSweep", "SwordCleave", "SwordShatter", "Ignite", "ShatterBurst", "EarthSpike", "PurpleFireball", "HexShield", "GlacialEruption", "WellBurst", "WarpWake", "CrawlerBite", "Pounce", "ShardSpit", "RubyBurst", "RubyShard", "Aftershock", "Resonance", "Ascension", "ShardBomb", "FrostClock", "DuelistSlash", "DuelistCleave", "DuelistThrust", "DuelistLunge", "ArcherShot", "ArcherVolley", "PerfectDodge", "BruteSlam", "BruteQuake", "MothDust", "MothDive", "LensBeam", "LensFlare", "ObeliskPulse", "VolatileBlast", "GeodeToss", "LensSweep", "RuneZone", "RuneBlast", "SwordThrow", "Ashlings", "AshlingDive", "AshlingBlast", "Chronobreak", "EmberFlare", "FrostRift", "RiftShatter", "DarkBolt", "DarkField", "SpearPin" };
 		static_assert(std::size(AbilityKeys) == size_t(AbilityId::Count));
 
 		std::optional<AbilityId> AbilityFromKey(const std::string& name)
@@ -28,6 +28,10 @@ namespace Game
 				return AbilityId::GlacialNova;
 			if (name == "ChainHook")
 				return AbilityId::CrystalSword;
+			if (name == "Firebomb" || name == "CrystalFall")
+				return AbilityId::Eclipse;
+			if (name == "IceShard")
+				return AbilityId::FrostRift;
 			if (name == "SplittingBolt" || name == "ObsidianShards")
 				return AbilityId::ObsidianBlades;
 			const auto key = std::find(std::begin(AbilityKeys), std::end(AbilityKeys), name);
@@ -91,6 +95,11 @@ namespace Game
 				throw std::runtime_error("unsupported save version");
 			CharacterProfile profile;
 			profile.Name = root.value("name", std::string());
+			profile.Tutorial = root.value("tutorial", true);
+			if (const std::optional<AbilityId> basic = AbilityFromKey(root.value("basic", std::string())); basic && IsBasic(*basic))
+				profile.Basic = *basic;
+			else if (root.contains("spells") && root["spells"].is_array() && std::any_of(root["spells"].begin(), root["spells"].end(), [](const Json& entry) { return entry.is_string() && AbilityFromKey(entry.get<std::string>()) == AbilityId::CrystalSword; }))
+				profile.Basic = AbilityId::CrystalSword;
 			if (root.contains("spells") && root["spells"].is_array())
 				for (size_t slot = 0; slot < profile.Spells.size() && slot < root["spells"].size(); slot++)
 				{
@@ -122,6 +131,25 @@ namespace Game
 						if (entry.is_string() && AbilityFromKey(entry.get<std::string>()) == BrawlSpellPool[i])
 							profile.Scholar |= 1u << uint32_t(i);
 			profile.Achievements |= AchievementsFromHonors(profile.Honors);
+			if (root.contains("path") && root["path"].is_object())
+			{
+				const Json& path = root["path"];
+				if (path.contains("wins") && path["wins"].is_number_unsigned())
+					profile.MasterWins = uint32_t(std::min<uint64_t>(path["wins"].get<uint64_t>(), 9999u));
+				if (path.contains("preset") && path["preset"].is_number_unsigned())
+					profile.PathPreset = uint8_t(std::min<uint64_t>(path["preset"].get<uint64_t>(), PathPresets - 1u));
+				if (path.contains("presets") && path["presets"].is_array())
+					for (size_t preset = 0; preset < PathPresets && preset < path["presets"].size(); preset++)
+					{
+						PathMask mask = 0;
+						if (path["presets"][preset].is_array())
+							for (const Json& entry : path["presets"][preset])
+								for (const PathNodeDef& node : PathNodes)
+									if (entry.is_string() && entry.get<std::string>() == node.Name)
+										mask |= PathBit(node.Id);
+						profile.Paths[preset] = SanitizePath(mask);
+					}
+			}
 			if (root.contains("look") && root["look"].is_object())
 			{
 				const Json& look = root["look"];
@@ -158,7 +186,7 @@ namespace Game
 		for (const AbilityId spell : profile.Spells)
 			spells.push_back(AbilityKeys[size_t(spell) < std::size(AbilityKeys) ? size_t(spell) : 0]);
 		const Json look = { { "outfit", GetOutfit(profile.Style.Body).Key }, { "focus", GetFocus(profile.Style.Cast).Key }, { "aura", GetAura(profile.Style.Glow).Key }, { "headpiece", GetHeadpiece(profile.Style.Crown).Key } };
-		Json root = { { "version", ProfileVersion }, { "name", profile.Name }, { "look", look }, { "spells", spells } };
+		Json root = { { "version", ProfileVersion }, { "name", profile.Name }, { "tutorial", profile.Tutorial }, { "look", look }, { "basic", AbilityKeys[size_t(profile.Basic)] }, { "spells", spells } };
 		if (profile.Falls > 0)
 			root["falls"] = profile.Falls;
 		if (profile.Starlit != 0)
@@ -184,6 +212,19 @@ namespace Game
 				if ((profile.Achievements & AchievementBit(achievement.Id)) != 0)
 					achievements.push_back(achievement.Key);
 			root["achievements"] = achievements;
+		}
+		if (profile.MasterWins != 0 || std::any_of(profile.Paths.begin(), profile.Paths.end(), [](PathMask mask) { return mask != 0; }))
+		{
+			Json presets = Json::array();
+			for (const PathMask mask : profile.Paths)
+			{
+				Json nodes = Json::array();
+				for (const PathNodeDef& node : PathNodes)
+					if (HasPath(mask, node.Id))
+						nodes.push_back(node.Name);
+				presets.push_back(nodes);
+			}
+			root["path"] = { { "wins", profile.MasterWins }, { "preset", profile.PathPreset }, { "presets", presets } };
 		}
 		if (profile.Scholar != 0)
 		{
@@ -224,9 +265,9 @@ namespace Game
 
 	std::string DescribeProfile(const CharacterProfile& profile)
 	{
-		std::string text;
+		std::string text = GetAbility(profile.Basic).Name;
 		for (const AbilityId spell : profile.Spells)
-			text += std::string(text.empty() ? "" : ", ") + GetAbility(spell).Name;
+			text += std::string(", ") + GetAbility(spell).Name;
 		return text;
 	}
 }

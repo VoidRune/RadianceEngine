@@ -26,6 +26,20 @@ namespace Game
 		constexpr const char* ImageFiles[] = { "GemRare", "GemLegendary", "GemMythic" };
 		static_assert(std::size(ImageFiles) == size_t(UiImage::Count));
 
+		constexpr uint32_t ArtSize = 192;
+		constexpr uint32_t ArtPadding = 16;
+		constexpr uint32_t ArtAtlasWidth = 2048;
+		constexpr uint32_t ArtMipLevels = 5;
+
+		std::string ArtFile(std::string_view name)
+		{
+			std::string file;
+			for (char c : name)
+				if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+					file += c;
+			return file;
+		}
+
 		struct LoadedImage
 		{
 			int Width = 0;
@@ -77,6 +91,7 @@ namespace Game
 		m_Atlas.Pixels.shrink_to_fit();
 		if (!LoadImages(renderer, error))
 			return false;
+		LoadArt(renderer);
 		RDN_LOG("UI assets ready in {:.0f} ms (atlas {}x{})", timer.ElapsedMilliseconds(), m_Atlas.Width, m_Atlas.Height);
 		return true;
 	}
@@ -137,21 +152,111 @@ namespace Game
 		return true;
 	}
 
+	void UiAssets::LoadArt(UiRenderer& renderer)
+	{
+		m_CardArt.fill(-1);
+		m_SpellArt.fill(-1);
+		std::vector<std::string> files;
+		const auto find = [&](std::string_view folder, std::string_view name) -> int16_t
+		{
+			if (name.empty())
+				return -1;
+			const std::string file = std::string(folder) + ArtFile(name);
+			const auto it = std::find(files.begin(), files.end(), file);
+			if (it != files.end())
+				return int16_t(it - files.begin());
+			files.push_back(file);
+			return int16_t(files.size() - 1);
+		};
+		for (const CardDef& card : Cards)
+			m_CardArt[size_t(card.Id)] = find("Cards/", card.Name ? card.Name : "");
+		for (const AbilityDef& ability : Abilities)
+			m_SpellArt[size_t(ability.Id)] = find("", ability.Name ? ability.Name : "");
+
+		constexpr uint32_t Cell = ArtSize + 2 * ArtPadding;
+		constexpr uint32_t Columns = ArtAtlasWidth / Cell;
+		std::vector<int16_t> slots(files.size(), -1);
+		std::vector<std::vector<uint8_t>> pixels;
+		for (size_t i = 0; i < files.size(); i++)
+		{
+			const std::string path = "res/Textures/Icons/" + files[i] + ".png";
+			int width = 0;
+			int height = 0;
+			int channels = 0;
+			stbi_uc* data = stbi_load(path.c_str(), &width, &height, &channels, 4);
+			if (!data)
+				continue;
+			if (uint32_t(width) != ArtSize || uint32_t(height) != ArtSize)
+				RDN_LOG_WARNING("Icon art {} is {}x{}, expected {}x{}", path, width, height, ArtSize, ArtSize);
+			else
+			{
+				slots[i] = int16_t(pixels.size());
+				pixels.emplace_back(data, data + size_t(ArtSize) * ArtSize * 4);
+			}
+			stbi_image_free(data);
+		}
+		if (pixels.empty())
+			return;
+		const uint32_t rows = uint32_t(pixels.size() + Columns - 1) / Columns;
+		const uint32_t height = rows * Cell;
+		std::vector<uint8_t> atlas(size_t(ArtAtlasWidth) * height * 4, 0);
+		for (size_t slot = 0; slot < pixels.size(); slot++)
+		{
+			const uint32_t x0 = uint32_t(slot % Columns) * Cell;
+			const uint32_t y0 = uint32_t(slot / Columns) * Cell;
+			for (uint32_t y = 0; y < Cell; y++)
+				for (uint32_t x = 0; x < Cell; x++)
+				{
+					const uint32_t sx = std::clamp(int32_t(x) - int32_t(ArtPadding), 0, int32_t(ArtSize) - 1);
+					const uint32_t sy = std::clamp(int32_t(y) - int32_t(ArtPadding), 0, int32_t(ArtSize) - 1);
+					std::copy_n(pixels[slot].begin() + (ptrdiff_t(sy) * ArtSize + sx) * 4, 4, atlas.begin() + (ptrdiff_t(y0 + y) * ArtAtlasWidth + x0 + x) * 4);
+				}
+		}
+		const std::optional<uint32_t> texture = renderer.CreateTexture(ArtAtlasWidth, height, atlas.data(), ArtMipLevels);
+		if (!texture)
+		{
+			RDN_LOG_WARNING("No texture slot left for the icon art");
+			return;
+		}
+		const glm::vec2 size{ float(ArtAtlasWidth), float(height) };
+		m_Art.resize(files.size());
+		for (size_t i = 0; i < files.size(); i++)
+		{
+			if (slots[i] < 0)
+				continue;
+			const glm::vec2 min{ float(uint32_t(slots[i]) % Columns * Cell + ArtPadding), float(uint32_t(slots[i]) / Columns * Cell + ArtPadding) };
+			m_Art[i] = { *texture, min / size, (min + float(ArtSize)) / size, true };
+		}
+		for (int16_t& index : m_CardArt)
+			if (index >= 0 && slots[size_t(index)] < 0)
+				index = -1;
+		for (int16_t& index : m_SpellArt)
+			if (index >= 0 && slots[size_t(index)] < 0)
+				index = -1;
+		RDN_LOG("Icon art: {} of {} names have art ({}x{} atlas)", pixels.size(), files.size(), ArtAtlasWidth, height);
+	}
+
 	UiIcon IconFor(AbilityId ability)
 	{
 		switch (ability)
 		{
 		case AbilityId::Roll: return UiIcon::Dodge;
-		case AbilityId::EmberBolt: return UiIcon::Fireball;
+		case AbilityId::EmberBolt:
+		case AbilityId::EmberFlare: return UiIcon::Fireball;
 		case AbilityId::Comet: return UiIcon::MeteorImpact;
 		case AbilityId::Warp: return UiIcon::Teleport;
 		case AbilityId::GlacialNova: return UiIcon::Snowflake;
 		case AbilityId::GravityWell: return UiIcon::MagicSwirl;
 		case AbilityId::ArcLightning: return UiIcon::LightningArc;
 		case AbilityId::DiamondWard: return UiIcon::CutDiamond;
+		case AbilityId::SpearPin:
 		case AbilityId::FrostSpear: return UiIcon::IceSpear;
+		case AbilityId::FrostRift:
+		case AbilityId::RiftShatter: return UiIcon::IceBolt;
+		case AbilityId::DarkBolt:
+		case AbilityId::DarkField: return UiIcon::UnstableOrb;
 		case AbilityId::CrystalSword: return UiIcon::SwordSlice;
-		case AbilityId::Firebomb: return UiIcon::HighShot;
+		case AbilityId::Eclipse: return UiIcon::Eclipse;
 		case AbilityId::ObsidianBlades: return UiIcon::ObsidianBlades;
 		case AbilityId::StormStrike: return UiIcon::ArcingBolt;
 		case AbilityId::Ignite: return UiIcon::Fireball;
@@ -197,8 +302,8 @@ namespace Game
 		case CardId::Shatterpoint:
 			return UiIcon::Hourglass;
 		case CardId::ShatteringFinale: return UiIcon::Shard;
-		case CardId::ClusterBomb: return UiIcon::ArrowCluster;
-		case CardId::StickyFire: return UiIcon::Fireball;
+		case CardId::ReturnOrbit: return UiIcon::Cycle;
+		case CardId::HarvestMoon: return UiIcon::Eclipse;
 		case CardId::RazorGlass: return UiIcon::StrikingArrows;
 		case CardId::SeekerBlades: return UiIcon::Crosshair;
 		case CardId::ForkedLightning: return UiIcon::LightningArc;
@@ -264,7 +369,9 @@ namespace Game
 		{
 		case StationKind::WishingVoid: return UiIcon::Coins;
 		case StationKind::Chess: return UiIcon::ChessKnight;
-		case StationKind::ShardRift: return UiIcon::MagicPortal;
+		case StationKind::CalderaGate: return UiIcon::MagicPortal;
+		case StationKind::Path: return UiIcon::StarSwirl;
+		case StationKind::Spellbook: return UiIcon::ScrollUnfurled;
 		default: return UiIcon::Chest;
 		}
 	}

@@ -26,8 +26,11 @@ namespace Rdn
 		std::string Name;
 		std::string Driver;
 		uint32_t ApiVersion = 0;
+		uint32_t VendorId = 0;
+		uint32_t DeviceId = 0;
 		bool Integrated = false;
 		bool Discrete = false;
+		uint32_t ShaderUnits = 0;
 		uint64_t DeviceLocalMemory = 0;
 		uint64_t MinUniformBufferOffsetAlignment = 1;
 		uint64_t MinStorageBufferOffsetAlignment = 1;

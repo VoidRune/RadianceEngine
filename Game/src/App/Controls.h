@@ -28,6 +28,7 @@ namespace Game
 		Spellbook,
 		ActMap,
 		Grimoire,
+		Upgrades,
 		PickCard1,
 		PickCard2,
 		PickCard3,

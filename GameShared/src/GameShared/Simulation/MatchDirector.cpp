@@ -110,9 +110,10 @@ namespace Game
 			m_Scores[playerId] = {};
 			m_Teams[playerId] = NoTeam;
 			m_Present[playerId] = true;
-			const BrawlSpells spells = m_Brawlers[playerId].Loadout.Spells;
+			const BrawlLoadout kept = m_Brawlers[playerId].Loadout;
 			m_Brawlers[playerId] = {};
-			m_Brawlers[playerId].Loadout.Spells = spells;
+			m_Brawlers[playerId].Loadout.Basic = kept.Basic;
+			m_Brawlers[playerId].Loadout.Spells = kept.Spells;
 		}
 		PlayerController* controller = world.GetEntities().TryGet<PlayerController>(player);
 		if (!controller)

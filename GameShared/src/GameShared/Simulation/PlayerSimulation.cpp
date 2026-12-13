@@ -1,5 +1,6 @@
 #include "PlayerSimulation.h"
 #include "GameShared/Content/Brawl.h"
+#include "GameShared/Content/Fighters.h"
 #include "GameShared/Content/Pvp.h"
 #include "GameShared/World/Collision.h"
 #include <algorithm>
@@ -22,6 +23,11 @@ namespace Game
 		constexpr float LandingGrace = 0.4f;
 
 		constexpr uint32_t FullSupport = 9;
+
+		float SlowScale(const PlayerState& state)
+		{
+			return state.Chill > 0.0f ? ChilledMoveScale : state.Rime > 0.0f ? RimeMoveScale : 1.0f;
+		}
 
 		void Cool(float& timer, float dt)
 		{
@@ -81,7 +87,7 @@ namespace Game
 			if (wanted <= 1e-10f || LengthSquared(state.Push) <= 0.0f)
 				return moved;
 			const Vec2 blocked = position + delta - moved;
-			if (level.Bouncy && LengthSquared(blocked) > 1e-8f && LengthSquared(state.Push) > BounceSpeed * BounceSpeed)
+			if (level.Bouncy && state.Stun <= 0.0f && LengthSquared(blocked) > 1e-8f && LengthSquared(state.Push) > BounceSpeed * BounceSpeed)
 			{
 				const Vec2 normal = Normalize(blocked);
 				if (const float into = Dot(state.Push, normal); into > 0.0f)
@@ -181,7 +187,7 @@ namespace Game
 			const float land = std::clamp(state.Shade / ShadeRampOut, 0.0f, 1.0f);
 			const float boost = ShadeBoostStart + (ShadeBoostEnd - ShadeBoostStart) * std::clamp(age / std::max(traits.ShadeTime, 1e-3f), 0.0f, 1.0f);
 			const float burst = 1.0f + (boost * ease + overshoot) * land;
-			const float speed = traits.MoveSpeed * burst * (state.Chill > 0.0f ? ChilledMoveScale : 1.0f);
+			const float speed = traits.MoveSpeed * burst * SlowScale(state);
 			state.ShadeAge += dt;
 			const Vec2 from = transform.Position;
 			transform.Position = MoveCircle(level, from, PlayerRadius, move * (speed * dt), {}, level.Floating);
@@ -314,8 +320,8 @@ namespace Game
 			if (toward <= 0.0f)
 				return {};
 			const SkillTraits& skill = traits.Skills[slot];
-			const AbilityId swing = SwingOf(state, traits, slot);
-			const float windup = SwingWindup(skill, swing) / CastPace(state, traits);
+			const AbilityId swing = ComboStepOf(state, traits, slot);
+			const float windup = ComboWindup(skill, swing) / CastPace(state, traits);
 			if (windup <= ReadyEpsilon)
 				return {};
 			const float strike = std::min(SwordStrike, windup);
@@ -327,37 +333,42 @@ namespace Game
 			return aim * (SwordLungeDistance(swing, aimDistance) * toward * (eased(after) - eased(before)));
 		}
 
-		float SwingCost(const PlayerState& state, const PlayerTraits& traits, uint32_t slot, AbilityId swing)
+		float ComboCost(const PlayerState& state, const PlayerTraits& traits, uint32_t slot, AbilityId swing)
 		{
-			const float base = GetAbility(AbilityId::CrystalSword).BrawlMana;
+			const float base = GetAbility(traits.Skills[slot].Ability).BrawlMana;
 			return base > 0.0f ? SpellCost(state, traits, slot) * GetAbility(swing).BrawlMana / base : 0.0f;
 		}
 
-		void EndCombo(PlayerState& state)
+		void OpenCombo(PlayerState& state, const SkillTraits& skill, const ComboDef& combo)
 		{
-			state.ComboTimer = 0.0f;
-			state.ComboSlot = -1;
-			state.ComboCharges = 0;
-			state.SwingQueued = false;
+			const float base = combo.Hastens ? BrawlCooldownOf(skill.Ability) : 0.0f;
+			const float gap = combo.Gap * (base > ReadyEpsilon ? skill.Cooldown / base : 1.0f);
+			state.ComboReach = state.ComboAge + gap;
+			state.ComboTimer = gap + combo.Window;
 		}
 
-		void Swing(PlayerState& state, PlayerActions& actions, const PlayerTraits& traits, uint32_t slot)
+		bool YieldsCombo(const PlayerState& state, const PlayerTraits& traits, const PlayerInput& input, uint32_t combo)
 		{
-			const float cost = SwingCost(state, traits, slot, SwingOf(state, traits, slot));
+			return std::any_of(std::begin(CastPriority), std::end(CastPriority), [&](uint32_t slot) { return slot != combo && input.IsDown(SlotButton(slot)) && !CommandsBrood(state, slot) && CanCast(state, traits, slot); });
+		}
+
+		void FollowUp(PlayerState& state, PlayerActions& actions, const PlayerTraits& traits, uint32_t slot)
+		{
+			const float cost = ComboCost(state, traits, slot, ComboStepOf(state, traits, slot));
 			actions.ManaBefore = state.Mana;
 			if (state.Mana + ReadyEpsilon < cost)
 				actions.BloodCost += (cost - state.Mana) * traits.BloodRate;
 			state.Mana = std::max(state.Mana - cost, 0.0f);
 			state.CastSlot = -1;
 			state.CastTimer = 0.0f;
-			actions.Swung |= uint8_t(1u << slot);
-			actions.SwingCharges = state.ComboCharges;
+			actions.FollowUps |= uint8_t(1u << slot);
+			actions.FollowUpCharges = state.ComboCharges;
 			state.ComboCharges = uint8_t(state.ComboCharges - 1);
-			state.SwingQueued = false;
+			state.ComboQueued = false;
 			if (state.ComboCharges > 0)
 			{
-				state.ComboTimer = SwordWindow;
-				state.ComboReach = state.ComboAge + SwordGap;
+				if (const ComboDef* combo = FindCombo(traits.Skills[slot].Ability))
+					OpenCombo(state, traits.Skills[slot], *combo);
 				return;
 			}
 			EndCombo(state);
@@ -405,14 +416,13 @@ namespace Game
 				actions.CastAim = state.CastAim;
 			}
 			const AbilityDef& ability = GetAbility(skill.Ability);
-			if (skill.Ability == AbilityId::CrystalSword)
+			if (const ComboDef* combo = FindCombo(skill.Ability))
 			{
 				state.ComboSlot = int8_t(slot);
 				state.ComboAge = 0.0f;
-				state.ComboReach = SwordGap;
-				state.ComboTimer = SwordWindow;
-				state.ComboCharges = SwordFollowUps;
-				state.SwingQueued = false;
+				state.ComboCharges = ComboFollowUps;
+				state.ComboQueued = false;
+				OpenCombo(state, skill, *combo);
 			}
 			else if (skill.Ability == AbilityId::GlacialNova)
 			{
@@ -574,25 +584,6 @@ namespace Game
 		return state.Brood > 0 && state.BroodSlot == int8_t(slot);
 	}
 
-	float OvercastPrice(const PlayerState& state, const PlayerTraits& traits, uint32_t slot)
-	{
-		const SkillTraits& skill = traits.Skills[slot];
-		return traits.OvercastCost * std::clamp(skill.Cooldown > ReadyEpsilon ? state.Cooldowns[slot] / skill.Cooldown : 1.0f, OvercastFloor, 1.0f);
-	}
-
-	bool CanOvercast(const PlayerState& state, const PlayerTraits& traits, uint32_t slot)
-	{
-		if (traits.OvercastCost <= 0.0f || slot == 0 || slot >= AbilitySlots)
-			return false;
-		const SkillTraits& skill = traits.Skills[slot];
-		if (skill.IsEmpty() || !skill.Usable)
-			return false;
-		const AbilityKind kind = GetAbility(skill.Ability).Kind;
-		if (kind == AbilityKind::Shield || kind == AbilityKind::Ward || kind == AbilityKind::Dash)
-			return false;
-		return state.Cooldowns[slot] > OvercastMinimum && state.RecastSlot != int8_t(slot) && state.ComboSlot != int8_t(slot) && state.BarrageSlot != int8_t(slot) && state.Mana + ReadyEpsilon >= OvercastPrice(state, traits, slot);
-	}
-
 	bool IsCharged(const SkillTraits& skill)
 	{
 		return skill.ChargeTime > 0.0f;
@@ -604,20 +595,18 @@ namespace Game
 		return span > ReadyEpsilon ? std::clamp((state.Charge - skill.CastTime) / span, 0.0f, 1.0f) : 1.0f;
 	}
 
-	bool AwaitsSwing(const PlayerState& state, uint32_t slot)
+	bool AwaitsCombo(const PlayerState& state, uint32_t slot)
 	{
 		return state.ComboSlot == int8_t(slot) && state.ComboTimer > 0.0f && state.ComboCharges > 0;
 	}
 
-	AbilityId SwingOf(const PlayerState& state, const PlayerTraits& traits, uint32_t slot)
+	AbilityId ComboStepOf(const PlayerState& state, const PlayerTraits& traits, uint32_t slot)
 	{
 		const AbilityId ability = slot < AbilitySlots ? traits.Skills[slot].Ability : AbilityId::Count;
-		if (ability != AbilityId::CrystalSword || !AwaitsSwing(state, slot))
-			return ability;
-		return FollowUpSwing(state.ComboCharges);
+		return AwaitsCombo(state, slot) ? ComboStep(ability, state.ComboCharges) : ability;
 	}
 
-	float SwingWindup(const SkillTraits& skill, AbilityId swing)
+	float ComboWindup(const SkillTraits& skill, AbilityId swing)
 	{
 		const float base = GetAbility(skill.Ability).CastTime;
 		const float pace = base > ReadyEpsilon ? skill.CastTime / base : 1.0f;
@@ -629,10 +618,18 @@ namespace Game
 		return std::clamp(aimDistance - SwordStandoff, SwordMinLunge, GetAbility(swing).Lunge);
 	}
 
+	void EndCombo(PlayerState& state)
+	{
+		state.ComboTimer = 0.0f;
+		state.ComboSlot = -1;
+		state.ComboCharges = 0;
+		state.ComboQueued = false;
+	}
+
 	bool InSwordCombo(const PlayerState& state, const PlayerTraits& traits)
 	{
-		const bool swinging = state.CastSlot >= 0 && traits.Skills[size_t(state.CastSlot)].Ability == AbilityId::CrystalSword;
-		return swinging || (state.ComboSlot >= 0 && state.ComboTimer > 0.0f);
+		const auto sword = [&](int8_t slot) { return slot >= 0 && traits.Skills[size_t(slot)].Ability == AbilityId::CrystalSword; };
+		return sword(state.CastSlot) || (sword(state.ComboSlot) && state.ComboTimer > 0.0f);
 	}
 
 	void BreakSwordCombo(PlayerState& state, const PlayerTraits& traits)
@@ -642,7 +639,7 @@ namespace Game
 			state.CastSlot = -1;
 			state.CastTimer = 0.0f;
 		}
-		if (state.ComboSlot >= 0)
+		if (state.ComboSlot >= 0 && traits.Skills[size_t(state.ComboSlot)].Ability == AbilityId::CrystalSword)
 			EndCombo(state);
 	}
 
@@ -663,6 +660,36 @@ namespace Game
 		if (arena.Field)
 			return !IsBrawlLava(level, *arena.Field, arena.Clock, position);
 		return !IsOverVoid(level, position);
+	}
+
+	std::optional<Vec2> PinSpot(const Level& level, const ArenaState& arena, Vec2 position, float radius, Vec2 direction)
+	{
+		const float reach = SpearPinReach + radius;
+		const float travel = CastSegment(level, position, position + direction * reach, Block::Projectiles);
+		if (travel >= 1.0f)
+			return std::nullopt;
+		const Vec2 spot = position + direction * std::max(travel * reach - radius, 0.0f);
+		return IsSpellGround(level, arena, spot) ? std::optional<Vec2>(spot) : std::nullopt;
+	}
+
+	bool IsPinnable(EntityKind kind)
+	{
+		return kind == EntityKind::Player || kind == EntityKind::Dummy || (FindEnemyDef(kind) && !IsBossKind(kind) && EnemyWeight(kind) > 0.0f);
+	}
+
+	uint8_t PackPin(float distance)
+	{
+		return uint8_t(std::lround(std::clamp(distance / SpearPinReach, 0.0f, 1.0f) * 255.0f));
+	}
+
+	uint8_t RiftFooting(const Level& level, const ArenaState& arena, const RiftShape& shape)
+	{
+		const float length = shape.GetReach() * CastSegment(level, shape.Origin, shape.Origin + shape.Axis * shape.GetReach(), Block::Projectiles);
+		uint8_t rows = 0;
+		for (uint32_t row = 0; row < RiftRows; row++)
+			if (shape.GetRow(row) <= length + 0.05f && IsSpellGround(level, arena, shape.GetPoint(row)))
+				rows |= uint8_t(1u << row);
+		return rows;
 	}
 
 	Vec2 GetSpikeOrigin(const Level& level, const ArenaState& arena, Vec2 origin, Vec2 direction, float aimDistance, float range)
@@ -816,6 +843,7 @@ namespace Game
 		Cool(state.PortalCooldown, dt);
 		Cool(state.Stun, dt);
 		Cool(state.Chill, dt);
+		Cool(state.Rime, dt);
 		Cool(state.Slick, dt);
 		Cool(state.StunGuard, dt);
 		Cool(state.Ward, dt);
@@ -866,12 +894,13 @@ namespace Game
 		if (state.ComboTimer > 0.0f)
 		{
 			state.ComboAge += dt;
-			Cool(state.ComboTimer, dt);
+			if (!state.IsDashing() && (state.CastSlot < 0 || state.CastSlot == state.ComboSlot))
+				Cool(state.ComboTimer, dt);
 		}
 		if (state.ComboTimer <= 0.0f)
 		{
 			state.ComboSlot = -1;
-			state.SwingQueued = false;
+			state.ComboQueued = false;
 		}
 		TendGuard(state, traits, dt);
 		if (!state.Alive)
@@ -941,7 +970,10 @@ namespace Game
 			const AbilityDef& roll = GetAbility(traits.Dodge.Ability);
 			state.CastSlot = -1;
 			state.CastTimer = 0.0f;
+			const float shielded = state.Invulnerable;
 			StartDash(state, roll, LengthSquared(move) > 0.01f ? Normalize(move) : aim, roll.DashDistance);
+			if (traits.Dodge.Durability > 0.0f)
+				state.Invulnerable = std::max(shielded, traits.Dodge.Durability);
 			state.DodgeCooldown = traits.DodgeCharges > 1 ? std::max(state.DodgeCooldown, 0.0f) + traits.Dodge.Cooldown : traits.Dodge.Cooldown;
 			state.Push *= 0.5f;
 			actions.Dodged = true;
@@ -970,20 +1002,16 @@ namespace Game
 			const uint32_t slot = uint32_t(state.ComboSlot);
 			const uint8_t button = uint8_t(SlotButton(slot));
 			if ((pressed & button) != 0)
-				state.SwingQueued = true;
-			if (state.CastSlot < 0 && !state.IsDashing() && state.ComboAge >= state.ComboReach && (state.SwingQueued || input.IsDown(SlotButton(slot))) && traits.Skills[slot].Usable)
+				state.ComboQueued = true;
+			if (state.CastSlot < 0 && !state.IsDashing() && state.ComboAge >= state.ComboReach && (state.ComboQueued || input.IsDown(SlotButton(slot))) && traits.Skills[slot].Usable && !YieldsCombo(state, traits, input, slot)
+				&& (state.Mana + ReadyEpsilon >= ComboCost(state, traits, slot, ComboStepOf(state, traits, slot)) || traits.BloodRate > 0.0f))
 			{
-				if (state.Mana + ReadyEpsilon < SwingCost(state, traits, slot, SwingOf(state, traits, slot)) && traits.BloodRate <= 0.0f)
-					EndCombo(state);
-				else
-				{
-					state.SwingQueued = false;
-					state.CastSlot = int8_t(slot);
-					state.CastTimer = SwingWindup(traits.Skills[slot], SwingOf(state, traits, slot)) / CastPace(state, traits);
-					state.CastAim = aim;
-					state.Charge = 0.0f;
-					state.ComboTimer = std::max(state.ComboTimer, state.CastTimer + dt * 2.0f);
-				}
+				state.ComboQueued = false;
+				state.CastSlot = int8_t(slot);
+				state.CastTimer = ComboWindup(traits.Skills[slot], ComboStepOf(state, traits, slot)) / CastPace(state, traits);
+				state.CastAim = aim;
+				state.Charge = 0.0f;
+				state.ComboTimer = std::max(state.ComboTimer, state.CastTimer + dt * 2.0f);
 			}
 		}
 		if (state.RecastSlot >= 0 && !state.IsDashing() && (pressed & uint8_t(SlotButton(uint32_t(state.RecastSlot)))) != 0)
@@ -1051,8 +1079,8 @@ namespace Game
 					lunge = blade ? SwordLunge(state, traits, uint32_t(castingSlot), swingAim, move, input.AimDistance, before, state.CastTimer) : LungeStep(skill, aim, input.AimDistance, before, state.CastTimer);
 					if (AimsFromPoint(skill.Ability))
 						state.CastAim = SteerSpike(state.CastPoint, state.CastAim, transform.Position + aim * input.AimDistance);
-					if (state.CastTimer <= ReadyEpsilon && blade && AwaitsSwing(state, uint32_t(castingSlot)))
-						Swing(state, actions, traits, uint32_t(castingSlot));
+					if (state.CastTimer <= ReadyEpsilon && AwaitsCombo(state, uint32_t(castingSlot)))
+						FollowUp(state, actions, traits, uint32_t(castingSlot));
 					else if (state.CastTimer <= ReadyEpsilon)
 						Release(level, transform.Position, state, actions, traits, uint32_t(castingSlot), swingAim, input.AimDistance);
 				}
@@ -1061,15 +1089,10 @@ namespace Game
 			{
 				for (const uint32_t slot : CastPriority)
 				{
-					if (!input.IsDown(SlotButton(slot)) || AwaitsSwing(state, slot) || CommandsBrood(state, slot))
+					if (!input.IsDown(SlotButton(slot)) || AwaitsCombo(state, slot) || CommandsBrood(state, slot))
 						continue;
 					if (!CanCast(state, traits, slot))
-					{
-						if ((state.Pending & uint8_t(SlotButton(slot))) == 0 || !CanOvercast(state, traits, slot))
-							continue;
-						state.Mana = std::max(state.Mana - OvercastPrice(state, traits, slot), 0.0f);
-						state.Cooldowns[slot] = 0.0f;
-					}
+						continue;
 					if (IsGuard(traits.Skills[slot]))
 					{
 						if (!RaiseGuard(state, actions, traits, slot))
@@ -1091,7 +1114,7 @@ namespace Game
 					else
 					{
 						state.CastSlot = int8_t(slot);
-						state.CastTimer = snapped ? 0.0f : (starting.Ability == AbilityId::CrystalSword ? SwingWindup(starting, AbilityId::CrystalSword) : starting.CastTime) / CastPace(state, traits);
+						state.CastTimer = snapped ? 0.0f : (starting.Ability == AbilityId::CrystalSword ? ComboWindup(starting, AbilityId::CrystalSword) : starting.CastTime) / CastPace(state, traits);
 						if (starting.Ability == AbilityId::CrystalSword)
 							state.CastAim = aim;
 						state.Charge = snapped ? starting.ChargeTime : 0.0f;
@@ -1103,7 +1126,7 @@ namespace Game
 			}
 		}
 
-		const float speed = traits.MoveSpeed * (1.0f - (1.0f - ShadeSettleScale) * state.ShadeSettle / ShadeSettleSeconds) * (castingSlot >= 0 ? traits.Skills[size_t(castingSlot)].MoveScale : 1.0f) * (state.Chill > 0.0f ? ChilledMoveScale : 1.0f) * (state.Quake > 0.0f ? QuakeMoveScale : 1.0f) * (state.Breath > 0.0f ? SecondBreathSpeed : 1.0f);
+		const float speed = traits.MoveSpeed * (1.0f - (1.0f - ShadeSettleScale) * state.ShadeSettle / ShadeSettleSeconds) * (castingSlot >= 0 ? traits.Skills[size_t(castingSlot)].MoveScale : 1.0f) * SlowScale(state) * (state.Quake > 0.0f ? QuakeMoveScale : 1.0f) * (state.Breath > 0.0f ? SecondBreathSpeed : 1.0f);
 		Vec2 delta = move * (speed * dt * PushControl(state)) + lunge + state.Push * dt;
 		const bool dashing = state.IsDashing();
 		if (state.IsShaded())

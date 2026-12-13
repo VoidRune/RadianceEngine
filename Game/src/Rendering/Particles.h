@@ -47,6 +47,9 @@ namespace Game
 		FlameSheet,
 		FlameWall,
 		Crescent,
+		EclipseFlash,
+		Eclipse,
+		EclipseBurst,
 	};
 
 	enum class DecalShape : uint8_t
@@ -76,7 +79,17 @@ namespace Game
 		HeartRune,
 		RitualMark,
 		Crater,
+		FrostMark,
+		FrostFan,
+		EclipseMark,
+		EclipsePath,
+		EclipseScar,
 	};
+
+	constexpr bool HasRelief(DecalShape shape)
+	{
+		return shape == DecalShape::Frost || shape == DecalShape::FrostLane || shape == DecalShape::FrostFan || shape == DecalShape::Nova;
+	}
 
 	enum class ParticleAlign : uint8_t
 	{
@@ -261,6 +274,7 @@ namespace Game
 		std::unique_ptr<Rdn::Pipeline> m_LightDraw;
 		std::unique_ptr<Rdn::Pipeline> m_SpriteLightDraw;
 		std::unique_ptr<Rdn::Pipeline> m_DecalDraw;
+		std::unique_ptr<Rdn::Pipeline> m_ReliefDraw;
 		std::unique_ptr<Rdn::GpuBuffer> m_State;
 		std::unique_ptr<Rdn::GpuBuffer> m_Particles;
 		std::unique_ptr<Rdn::GpuBuffer> m_Lists;
@@ -279,6 +293,7 @@ namespace Game
 		uint32_t m_FrameBatches = 0;
 		uint32_t m_FrameSprites = 0;
 		uint32_t m_FrameDecals = 0;
+		uint32_t m_FrameRelief = 0;
 		bool m_Uploaded = false;
 		bool m_Simulated = false;
 		uint32_t m_QueuedCount = 0;

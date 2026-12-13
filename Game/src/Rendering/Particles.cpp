@@ -126,7 +126,7 @@ namespace Game
 		for (Rdn::ComputePipeline* pipeline : { m_Emit.get(), m_Prepare.get(), m_Simulate.get(), m_Finish.get() })
 			if (pipeline)
 				m_Allocator.ReleaseResource(pipeline);
-		for (Rdn::Pipeline* pipeline : { m_Draw.get(), m_SpriteDraw.get(), m_LightDraw.get(), m_SpriteLightDraw.get(), m_DecalDraw.get() })
+		for (Rdn::Pipeline* pipeline : { m_Draw.get(), m_SpriteDraw.get(), m_LightDraw.get(), m_SpriteLightDraw.get(), m_DecalDraw.get(), m_ReliefDraw.get() })
 			if (pipeline)
 				m_Allocator.ReleaseResource(pipeline);
 		for (const std::unique_ptr<Rdn::Shader>& shader : m_Shaders)
@@ -193,6 +193,7 @@ namespace Game
 		m_SpriteLightDraw = CreateDraw(sprite, light, { ParticleLightFormat }, {}, Rdn::BlendMode::Additive);
 		using enum Rdn::BlendMode;
 		m_DecalDraw = CreateDraw(decalVertex, decalFragment, { AlbedoFormat, SurfaceFormat, EmissionFormat }, { R | G | B, B | A, R | G | B }, Premultiplied, { Premultiplied, Premultiplied, Max });
+		m_ReliefDraw = CreateDraw(decalVertex, decalFragment, { AlbedoFormat, SurfaceFormat, EmissionFormat }, { R | G | B, R | G | B | A, R | G | B }, Premultiplied, { Premultiplied, Premultiplied, Max });
 		return true;
 	}
 
@@ -313,6 +314,8 @@ namespace Game
 		if (sprites > 0)
 			std::memcpy(static_cast<uint8_t*>(m_SpriteBuffer->GetMappedPtr()) + m_SpriteBuffer->GetOffset(frameIndex), m_Sprites.data(), sprites * sizeof(SpriteGpu));
 		const uint32_t decals = uint32_t(m_Decals.size());
+		const auto relief = std::stable_partition(m_Decals.begin(), m_Decals.end(), [](const DecalGpu& decal) { return !HasRelief(DecalShape(decal.Info.x)) || decal.Extent.w < 0.0f; });
+		m_FrameRelief = uint32_t(m_Decals.end() - relief);
 		if (decals > 0)
 			std::memcpy(static_cast<uint8_t*>(m_DecalBuffer->GetMappedPtr()) + m_DecalBuffer->GetOffset(frameIndex), m_Decals.data(), decals * sizeof(DecalGpu));
 
@@ -339,6 +342,7 @@ namespace Game
 		if (!m_Uploaded || m_FrameDecals == 0)
 			return;
 		const uint32_t decals = m_FrameDecals;
+		const uint32_t relief = m_FrameRelief;
 		graph.AddPass("Decals", Rdn::PassType::Graphics,
 			[&](Rdn::PassBuilder& builder)
 			{
@@ -355,7 +359,13 @@ namespace Game
 					.AddWrite(Rdn::ImageWrite(5, Rdn::DescriptorType::CombinedImageSampler, context.GetImageView(gbuffer.Depth), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_DepthSampler->GetHandle()))
 					.AddWrite(Rdn::BufferWrite(6, Rdn::DescriptorType::StorageBuffer, m_DecalBuffer->GetHandle(), m_DecalBuffer->GetOffset(frameIndex), uint64_t(decals) * sizeof(DecalGpu)))
 					.AddWrite(Rdn::ImageWrite(7, Rdn::DescriptorType::CombinedImageSampler, m_CausticTexture->GetImageView(), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_RepeatSampler->GetHandle())));
-				cmd.Draw(6, decals, 0, 0);
+				if (decals > relief)
+					cmd.Draw(6, decals - relief, 0, 0);
+				if (relief > 0)
+				{
+					cmd.BindPipeline(m_ReliefDraw->GetHandle());
+					cmd.Draw(6, relief, 0, decals - relief);
+				}
 			});
 	}
 

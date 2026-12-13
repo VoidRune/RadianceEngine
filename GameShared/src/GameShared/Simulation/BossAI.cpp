@@ -370,7 +370,8 @@ namespace Game
 
 		enemy.Stun = 0.0f;
 		enemy.Chill = std::max(enemy.Chill - dt, 0.0f);
-		const float pace = enemy.Chill > 0.0f ? ChillPace : 1.0f;
+		enemy.Rime = std::max(enemy.Rime - dt, 0.0f);
+		const float pace = enemy.Chill > 0.0f ? ChillPace : enemy.Rime > 0.0f ? RimeMoveScale : 1.0f;
 		const std::span<const MoveDef> moves = GetMoves(def.Kind);
 		for (size_t i = 0; i < moves.size(); i++)
 			boss.Cooldowns[i] = std::max(boss.Cooldowns[i] - dt * pace, 0.0f);

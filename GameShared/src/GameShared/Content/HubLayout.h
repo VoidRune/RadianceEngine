@@ -20,8 +20,8 @@ namespace Game
 		{ -4.5f, -23.5f }, { 4.5f, -23.5f }, { 6.0f, -19.5f }, { 10.0f, -18.5f }, { 15.0f, -17.5f }, { 20.0f, -17.0f }, { 26.0f, -17.5f }, { 31.0f, -16.5f },
 		{ 35.0f, -13.0f }, { 36.0f, -8.0f }, { 34.0f, -4.0f }, { 35.5f, 0.0f }, { 38.5f, 4.0f }, { 40.5f, 9.0f }, { 41.0f, 15.0f }, { 39.5f, 21.0f },
 		{ 36.0f, 25.0f }, { 29.0f, 27.0f }, { 21.0f, 27.5f }, { 14.0f, 27.5f }, { 8.0f, 28.0f }, { 0.0f, 28.5f }, { -8.0f, 28.0f }, { -14.0f, 27.0f },
-		{ -20.0f, 26.0f }, { -26.0f, 24.0f }, { -31.0f, 20.5f }, { -35.0f, 15.5f }, { -39.0f, 11.0f }, { -41.5f, 5.0f }, { -41.0f, -1.0f }, { -39.0f, -6.0f },
-		{ -35.5f, -10.0f }, { -32.0f, -12.5f }, { -27.0f, -14.5f }, { -21.0f, -15.5f }, { -15.0f, -17.5f }, { -10.0f, -19.5f }, { -6.0f, -21.0f },
+		{ -20.0f, 26.0f }, { -26.0f, 24.0f }, { -30.5f, 20.5f }, { -31.5f, 15.5f }, { -28.5f, 10.5f }, { -25.5f, 6.0f }, { -23.5f, 1.0f }, { -24.0f, -4.0f },
+		{ -25.0f, -9.0f }, { -23.0f, -13.0f }, { -19.5f, -16.0f }, { -15.0f, -17.5f }, { -10.0f, -19.5f }, { -6.0f, -21.0f },
 	};
 	inline constexpr float HubJagAmplitude = 0.9f;
 	inline constexpr float HubJagScale = 0.42f;
@@ -29,7 +29,6 @@ namespace Game
 	inline constexpr float HubNorthLevel = 1.25f;
 	inline constexpr float HubAcademyLevel = 0.75f;
 	inline constexpr float HubMapleLevel = 1.0f;
-	inline constexpr float HubRiftLevel = 0.5f;
 	inline constexpr float HubSouthDrop = 0.4f;
 
 	inline constexpr Vec2 HubNorthPoints[] = { { -4.5f, 12.5f }, { 4.5f, 12.5f }, { 8.0f, 13.5f }, { 9.0f, 18.0f }, { 8.5f, 27.5f }, { -8.5f, 27.5f }, { -9.0f, 18.0f }, { -8.0f, 13.5f } };
@@ -38,8 +37,6 @@ namespace Game
 	inline constexpr float HubAcademyBanks[] = { 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.3f, 0.0f };
 	inline constexpr Vec2 HubMaplePoints[] = { { -27.0f, 13.0f }, { -22.0f, 11.5f }, { -17.5f, 14.0f }, { -16.5f, 19.0f }, { -20.0f, 22.5f }, { -26.0f, 22.0f }, { -29.0f, 18.0f } };
 	inline constexpr float HubMapleBanks[] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
-	inline constexpr Vec2 HubRiftPoints[] = { { -27.0f, -3.0f }, { -29.0f, -7.0f }, { -35.0f, -7.5f }, { -39.5f, -3.0f }, { -40.0f, 6.0f }, { -36.0f, 10.5f }, { -30.0f, 9.5f }, { -27.0f, 6.0f } };
-	inline constexpr float HubRiftBanks[] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
 
 	struct HubTerrace
 	{
@@ -54,7 +51,6 @@ namespace Game
 		{ HubNorthPoints, HubNorthBanks, std::size(HubNorthPoints), HubNorthLevel },
 		{ HubAcademyPoints, HubAcademyBanks, std::size(HubAcademyPoints), HubAcademyLevel, false },
 		{ HubMaplePoints, HubMapleBanks, std::size(HubMaplePoints), HubMapleLevel },
-		{ HubRiftPoints, HubRiftBanks, std::size(HubRiftPoints), HubRiftLevel },
 	};
 	inline constexpr float HubCliffHalf = 0.14f;
 	inline constexpr float HubBankSlope = 0.17f;
@@ -102,10 +98,8 @@ namespace Game
 		{ { -22.8f, -8.4f }, 1.75f, 0.52f },
 		{ { -26.6f, -10.0f }, 1.35f, 0.44f },
 		{ { -30.4f, -10.6f }, 1.05f, 0.32f },
-		{ { -34.2f, -11.4f }, 1.0f, 0.3f },
-		{ { -37.4f, -12.2f }, 1.0f, 0.3f },
 	};
-	inline constexpr Vec2 HubBridgeCrossings[] = { { -13.3f, 18.2f }, { -13.3f, 10.5f }, { -16.8f, 0.45f } };
+	inline constexpr Vec2 HubBridgeCrossings[] = { { -13.3f, 18.2f }, { -13.3f, 10.5f } };
 	inline constexpr float HubRiverSpacing = 0.2f;
 	inline constexpr float HubRiverFreeboard = 0.1f;
 	inline constexpr float HubRiverStep = 0.2f;
@@ -134,30 +128,24 @@ namespace Game
 	inline constexpr Vec2 HubSpineNorth[] = { { 0.0f, 9.0f }, { -0.8f, 11.0f }, { 0.0f, 12.6f } };
 	inline constexpr Vec2 HubAcademyPath[] = { { 6.4f, 7.0f }, { 7.6f, 8.2f }, { 8.6f, 8.6f } };
 	inline constexpr Vec2 HubDockPath[] = { { 9.0f, -2.6f }, { 14.0f, -5.5f }, { 19.0f, -8.0f }, { 21.5f, -9.6f } };
-	inline constexpr Vec2 HubRiftPath[] = { { -9.2f, 0.2f }, { -13.0f, 0.8f }, { -16.5f, 0.4f }, { -20.0f, 0.9f }, { -24.0f, 1.8f }, { -27.8f, 2.0f } };
 	inline constexpr Vec2 HubSocialPath[] = { { -6.6f, 6.8f }, { -9.5f, 8.6f }, { -12.5f, 10.0f }, { -15.2f, 11.6f } };
 	inline constexpr Vec2 HubMapleTrail[] = { { -19.5f, 14.6f }, { -21.0f, 15.8f } };
 	inline constexpr Vec2 HubKnollTrail[] = { { -5.5f, 17.5f }, { -8.3f, 18.2f }, { -13.0f, 18.3f }, { -17.5f, 17.5f } };
-	inline constexpr Vec2 HubOverlookTrail[] = { { -1.4f, -17.0f }, { -8.0f, -15.6f }, { -15.0f, -14.6f }, { -22.0f, -13.3f }, { -27.0f, -13.0f } };
+	inline constexpr Vec2 HubOverlookTrail[] = { { -1.4f, -17.0f }, { -8.0f, -15.6f }, { -13.5f, -14.2f }, { -18.4f, -12.4f } };
 	inline constexpr Vec2 HubEastTrail[] = { { 36.5f, 11.0f }, { 36.6f, 3.5f }, { 33.5f, -2.5f }, { 30.5f, -6.8f } };
 	inline constexpr Vec2 HubGardenTrail[] = { { 14.5f, -5.8f }, { 13.5f, -10.0f }, { 12.5f, -12.2f } };
-	inline constexpr Vec2 HubCampNorth[] = { { -34.5f, 5.5f }, { -36.2f, 7.6f } };
-	inline constexpr Vec2 HubCampSouth[] = { { -34.5f, -1.8f }, { -36.5f, -4.2f } };
 
 	inline constexpr HubPath HubPaths[] = {
 		{ HubSpineSouth, std::size(HubSpineSouth), HubTier::Spine },
 		{ HubSpineNorth, std::size(HubSpineNorth), HubTier::Spine },
 		{ HubAcademyPath, std::size(HubAcademyPath), HubTier::Branch },
 		{ HubDockPath, std::size(HubDockPath), HubTier::Branch, TerrainId::Cobblestone },
-		{ HubRiftPath, std::size(HubRiftPath), HubTier::Branch },
 		{ HubSocialPath, std::size(HubSocialPath), HubTier::Branch, TerrainId::Cobblestone },
 		{ HubMapleTrail, std::size(HubMapleTrail), HubTier::Trail, TerrainId::Dirt },
 		{ HubKnollTrail, std::size(HubKnollTrail), HubTier::Trail, TerrainId::Dirt },
 		{ HubOverlookTrail, std::size(HubOverlookTrail), HubTier::Trail, TerrainId::Dirt },
 		{ HubEastTrail, std::size(HubEastTrail), HubTier::Trail, TerrainId::Dirt },
 		{ HubGardenTrail, std::size(HubGardenTrail), HubTier::Trail, TerrainId::Dirt },
-		{ HubCampNorth, std::size(HubCampNorth), HubTier::Trail, TerrainId::Dirt },
-		{ HubCampSouth, std::size(HubCampSouth), HubTier::Trail, TerrainId::Dirt },
 	};
 	inline constexpr int32_t HubPathSamples = 10;
 
@@ -169,18 +157,23 @@ namespace Game
 	};
 
 	inline constexpr float HubCourtRadius = 9.5f;
+	inline constexpr Vec2 HubBookSpot{ -6.2f, 10.6f };
+	inline constexpr Vec2 HubPoolSpot{ 6.3f, 10.3f };
+	inline constexpr Vec2 HubYardSpot{ -11.0f, 2.6f };
+
 	inline constexpr HubPlaza HubPlazas[] = {
 		{ { 0.0f, 18.0f }, 5.0f },
-		{ { -32.0f, 2.0f }, 4.5f },
 		{ { -17.5f, 12.5f }, 3.4f, TerrainId::Cobblestone },
-		{ { -28.0f, -13.2f }, 1.6f },
+		{ { -19.2f, -12.2f }, 1.6f },
+		{ HubBookSpot, 2.3f },
+		{ HubPoolSpot, 2.6f },
+		{ HubYardSpot, 3.2f, TerrainId::Dirt },
 		{ { 59.0f, 14.4f }, 3.4f },
 	};
 	inline constexpr Vec2 HubCourtyard[] = { { 10.4f, 6.5f }, { 25.0f, 6.0f }, { 25.0f, 17.6f }, { 11.0f, 17.6f }, { 10.4f, 12.0f } };
 	inline constexpr Vec2 HubDockYard[] = { { 20.5f, -7.6f }, { 30.0f, -7.4f }, { 31.0f, -10.0f }, { 31.0f, -17.0f }, { 21.5f, -17.0f }, { 20.0f, -12.5f } };
 
 	inline constexpr Vec2 HubGateSpot{ 0.0f, 21.0f };
-	inline constexpr Vec2 HubRiftSpot{ -32.0f, 2.0f };
 	inline constexpr Vec2 HubChessSpot{ -17.5f, 12.5f };
 	inline constexpr Vec2 HubMapleSpot{ -22.5f, 17.5f };
 	inline constexpr Vec2 HubBoardSpot{ -4.0f, -16.6f };
@@ -188,7 +181,6 @@ namespace Game
 	inline constexpr Vec2 HubSpawnSpot{ 0.0f, 11.2f };
 	inline constexpr Vec2 HubDoorSpot{ 18.0f, 17.25f };
 	inline constexpr Vec2 HubDoorReturn{ 18.0f, 15.2f };
-	inline constexpr Vec2 HubFountainSpot{ 18.0f, 11.5f };
 	inline constexpr Vec2 HubWellSpot{ 5.0f, -15.0f };
 	inline constexpr Vec2 HubTrainingSpot{ 59.0f, 14.0f };
 	inline constexpr float HubTrainingRadius = 6.3f;
@@ -209,14 +201,16 @@ namespace Game
 		{ { 0.0f, 18.5f }, 6.5f },
 		{ HubChessSpot, 4.0f },
 		{ HubMapleSpot, 4.2f },
-		{ HubRiftSpot, 5.2f },
+		{ HubBookSpot, 2.4f },
+		{ HubPoolSpot, 2.6f },
+		{ HubYardSpot, 3.2f },
 		{ HubTrainingSpot, 7.5f },
 		{ { 17.5f, 12.0f }, 7.5f },
 		{ { 21.0f, 21.0f }, 7.0f },
 		{ { 28.0f, 12.0f }, 5.0f },
 		{ { 26.0f, -12.3f }, 6.5f },
 		{ HubBoardSpot, 1.6f },
-		{ { -28.0f, -13.2f }, 2.0f },
+		{ { -19.2f, -12.2f }, 2.0f },
 		{ HubWellSpot, 1.8f },
 	};
 	inline constexpr float HubFlatBlend = 2.5f;
@@ -252,7 +246,6 @@ namespace Game
 		Footbridge,
 		Wall,
 		Fence,
-		Tent,
 	};
 
 	struct HubBlock
@@ -273,20 +266,18 @@ namespace Game
 		Vec2 Position;
 		float Yaw = 0.0f;
 		const char* Title = "";
+		const char* Text = "Work in progress";
 	};
 
 	inline constexpr HubSign HubSigns[] = {
 		{ { 6.8f, 4.8f }, 0.0f, "Academy" },
 		{ { 18.4f, -6.4f }, 0.0f, "Sky dock" },
-		{ { -22.8f, 3.4f }, 0.0f, "Shardfall camp" },
+		{ { -8.6f, 6.4f }, 0.0f, "Practice yard", "Try your spells on the dummies" },
 		{ { 3.6f, -21.2f }, 0.0f, "Broken bridge" },
-		{ { -15.6f, 9.4f }, 0.0f, "Social corner" },
+		{ { -15.6f, 9.4f }, 0.0f, "Maple rest", "Chess and benches under the tree" },
 	};
 	inline constexpr float HubSignReach = 6.0f;
 
-	inline constexpr Vec2 HubCrystals[] = { { -36.0f, -6.0f }, { -38.6f, -2.0f }, { -39.2f, 4.0f }, { -37.6f, 8.0f }, { -33.8f, 8.8f }, { -29.2f, -5.8f }, { -28.0f, 7.6f }, { -35.0f, -3.4f } };
-	inline constexpr Vec2 HubSpires[] = { { -38.4f, 1.4f }, { -36.6f, -6.8f }, { -35.4f, 9.4f } };
-	inline constexpr Vec2 HubTents[] = { { -36.5f, 8.6f }, { -37.4f, -5.0f } };
 
 	inline float HubSmooth(float low, float high, float x)
 	{
@@ -954,7 +945,7 @@ namespace Game
 		HubAddWall(blocks, points.data(), points.size(), HubBlockKind::Wall, height, 0.28f);
 	}
 
-	inline constexpr float HubWallArcs[][2] = { { 197.0f, 252.0f }, { 52.0f, 80.0f }, { 288.0f, 328.0f } };
+	inline constexpr float HubWallArcs[][2] = { { 197.0f, 252.0f }, { 288.0f, 328.0f } };
 	inline constexpr float HubWallArcRadius = 10.5f;
 
 	inline const std::vector<HubBlock>& HubBlocks()
@@ -992,8 +983,6 @@ namespace Game
 				for (const float side : { -1.0f, 1.0f })
 					result.push_back({ HubBlockKind::Fence, MeshKind::Box, bridge.Center + Perpendicular(along) * (side * (bridge.HalfWidth - 0.06f)), { bridge.HalfLength, 0.05f }, 0.75f, top, std::atan2(along.y, along.x), true, true });
 			}
-			for (const Vec2 tent : HubTents)
-				result.push_back({ HubBlockKind::Tent, MeshKind::Cone, tent, { 1.9f, 1.9f }, 2.3f });
 			const Vec2 academyFront[] = { { 8.75f, 10.6f }, { 8.75f, 14.0f }, { 10.25f, 21.6f } };
 			const Vec2 academySouth[] = { { 8.75f, 6.4f }, { 8.75f, 5.25f }, { 16.0f, 3.75f } };
 			HubAddWall(result, academyFront, std::size(academyFront), HubBlockKind::Wall, 1.3f, 0.3f, 0.0f, true);
@@ -1009,7 +998,7 @@ namespace Game
 				HubAddArc(result, HubWallArcRadius, arc[0], arc[1], 0.6f);
 			const Vec2 dockFence[] = { { 14.4f, -3.4f }, { 19.6f, -6.2f }, { 20.4f, -7.2f } };
 			const Vec2 garden[] = { { 9.5f, -12.0f }, { 15.0f, -12.2f }, { 15.5f, -16.0f }, { 9.5f, -16.0f }, { 9.5f, -13.6f } };
-			const Vec2 overlook[] = { { -29.8f, -11.9f }, { -26.4f, -11.8f } };
+			const Vec2 overlook[] = { { -21.4f, -10.7f }, { -17.6f, -10.6f } };
 			const Vec2 upperRail[] = { { 31.6f, -9.05f }, { 39.55f, -9.05f }, { 39.55f, -15.95f }, { 31.6f, -15.95f }, { 31.6f, -14.6f } };
 			HubAddWall(result, dockFence, std::size(dockFence), HubBlockKind::Fence, 0.9f, 0.05f);
 			HubAddWall(result, garden, std::size(garden), HubBlockKind::Fence, 0.8f, 0.05f);

@@ -4,6 +4,7 @@
 #include "GameShared/Content/GameMode.h"
 #include "GameShared/Content/Pvp.h"
 #include "GameShared/Content/Shardfall.h"
+#include "GameShared/Content/WakingShore.h"
 #include <array>
 #include <cstdint>
 
@@ -22,6 +23,7 @@ namespace Game
 		uint8_t Entrants = 0;
 		BrawlStatus Brawl;
 		RunStatus Run;
+		ShoreStatus Shore;
 		uint16_t HubFalls = 0;
 		ChronoStatus Chrono;
 	};

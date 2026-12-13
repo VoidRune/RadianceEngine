@@ -197,6 +197,12 @@ Sfx/Spell (EarthCrack, EarthRise, EarthCrumble, EarthSkewer)
     (Game/tools/Audio/earthsfx.py)
     License: CC0
 
+Sfx/Spell (EclipseForm, EclipseArc, EclipseRise, EclipseBurst, EclipseCore, EclipseBreak)
+    Pitched and filtered layers of the explosion, thunder, rock, heavy hit, fire, shock and gong
+    recordings listed above (same licenses as their sources), mixed with synthesized plasma hum,
+    crackle, bronze partials and sub sweeps
+    (Game/tools/Audio/eclipsesfx.py)
+
 Sfx/Spell (ShadeEnter, ShadeLoop, ShadeExit)
     Heavily slowed whoosh recordings listed above, low-pass filtered and mixed with
     synthesized sub sweeps and low filtered noise

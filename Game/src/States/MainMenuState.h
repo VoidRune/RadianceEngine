@@ -51,6 +51,7 @@ namespace Game
 		std::string m_Port;
 		bool m_Fresh = false;
 		bool m_HasSave = false;
+		bool m_Tutorial = true;
 		std::string m_CheckedName;
 		Cosmetics m_Style;
 		bool m_FriendsCanJoin = true;

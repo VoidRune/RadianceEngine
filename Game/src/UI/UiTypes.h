@@ -115,6 +115,7 @@ namespace Game
 		Sigil,
 		Card,
 		Veil,
+		Art,
 	};
 
 	struct UiPrimitive

@@ -30,22 +30,13 @@ namespace Game
 		bool Paused = false;
 		uint64_t BannedSpells = 0;
 		uint64_t BannedRanks = 0;
-		CardMask BannedCards = 0;
+		uint64_t BannedBoons = 0;
 		float Revive = 0.0f;
 		std::vector<RunPick> Picks;
 		std::array<uint32_t, size_t(AbilityId::Count)> Damage{};
 		uint32_t Kills = 0;
 		uint16_t Downs = 0;
 		uint16_t Revived = 0;
-		bool WardUp = false;
-		bool WardSpent = false;
-		uint8_t Sips = 0;
-		float FlowAt = -1e9f;
-		bool EchoArmed = false;
-		float DodgeAt = -1e9f;
-		bool Perfected = true;
-		bool Focus = false;
-		uint16_t PerfectDodges = 0;
 		std::vector<RunFocus> Focused;
 		CardRarity Floor = CardRarity::Common;
 		Random Rng{ 1 };
@@ -53,15 +44,31 @@ namespace Game
 		AbilityContext LastContext;
 		uint32_t Casts = 0;
 		float EchoAt = -1e9f;
-		Entity Grudge;
-		float RiftStep = 0.0f;
-		std::vector<Entity> RiftHits;
 		uint8_t Winds = 0;
-		float FeverBank = 0.0f;
-		std::array<float, size_t(DuoId::Count)> DuoReady{};
 		RuneMask BannedRunes = 0;
 		std::array<uint16_t, AbilitySlots> SlotCasts{};
 		float LinkReady = -1e9f;
+		std::array<float, 6> CascadeAt{ -1e9f, -1e9f, -1e9f, -1e9f, -1e9f, -1e9f };
+		std::array<float, AbilitySlots> ReflexReady{};
+		std::array<float, AbilitySlots> AutoAt{};
+		std::vector<std::pair<Entity, float>> CascadeTrail;
+		uint8_t Gamble = 0;
+		uint8_t Lift = 0;
+		bool Hurt = false;
+		bool Gambling = false;
+		float StillFor = 0.0f;
+		Vec2 StillAt;
+		float RootedUntil = -1e9f;
+		float FlowUntil = -1e9f;
+		float FlowReady = -1e9f;
+		float RecoilReady = -1e9f;
+		float BlastReady = -1e9f;
+		float Siphon = 0.0f;
+		float Drip = 0.0f;
+		uint32_t Shots = 0;
+		uint32_t Waves = 0;
+		uint32_t Rewards = 0;
+		uint8_t Door = NoRoom;
 	};
 
 	struct ArenaChange
@@ -78,7 +85,11 @@ namespace Game
 		void OnKilled(World& world, const EnemyDef& def, Entity entity, const Enemy& enemy, Vec2 position, uint64_t seed, uint32_t attacker);
 		bool ApplyPickup(World& world, uint32_t playerId, Vec2 position, LootKind kind);
 		void Shockwave(World& world, Vec2 center, float radius, AbilityId visual, uint32_t owner, bool clear, float eliteShare, float stun);
-		void OnPlayerSpawned(uint32_t playerId, const BrawlSpells& chosen);
+		void OnPlayerSpawned(uint32_t playerId, const BrawlSpells& chosen, PathMask path = 0, AbilityId basic = DefaultBasic);
+		float PoiseScale(uint32_t attacker, uint8_t ability) const;
+		void OnImpact(World& world, AbilityId ability, Vec2 center, float radius, int32_t damage, uint32_t owner, Entity source, uint8_t depth);
+		bool HasNode(uint32_t playerId, PathNode node) const { return playerId < MaxPlayers && HasPath(m_Seats[playerId].Loadout.Path, node); }
+		bool IsRooted(uint32_t playerId) const;
 		void OnPlayerRemoved(uint32_t playerId);
 		void OnPlayerDowned(uint32_t playerId);
 		void NoteDamage(uint32_t attacker, uint8_t ability, int32_t amount);
@@ -93,36 +104,28 @@ namespace Game
 		int32_t ShapeDealt(Entity target, Enemy& enemy, uint32_t attacker, uint8_t ability, int32_t amount);
 		int32_t ShapeTaken(World& world, Entity target, PlayerController& controller, bool unmitigated, int32_t amount);
 		void AfterDealt(World& world, Entity target, uint32_t attacker, uint8_t ability, int32_t dealt, RuneMask runes, uint8_t depth, bool killed);
-		float ChillScale(uint32_t attacker) const { return Has(attacker, CardId::Brittle) ? BrittleChill : 1.0f; }
-		void ArmEcho(uint32_t playerId);
-		bool ConsumeEcho(uint32_t playerId);
-		void NoteDodge(World& world, uint32_t playerId, Vec2 origin);
+		uint8_t Count(uint32_t playerId, BoonId boon) const;
+		float ChillScale(uint32_t attacker) const;
+		float CastScale(uint32_t playerId, float healthFraction, float manaBefore, float maxMana) const;
+		void NoteDodge(World& world, uint32_t playerId);
+		bool SwapSpells(World& world, uint32_t playerId, uint32_t from, uint32_t to);
 		void ShapeCast(World& world, PlayerController& controller, uint32_t slot, AbilityId ability, AbilityContext& context);
 		void AfterCast(World& world, Entity player, PlayerController& controller, uint32_t slot, AbilityId ability, const AbilityContext& context);
-		void OnSlammed(World& world, Entity entity, float speed);
-		void OnFlung(World& world, Entity entity);
-		void NoteHurt(uint32_t playerId, Entity source);
-		float HealScale(uint32_t playerId) const { return playerId < MaxPlayers && HasCurse(m_Seats[playerId].Loadout, CurseId::Greed) ? 0.5f : 1.0f; }
 		bool Buy(World& world, uint32_t playerId, uint32_t slot);
-		bool Sell(World& world, uint32_t playerId, uint32_t slot);
-		bool SellCard(World& world, uint32_t playerId, CardId card);
-		bool SwapSigils(World& world, uint32_t playerId, uint32_t from, uint32_t to);
+		bool SellBoon(World& world, uint32_t playerId, BoonId boon);
+		static bool Grant(RunLoadout& loadout, const RunCard& card);
 		bool UseShrine(World& world, uint32_t playerId, uint32_t choice);
+		bool VoteDoor(World& world, uint32_t playerId, uint32_t slot);
 		bool Socket(World& world, uint32_t playerId, RuneId rune, uint32_t slot, uint32_t socket);
 		bool Unsocket(World& world, uint32_t playerId, RuneId rune);
 		bool CanArrange(World& world) const;
-		void PerfectDodge(World& world, Entity player, uint32_t playerId);
-		bool ConsumeFocus(uint32_t playerId);
-		bool HasCrystalWard(uint32_t playerId) const { return playerId < MaxPlayers && m_Seats[playerId].WardUp; }
-		bool Has(uint32_t playerId, CardId card) const { return HasCard(GetCards(playerId), card); }
-		uint8_t Stack(uint32_t playerId, CardId card) const;
 
 		const RunStatus& GetStatus() const { return m_Status; }
 		const RunRules& GetRules() const { return m_Rules; }
 		const OrbField& GetOrbs() const { return m_Orbs; }
 		const RunSeat& GetSeat(uint32_t playerId) const { return m_Seats[playerId < MaxPlayers ? playerId : 0]; }
 		const RunLoadout& GetLoadout(uint32_t playerId) const { return GetSeat(playerId).Loadout; }
-		CardMask GetCards(uint32_t playerId) const { return playerId < MaxPlayers ? RunCardsOf(m_Seats[playerId].Loadout) : 0; }
+		CardMask GetCards(uint32_t playerId) const { return playerId < MaxPlayers ? RunCardsOf(m_Seats[playerId].Loadout) : CardMask(0); }
 		float GetRevive(uint32_t playerId) const { return playerId < MaxPlayers ? m_Seats[playerId].Revive : 0.0f; }
 		uint32_t GetRevision() const { return m_Revision; }
 		bool IsCrumbling() const { return m_Crumbling; }
@@ -169,13 +172,19 @@ namespace Game
 		void GrantFocused(World& world, RunSeat& seat, RunCardKind focus, CardRarity floor = CardRarity::Common);
 		void ConsumeOffer(World& world, RunSeat& seat);
 		void UpdateChampion(World& world);
-		void UpdateSigils(World& world, float dt);
 		void FillShop(RunSeat& seat);
 		void GrantShards(uint32_t amount);
-		void TriggerDuos(World& world, Entity target, uint32_t attacker, AbilityId source);
 		void CastFor(World& world, uint32_t playerId, AbilityId ability, Vec2 origin, Vec2 target, float share, float delay, uint8_t depth = 1, float charge = 0.0f);
+		void FireGem(World& world, uint32_t playerId, AbilityId ability, Vec2 origin, Vec2 target, float share, float delay, uint8_t depth = 1, float charge = 0.0f);
 		void UpdateRunes(World& world, float dt);
 		void TriggerLink(World& world, RunSeat& seat, uint32_t playerId, Entity target, uint8_t depth);
+		void TriggerCascade(World& world, RunSeat& seat, uint32_t playerId, Entity target, AbilityId ability, uint8_t depth);
+		void TriggerReflex(World& world, uint32_t playerId);
+		void UpdateAutocast(World& world, float dt);
+		void GemCast(World& world, uint32_t playerId, uint32_t slot, Vec2 from, Vec2 at, float share);
+		uint8_t GemDepth(uint32_t playerId) const;
+		float GemShare(uint32_t playerId, float share) const;
+		float GemRecharge(uint32_t playerId, float seconds) const;
 		std::optional<Entity> NearestEnemy(World& world, Vec2 position, float range, Entity except = {}) const;
 		void UpdateEncounters(World& world, float dt, uint32_t players);
 		void SpawnEncounter(World& world, uint32_t players);
@@ -183,6 +192,21 @@ namespace Game
 		void SpendOnly(World& world, float dt, uint32_t players);
 		void Arrive(World& world, float dt, uint32_t players);
 		void Recycle(World& world, float dt);
+		void UpdateHazards(World& world, float dt);
+		void UpdateStillness(World& world, float dt);
+		void UpdateRooted(World& world, float dt);
+		void UpdateSiphon(World& world, float dt);
+		void Refill(PlayerController& controller, float mana);
+		uint8_t PicksFor(RunSeat& seat) const;
+		void SelfBlast(World& world, uint32_t owner, Vec2 center, float radius);
+		void FireEmbers(World& world, uint32_t playerId, Vec2 origin, Entity except, uint32_t shots, float reach, uint8_t depth);
+		float BiasSpell(const RunLoadout& loadout, AbilityId spell) const;
+		float BiasBoon(const RunLoadout& loadout, const BoonDef& boon) const;
+		float BiasRune(const RunLoadout& loadout, RuneId rune) const;
+		void UpdateWaves(World& world);
+		void ReleaseWave(World& world, const std::vector<Recruit>& wave, float delay);
+		void PlaceDoors(World& world);
+		std::vector<Vec2> RingSpots(World& world, Vec2 center, size_t count, float radius, float nearest, float farthest);
 		void GainShards(World& world, uint32_t worth);
 		void UpdateGate(World& world);
 		void UpdateBoss(World& world);
@@ -199,7 +223,7 @@ namespace Game
 		void EndRun(World& world, bool victory);
 		void Crumble(World& world);
 		void Deal(World& world, RunSeat& seat);
-		void DealSlot(World& world, RunSeat& seat, uint32_t slot, bool offTag = false);
+		void DealSlot(World& world, RunSeat& seat, uint32_t slot);
 		void Announce(World& world, const std::string& text, bool success);
 		uint32_t CountInRift(World& world, uint32_t& living) const;
 		std::optional<Vec2> ChooseSocket(World& world, float radius);
@@ -247,6 +271,13 @@ namespace Game
 			float Delay = 0.0f;
 		};
 		std::vector<Blast> m_Blasts;
-		uint32_t m_HeartBank = 0;
+		float m_HazardTick = 0.0f;
+		std::array<float, MaxPlayers> m_ColdBank{};
+		std::vector<std::vector<Recruit>> m_Waves;
+		uint32_t m_WaveSize = 0;
+		bool m_Probed = false;
+		bool m_Probe = false;
+		std::array<Vec2, MaxPlayers> m_StillAt{};
+		std::array<float, MaxPlayers> m_Still{};
 	};
 }

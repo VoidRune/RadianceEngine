@@ -110,11 +110,15 @@ namespace Game
 			UiColor RightColor{ 1.0f };
 			std::optional<UiImage> Image;
 			std::optional<UiIcon> Icon;
+			std::optional<CardId> Card;
+			std::optional<AbilityId> Spell;
 			UiColor IconColor{ 1.0f };
 			float Height = 0.0f;
 		};
 
 		UiTooltip& Header(std::string text, UiColor color, std::optional<UiImage> image = std::nullopt, std::optional<UiIcon> icon = std::nullopt);
+		UiTooltip& Header(std::string text, UiColor color, CardId card);
+		UiTooltip& Header(std::string text, UiColor color, AbilityId spell);
 		UiTooltip& Text(std::string text, UiColor color = Theme::Text, float size = 15.0f);
 		UiTooltip& Muted(std::string text, float size = 14.0f) { return Text(std::move(text), Theme::Muted, size); }
 		UiTooltip& Pair(std::string left, std::string right, UiColor leftColor = Theme::Muted, UiColor rightColor = Theme::Text);

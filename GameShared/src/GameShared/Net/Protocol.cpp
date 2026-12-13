@@ -102,7 +102,6 @@ namespace Game
 			writer.Write(traits.BreathTime);
 			writer.Write(traits.WeaveStacks);
 			writer.Write(traits.StallRegen);
-			writer.Write(traits.OvercastCost);
 			writer.Write(traits.ShadeTime);
 			writer.Write(uint8_t(traits.ShadeUnseen ? 1 : 0));
 		}
@@ -136,7 +135,6 @@ namespace Game
 			traits.BreathTime = reader.Read<float>();
 			traits.WeaveStacks = reader.Read<uint8_t>();
 			traits.StallRegen = reader.Read<float>();
-			traits.OvercastCost = reader.Read<float>();
 			traits.ShadeTime = reader.Read<float>();
 			traits.ShadeUnseen = reader.Read<uint8_t>() != 0;
 			return !reader.Failed();
@@ -232,6 +230,7 @@ namespace Game
 
 		void WriteLoadout(ByteWriter& writer, const BrawlLoadout& loadout)
 		{
+			writer.Write(loadout.Basic);
 			WriteBytes(writer, loadout.Spells);
 			WriteCards(writer, loadout.Cards);
 			WriteBytes(writer, loadout.Offer);
@@ -240,6 +239,7 @@ namespace Game
 
 		bool ReadLoadout(ByteReader& reader, BrawlLoadout& loadout)
 		{
+			loadout.Basic = reader.Read<AbilityId>();
 			ReadBytes(reader, loadout.Spells);
 			loadout.Cards = ReadCards(reader);
 			ReadBytes(reader, loadout.Offer);
@@ -248,7 +248,7 @@ namespace Game
 			loadout.Ready = (flags & 2u) != 0;
 			const bool spells = std::all_of(loadout.Spells.begin(), loadout.Spells.end(), [](AbilityId id) { return id < AbilityId::Count; });
 			const bool offer = std::all_of(loadout.Offer.begin(), loadout.Offer.end(), [](CardId id) { return id <= CardId::Count; });
-			return !reader.Failed() && spells && offer;
+			return !reader.Failed() && IsBasic(loadout.Basic) && spells && offer;
 		}
 
 		void WriteRunCard(ByteWriter& writer, const RunCard& card)
@@ -266,11 +266,10 @@ namespace Game
 
 		void WriteRunLoadout(ByteWriter& writer, const RunLoadout& loadout)
 		{
+			writer.Write(loadout.Basic);
 			WriteBytes(writer, loadout.Spells);
 			WriteBytes(writer, loadout.Ranks);
-			WriteCards(writer, loadout.Cards);
-			WriteCards(writer, loadout.Second);
-			WriteCards(writer, loadout.Third);
+			WriteBytes(writer, loadout.Boons);
 			for (const RunCard& card : loadout.Offer)
 				WriteRunCard(writer, card);
 			writer.Write(loadout.Offers);
@@ -280,9 +279,6 @@ namespace Game
 			writer.Write(loadout.Focus);
 			writer.Write(loadout.Rested);
 			writer.Write(loadout.Shards);
-			WriteBytes(writer, loadout.Sigils);
-			writer.Write(loadout.Duos);
-			writer.Write(loadout.Curses);
 			for (const RunCard& card : loadout.Stock)
 				WriteRunCard(writer, card);
 			writer.Write(loadout.Sold);
@@ -291,15 +287,15 @@ namespace Game
 			for (const RuneSockets& sockets : loadout.Sockets)
 				WriteBytes(writer, sockets);
 			writer.Write(loadout.Runes);
+			writer.Write(loadout.Path);
 		}
 
 		bool ReadRunLoadout(ByteReader& reader, RunLoadout& loadout)
 		{
+			loadout.Basic = reader.Read<AbilityId>();
 			ReadBytes(reader, loadout.Spells);
 			ReadBytes(reader, loadout.Ranks);
-			loadout.Cards = ReadCards(reader);
-			loadout.Second = ReadCards(reader);
-			loadout.Third = ReadCards(reader);
+			ReadBytes(reader, loadout.Boons);
 			for (RunCard& card : loadout.Offer)
 				if (!ReadRunCard(reader, card))
 					return false;
@@ -310,9 +306,6 @@ namespace Game
 			loadout.Focus = reader.Read<RunCardKind>();
 			loadout.Rested = reader.Read<uint8_t>();
 			loadout.Shards = reader.Read<uint16_t>();
-			ReadBytes(reader, loadout.Sigils);
-			loadout.Duos = reader.Read<uint8_t>();
-			loadout.Curses = reader.Read<uint8_t>();
 			for (RunCard& card : loadout.Stock)
 				if (!ReadRunCard(reader, card))
 					return false;
@@ -326,13 +319,15 @@ namespace Game
 					return false;
 			}
 			loadout.Runes = reader.Read<RuneMask>();
-			if (!std::all_of(loadout.Sigils.begin(), loadout.Sigils.end(), [](SigilId id) { return id == SigilId::None || id < SigilId::Count; }))
-				return false;
+			loadout.Path = reader.Read<PathMask>();
 			if (loadout.Focus > RunCardKind::Rune)
 				return false;
 			const bool spells = std::all_of(loadout.Spells.begin(), loadout.Spells.end(), [](AbilityId id) { return id <= AbilityId::Count; });
 			const bool ranks = std::all_of(loadout.Ranks.begin(), loadout.Ranks.end(), [](uint8_t rank) { return rank >= 1 && rank <= MaxSpellRank; });
-			return !reader.Failed() && spells && ranks;
+			for (size_t i = 0; i < BoonCount; ++i)
+				if (loadout.Boons[i] > Boons[i].Stack)
+					return false;
+			return !reader.Failed() && IsBasic(loadout.Basic) && spells && ranks;
 		}
 
 		void WriteState(ByteWriter& writer, const PlayerState& state)
@@ -359,6 +354,7 @@ namespace Game
 			writer.Write(state.CastAim);
 			writer.Write(state.Stun);
 			writer.Write(state.Chill);
+			writer.Write(state.Rime);
 			writer.Write(state.Slick);
 			writer.Write(state.StunGuard);
 			writer.Write(state.Fall);
@@ -401,7 +397,7 @@ namespace Game
 			writer.Write(state.GuardIdle);
 			writer.Write(state.BroodSlot);
 			writer.Write(state.Brood);
-			writer.Write(uint8_t((state.Alive ? 1 : 0) | (state.Airborne ? 2 : 0) | (state.GuardUp ? 4 : 0) | (state.SwingQueued ? 8 : 0)));
+			writer.Write(uint8_t((state.Alive ? 1 : 0) | (state.Airborne ? 2 : 0) | (state.GuardUp ? 4 : 0) | (state.ComboQueued ? 8 : 0)));
 		}
 
 		bool ReadState(ByteReader& reader, PlayerState& state)
@@ -428,6 +424,7 @@ namespace Game
 			state.CastAim = reader.ReadVec2();
 			state.Stun = reader.Read<float>();
 			state.Chill = reader.Read<float>();
+			state.Rime = reader.Read<float>();
 			state.Slick = reader.Read<float>();
 			state.StunGuard = reader.Read<float>();
 			state.Fall = reader.Read<float>();
@@ -474,7 +471,7 @@ namespace Game
 			state.Alive = (life & 1u) != 0;
 			state.Airborne = (life & 2u) != 0;
 			state.GuardUp = (life & 4u) != 0;
-			state.SwingQueued = (life & 8u) != 0;
+			state.ComboQueued = (life & 8u) != 0;
 			return !reader.Failed() && state.CastSlot >= -1 && state.CastSlot < int8_t(AbilitySlots) && state.RecastSlot >= -1 && state.RecastSlot < int8_t(AbilitySlots) && state.ComboSlot >= -1 && state.ComboSlot < int8_t(AbilitySlots) && state.BarrageSlot >= -1 && state.BarrageSlot < int8_t(AbilitySlots) && state.BroodSlot >= -1 && state.BroodSlot < int8_t(AbilitySlots) && (state.RecastAbility == UINT8_MAX || state.RecastAbility < uint8_t(AbilityId::Count));
 		}
 	}
@@ -545,6 +542,7 @@ namespace Game
 			writer.Write(uint8_t(session.Run.Immortal ? 1 : 0));
 			writer.Write(uint8_t(session.Run.Endless ? 1 : 0));
 			writer.Write(uint8_t(session.Run.AllRunes ? 1 : 0));
+			writer.Write(uint8_t(session.Run.Master));
 			writer.Write(session.Run.Seed);
 			writer.Write(session.Epoch);
 		}
@@ -564,6 +562,7 @@ namespace Game
 			session.Run.Immortal = reader.Read<uint8_t>() != 0;
 			session.Run.Endless = reader.Read<uint8_t>() != 0;
 			session.Run.AllRunes = reader.Read<uint8_t>() != 0;
+			session.Run.Master = MasterId(reader.Read<uint8_t>());
 			session.Run.Seed = reader.Read<uint32_t>();
 			session.Run = SanitizeRunRules(session.Run);
 			session.Epoch = reader.Read<uint32_t>();
@@ -584,7 +583,9 @@ namespace Game
 		writer.Write(message.Name);
 		writer.Write(message.Honors);
 		writer.Write(PackCosmetics(message.Style));
+		writer.Write(message.Basic);
 		WriteBytes(writer, message.Spells);
+		writer.Write(message.Path);
 	}
 
 	bool Read(ByteReader& reader, ClientHello& message)
@@ -595,7 +596,9 @@ namespace Game
 		message.Name = reader.ReadString();
 		message.Honors = reader.Read<uint8_t>();
 		message.Style = UnpackCosmetics(reader.Read<uint32_t>());
+		message.Basic = reader.Read<AbilityId>();
 		ReadBytes(reader, message.Spells);
+		message.Path = SanitizePath(reader.Read<PathMask>());
 		return !reader.Failed() && std::all_of(message.Spells.begin(), message.Spells.end(), [](AbilityId id) { return id < AbilityId::Count; });
 	}
 
@@ -937,6 +940,17 @@ namespace Game
 			WriteBrawlStatus(writer, status.Brawl);
 		if (status.Mode == GameMode::Hub)
 			writer.Write(status.HubFalls);
+		if (status.Mode == GameMode::Tutorial)
+		{
+			const ShoreStatus& shore = status.Shore;
+			writer.Write(shore.Step);
+			writer.Write(shore.Progress);
+			writer.Write(uint8_t((shore.Crossing ? 1 : 0) | (shore.Cleared ? 2 : 0)));
+			writer.Write(shore.Hint);
+			writer.Write(shore.Habit);
+			writer.Write(shore.HabitCount);
+			writer.Write(shore.Charge);
+		}
 		if (status.Mode == GameMode::Shardfall)
 		{
 			const RunStatus& run = status.Run;
@@ -965,6 +979,15 @@ namespace Game
 			writer.Write(run.Golds);
 			writer.Write(run.Champion);
 			writer.Write(run.ChampionPhase);
+			writer.Write(run.Insight);
+			writer.Write(run.InsightLevel);
+			writer.Write(uint8_t(run.DoorsPlaced ? 1 : 0));
+			if (run.DoorsPlaced)
+				for (const Vec2 door : run.Doors)
+				{
+					writer.Write(int16_t(std::lround(std::clamp(door.x * 16.0f, -32000.0f, 32000.0f))));
+					writer.Write(int16_t(std::lround(std::clamp(door.y * 16.0f, -32000.0f, 32000.0f))));
+				}
 		}
 
 		const LocalPlayerState& local = message.LocalPlayer;
@@ -1024,6 +1047,21 @@ namespace Game
 		}
 		if (status.Mode == GameMode::Hub)
 			status.HubFalls = reader.Read<uint16_t>();
+		if (status.Mode == GameMode::Tutorial)
+		{
+			ShoreStatus& shore = status.Shore;
+			shore.Step = reader.Read<ShoreStep>();
+			shore.Progress = reader.Read<uint8_t>();
+			const uint8_t flags = reader.Read<uint8_t>();
+			shore.Crossing = (flags & 1u) != 0;
+			shore.Cleared = (flags & 2u) != 0;
+			shore.Hint = reader.Read<ShoreHint>();
+			shore.Habit = reader.Read<ShoreHabit>();
+			shore.HabitCount = reader.Read<uint8_t>();
+			shore.Charge = reader.Read<uint8_t>();
+			if (shore.Step >= ShoreStep::Count || shore.Hint >= ShoreHint::Count || shore.Habit >= ShoreHabit::Count)
+				return false;
+		}
 		if (status.Mode == GameMode::Brawl && !ReadBrawlStatus(reader, status.Brawl))
 			return false;
 		if (status.Mode == GameMode::Shardfall)
@@ -1056,6 +1094,15 @@ namespace Game
 			run.Golds = reader.Read<uint16_t>();
 			run.Champion = reader.Read<uint32_t>();
 			run.ChampionPhase = reader.Read<uint8_t>();
+			run.Insight = reader.Read<uint16_t>();
+			run.InsightLevel = reader.Read<uint8_t>();
+			run.DoorsPlaced = reader.Read<uint8_t>() != 0;
+			if (run.DoorsPlaced)
+				for (Vec2& door : run.Doors)
+				{
+					door.x = float(reader.Read<int16_t>()) / 16.0f;
+					door.y = float(reader.Read<int16_t>()) / 16.0f;
+				}
 			if (run.Medal >= RoomMedal::Count || (run.Room != NoRoom && run.Room >= MapRooms))
 				return false;
 			if (uint8_t(run.Phase) > uint8_t(RunPhase::Defeat))

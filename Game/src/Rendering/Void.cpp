@@ -14,6 +14,7 @@ namespace Game
 		constexpr float SingularityExtent = 2.6f;
 		constexpr float DiskExtent = 1.12f;
 		constexpr float ShockExtent = 1.0f;
+		constexpr float OrbitExtent = 1.6f;
 		constexpr float LayerBack = 1.0f;
 		constexpr float LayerFront = 2.0f;
 	}
@@ -96,6 +97,7 @@ namespace Game
 		m_Singularities.clear();
 		m_Disks.clear();
 		m_Shocks.clear();
+		m_Orbits.clear();
 		m_Vertices.clear();
 	}
 
@@ -115,6 +117,12 @@ namespace Game
 	{
 		if (m_QuadPipeline && shock.Intensity > 0.0f && shock.Radius > 0.0f)
 			m_Shocks.push_back(shock);
+	}
+
+	void VoidRenderer::Draw(const VoidOrbit& orbit)
+	{
+		if (m_QuadPipeline && orbit.Opacity > 0.0f && orbit.Radius > 0.0f)
+			m_Orbits.push_back(orbit);
 	}
 
 	void VoidRenderer::Draw(std::span<const VoidKnot> knots, const VoidRibbon& ribbon)
@@ -149,7 +157,7 @@ namespace Game
 	{
 		const uint32_t vertices = uint32_t(m_Vertices.size());
 		m_LastVertices = vertices;
-		if (!m_QuadPipeline || !m_StripPipeline || (vertices < 2 && m_Singularities.empty() && m_Disks.empty() && m_Shocks.empty()))
+		if (!m_QuadPipeline || !m_StripPipeline || (vertices < 2 && m_Singularities.empty() && m_Disks.empty() && m_Shocks.empty() && m_Orbits.empty()))
 			return;
 		const glm::mat4& view = camera.View;
 		const glm::vec3 forward = -glm::vec3(view[0][2], view[1][2], view[2][2]);
@@ -190,6 +198,25 @@ namespace Game
 				.Info = glm::uvec4(uint32_t(QuadKind::Disk), uint32_t(layer), d.Seed, 0u),
 			});
 		};
+		for (const VoidOrbit& o : m_Orbits)
+		{
+			if (m_Quads.size() >= MaxQuads)
+				break;
+			const glm::vec3 normal = glm::normalize(o.Normal);
+			const glm::vec3 right = glm::normalize(glm::cross(glm::vec3(0.0f, 0.0f, 1.0f), normal));
+			const glm::vec3 up = glm::cross(normal, right);
+			const glm::vec3 sight = o.Core - camera.Eye;
+			const float steep = glm::dot(sight, normal);
+			const glm::vec3 behind = (std::abs(steep) > 1e-3f ? camera.Eye + sight * (glm::dot(o.Center - camera.Eye, normal) / steep) : o.Core) - o.Center;
+			m_Quads.push_back({
+				.CenterSize = glm::vec4(o.Center, o.Radius * OrbitExtent),
+				.Axis = glm::vec4(normal, 0.0f),
+				.A = glm::vec4(o.Radius, std::atan2(glm::dot(o.Forward, up), glm::dot(o.Forward, right)), o.CoreRadius / o.Radius, o.Flow),
+				.B = glm::vec4(o.Opacity, o.Gone, 0.0f, 0.0f),
+				.C = glm::vec4(glm::dot(behind, right) / o.Radius, glm::dot(behind, up) / o.Radius, 0.0f, 0.0f),
+				.Info = glm::uvec4(uint32_t(QuadKind::Orbit), uint32_t(LayerBack), o.Seed, 0u),
+			});
+		}
 		for (const VoidDisk& d : m_Disks)
 			disk(d, LayerBack);
 		const uint32_t backQuads = uint32_t(m_Quads.size());
@@ -211,7 +238,7 @@ namespace Game
 				.Axis = glm::vec4(0.0f),
 				.A = glm::vec4(s.Radius, s.Open, s.Seam, s.Pupil),
 				.B = glm::vec4(s.Iris, s.Flash, s.Glow, s.Point),
-				.C = glm::vec4(gaze, s.Tilt, 0.0f),
+				.C = glm::vec4(gaze, s.Tilt, s.Cosmos),
 				.Info = glm::uvec4(uint32_t(QuadKind::Singularity), 0u, s.Seed, 0u),
 			});
 		}

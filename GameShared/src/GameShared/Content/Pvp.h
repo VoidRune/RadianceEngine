@@ -12,7 +12,7 @@ namespace Game
 	inline constexpr float PvpMaxHitFraction = 0.5f;
 	inline constexpr float PvpMaxArmorReduction = 0.5f;
 	inline constexpr float PvpStunScale = 0.35f;
-	inline constexpr float PvpMaxStun = 0.5f;
+	inline constexpr float PvpMaxStun = 0.75f;
 	inline constexpr float PvpStunGuard = 2.0f;
 	inline constexpr float PvpChillScale = 0.5f;
 	inline constexpr float PvpMaxChill = 1.5f;

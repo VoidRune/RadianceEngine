@@ -36,6 +36,10 @@ const uint DecalResonanceMark = 21u;
 const uint DecalHeartRune = 22u;
 const uint DecalRitualMark = 23u;
 const uint DecalCrater = 24u;
+const uint DecalFrostMark = 25u;
+const uint DecalFrostFan = 26u;
+const uint DecalEclipseMark = 27u;
+const uint DecalEclipsePath = 28u;
 
 const float Tau = 6.28318531;
 
@@ -626,6 +630,54 @@ vec3 RitualMarkShape(vec2 p, float radius, float inner, float pixel, float progr
 	return vec3(mark.x, mark.y, mark.z / max(mark.y, 1e-4));
 }
 
+vec3 FrostMarkShape(vec2 p, float radius, float pixel, float progress, float appear, uint seed, float time)
+{
+	float grow = smoothstep(0.0, 1.0, appear);
+	float r = length(p) / mix(0.85, 1.0, grow);
+	vec2 offset = vec2(float(seed & 255u), float((seed >> 8) & 255u)) * 0.61;
+	vec2 dir = p / max(length(p), 1e-4);
+	float edge = radius * (1.0 + (Fbm(dir * 2.2 + offset) - 0.5) * 0.2);
+	float n = r / edge;
+	if (n > 1.2 || grow <= 0.0)
+		return vec3(0.0);
+	bool live = progress >= 0.0;
+	float t = clamp(progress, 0.0, 1.0);
+	float rime = Fbm(p * 3.1 + offset + vec2(time * 0.05, 0.0));
+	vec3 mark = vec3(MarkOutline(r, edge) * 0.6, 0.0, 0.0);
+	mark.x = max(mark.x, (1.0 - smoothstep(0.7, 1.0, n)) * (live ? mix(0.1, 0.55, t * t) : 0.06));
+	mark = MarkAccumulate(mark, MarkRim(r, edge, 0.026, pixel) * (0.45 + 0.7 * rime) * (0.8 + 0.5 * t), 0.1 * t);
+	if (live)
+	{
+		float front = 1.0 - t;
+		float frosted = smoothstep(front - 0.06, front + 0.05, n + (rime - 0.5) * 0.3) * step(n, 1.0);
+		float ridge = 1.0 - abs(ValueNoise(p * 3.3 + offset * 1.3) * 2.0 - 1.0);
+		float veins = smoothstep(0.95, 0.99, ridge) * frosted * smoothstep(0.45, 1.0, n);
+		mark = MarkAccumulate(mark, frosted * (0.05 + 0.1 * t) * (0.4 + rime), 0.0);
+		mark = MarkAccumulate(mark, veins * (0.1 + 0.2 * t), 0.1 * t);
+	}
+	return vec3(mark.x, mark.y, mark.z / max(mark.y, 1e-4)) * vec3(grow, grow, 1.0);
+}
+
+vec3 EclipsePathShape(vec2 p, vec4 params, float pixel, float time)
+{
+	float halfSpan = params.x;
+	float bow = params.y;
+	float halfWidth = params.z;
+	float radius = halfSpan / sin(bow);
+	vec2 q = vec2(p.x, abs(p.y) + radius * cos(bow));
+	float across = abs(length(q) - radius);
+	float along = (atan(q.x, q.y) + bow) * radius;
+	float left = length(p - vec2(halfSpan, 0.0)) - params.w;
+	float width = max(0.03, pixel * 0.6);
+	float shown = smoothstep(0.5, 0.9, along) * smoothstep(0.0, max(pixel * 1.5, 0.04), left);
+	float inside = 1.0 - smoothstep(halfWidth - pixel, halfWidth + pixel, across);
+	float border = Line(abs(halfWidth - across), width, pixel);
+	float chevron = fract((along + across * 0.8) / 0.7 - time * 2.2);
+	float chevrons = 0.75 * Line(abs(chevron - 0.5) * 0.7, 0.05, pixel) * step(across, halfWidth * 0.72);
+	float bed = 1.0 - smoothstep(halfWidth, halfWidth + 0.14, across);
+	return vec3(bed * shown, (border + chevrons + 0.13 * inside) * shown, p.y < 0.0 ? -1.0 : 1.0);
+}
+
 vec3 SpellMarkShape(uint shape, vec2 p, float radius, float inner, float pixel, float progress, float appear, uint seed, float time)
 {
 	if (shape == DecalRitualMark)
@@ -640,6 +692,8 @@ vec3 SpellMarkShape(uint shape, vec2 p, float radius, float inner, float pixel, 
 		return AftershockMarkShape(p, radius, pixel, progress, appear, seed, time);
 	if (shape == DecalResonanceMark)
 		return ResonanceMarkShape(p, radius, pixel, progress, appear, seed, time);
+	if (shape == DecalFrostMark)
+		return FrostMarkShape(p, radius, pixel, progress, appear, seed, time);
 	return VoidMarkShape(p, radius, pixel, progress, appear, seed, time);
 }
 
@@ -813,50 +867,121 @@ struct Rime
 {
 	float Coverage;
 	float Glow;
-	float Shade;
+	vec3 Shade;
 	float Roughness;
+	vec2 Lean;
 };
 
-Rime RimeSurface(vec2 p, vec2 vein, float inside, float fringe, float pixel, float glow, uint seed, float time)
+const Rime NoRime = Rime(0.0, 0.0, vec3(1.0), 0.7, vec2(0.0));
+const vec3 RimeIce = vec3(0.012, 0.085, 0.2);
+const vec3 RimeCloud = vec3(0.26, 0.62, 0.84);
+const vec3 RimeSnow = vec3(0.62, 0.86, 1.08);
+
+struct IcePlate
 {
-	Rime rime = Rime(0.0, 0.0, 1.0, 0.7);
+	float Border;
+	float Tone;
+	float Tilt;
+	float Gleam;
+	vec2 Outward;
+	vec2 Lean;
+};
+
+IcePlate IcePlates(vec2 q, float size, uint seed)
+{
+	float stretch = size * 3.2;
+	float run = length(q);
+	float turn = atan(q.y, q.x) / Tau;
+	float row = floor(run / stretch);
+	float nearest = 1e3;
+	float second = 1e3;
+	uint chosen = 0u;
+	vec2 toward = vec2(0.0);
+	vec2 axis = vec2(1.0, 0.0);
+	for (int j = -1; j <= 1; j++)
+	{
+		float ring = row + float(j);
+		if (ring < 0.0)
+			continue;
+		float count = ring < 0.5 ? 5.0 : round(Tau * (ring + 0.5) * stretch / size * 0.85);
+		float place = floor(turn * count);
+		for (int i = -1; i <= 1; i++)
+		{
+			float index = place + float(i);
+			uint key = Hash(uint(mod(index, count)) * 7919u + uint(ring) * 104729u + seed);
+			float angle = (index + 0.1 + 0.8 * float((key >> 8) & 255u) / 255.0) / count * Tau;
+			vec2 at = vec2(cos(angle), sin(angle)) * ((ring + 0.12 + 0.76 * float(key & 255u) / 255.0) * stretch);
+			angle += (float((key >> 16) & 255u) / 255.0 - 0.5) * 0.9;
+			vec2 along = vec2(cos(angle), sin(angle));
+			vec2 offset = at - q;
+			vec2 d = vec2(dot(offset, along) / stretch, dot(offset, vec2(-along.y, along.x)) / size);
+			float away = length(d);
+			if (away < nearest)
+			{
+				second = nearest;
+				nearest = away;
+				chosen = key;
+				toward = d;
+				axis = along;
+			}
+			else
+				second = min(second, away);
+		}
+	}
+	uint more = Hash(chosen);
+	float lean = float(more & 255u) / 255.0 * Tau;
+	vec2 tilt = vec2(cos(lean), sin(lean));
+	float gleam = float((more >> 16) & 255u) / 255.0;
+	vec2 side = vec2(-axis.y, axis.x);
+	vec2 outward = -(axis * toward.x * 0.5 + side * toward.y);
+	return IcePlate(0.75 * (second * second - nearest * nearest), float((more >> 8) & 255u) / 255.0, dot(toward, tilt), gleam, outward / max(length(outward), 1e-3), tilt * (0.06 + 0.24 * gleam));
+}
+
+Rime FrostGround(vec2 p, vec2 heading, float run, float span, float inside, float fringe, float pixel, float glow, uint seed, float time)
+{
 	if (inside < -fringe)
-		return rime;
+		return NoRime;
 	vec2 offset = vec2(float(seed & 255u), float((seed >> 8) & 255u)) * 0.613;
+	float width = min(0.34, span * 0.45);
+	vec2 bend = vec2(ValueNoise(p * 1.4 + offset), ValueNoise(p * 1.4 + offset + 31.7)) - 0.5;
+	float broad = ValueNoise(p * 2.1 - offset);
+	vec2 wind = heading * (span / width) + offset + bend * 1.5;
+	float gust = ValueNoise(wind + run * vec2(0.85, 0.5));
+	float strand = ValueNoise(wind * 3.1 + run * vec2(1.3, 2.1) + bend * 2.0 + 13.0);
+	float away = smoothstep(0.2, 0.6, run / span);
+	strand = mix(ValueNoise(p * 4.7 + offset + 13.0), strand, away);
+	gust = mix(broad, gust, away);
+	float drift = 0.26 * broad + 0.42 * gust + 0.32 * strand;
 	float e = inside / fringe;
-	float detail = 1.0 - smoothstep(0.012, 0.04, pixel);
-	float n = Fbm(p * 1.9 + offset);
-	float powder = Fbm(p * 7.5 + offset * 1.7) * 0.75 + ValueNoise(p * 23.0 - offset) * 0.25 * detail + 0.125 * (1.0 - detail);
-	float level = clamp(0.62 - 0.55 * e + (n - 0.5) * 0.5, 0.0, 1.2);
-	float soft = max(fwidth(powder), 0.015);
-	float dust = smoothstep(level - soft, level + soft, powder);
-	vec2 warp = vec2(ValueNoise(p * 2.3 + offset), ValueNoise(p * 2.3 + offset + 7.3)) - 0.5;
-	vec2 q = vein + offset + warp * 2.2;
-	float ridge = 1.0 - abs(ValueNoise(q) * 2.0 - 1.0);
-	float twig = 1.0 - abs(ValueNoise(q * 2.7 + 11.0) * 2.0 - 1.0);
-	float feather = max(ridge, twig * 0.985);
-	float reach = smoothstep(0.35, -0.9, e) * smoothstep(-1.0, -0.75, e);
-	float spread = smoothstep(0.45, 0.7, ValueNoise(p * 1.1 + offset + 3.1));
-	float veinSoft = max(fwidth(feather), 0.012);
-	float fern = smoothstep(0.965 - veinSoft, 0.965 + veinSoft, feather) * smoothstep(-1.0, -0.2, e) * (1.0 - smoothstep(0.2, 0.6, e)) * (0.35 + 0.65 * spread) * (1.0 - 0.6 * reach * (1.0 - spread));
-	float frost = max(dust, fern * 0.8);
-	if (frost <= 0.0)
-		return rime;
-	float pool = ValueNoise(p * 4.3 + offset + 5.7);
-	float glaze = smoothstep(0.72, 0.8, pool) * smoothstep(0.35, 0.8, e);
-	float rim = (1.0 - smoothstep(0.0, 0.04, abs(pool - 0.72))) * smoothstep(0.35, 0.8, e);
-	float clearIce = glaze;
-	vec2 cell = floor(p * 13.0 + 300.0);
-	uint key = uint(cell.x) * 7919u + uint(cell.y) * 104729u + seed;
-	vec2 spot = (cell + 0.2 + 0.6 * vec2(HashUnit(key + 1u), HashUnit(key + 2u)) - 300.0) / 13.0;
-	float glintSize = max(0.01, pixel * 0.8);
-	float glint = step(0.85, HashUnit(key)) * exp(-dot(p - spot, p - spot) / (glintSize * glintSize)) * pow(0.5 + 0.5 * sin(time * 3.0 + HashUnit(key + 3u) * 40.0), 6.0) * dust * (1.0 - clearIce);
-	float thick = clamp(0.35 + 0.65 * e, 0.0, 1.0) * (0.75 + 0.5 * (n - 0.5));
-	float grain = mix(0.5, ValueNoise(p * 31.0 + offset * 2.3), detail);
-	rime.Coverage = mix(frost * mix(0.5, 0.96, thick), 0.72, clearIce);
-	rime.Shade = mix(0.86 + 0.2 * thick + 0.25 * (grain - 0.5) + 0.1 * rim, 0.8, clearIce);
-	rime.Roughness = mix(0.75 - 0.2 * thick, 0.05, clearIce);
-	rime.Glow = glow * (0.05 * dust + 0.35 * fern * (1.0 - dust) + 0.1 * rim) + glint * (0.5 + 0.6 * glow);
+	float deep = clamp(e, 0.0, 1.0);
+	float size = width * 0.85;
+	IcePlate plate = IcePlates(heading * run + 0.3 * bend, size, seed);
+	float sheet = e + 1.1 * (plate.Tone - 0.5) + 1.2 * (drift - 0.5);
+	float soft = max(pixel / size, 0.02);
+	float gap = 0.95 * (1.0 - smoothstep(-0.35, 0.75, sheet)) - 0.04;
+	float ice = smoothstep(gap, gap + soft * 1.5, plate.Border) * step(gap, 0.9);
+	vec2 speck = Rotate(p, 0.6) * 14.0 + bend * 5.0 + offset;
+	float grain = 0.6 * ValueNoise(speck) + 0.4 * ValueNoise(Rotate(speck, 0.9) * 2.3);
+	float dust = smoothstep(0.2, 0.75, grain) * smoothstep(0.42, 0.75, drift + 0.3 * smoothstep(-0.9, 0.1, e) - 0.22 * deep) * smoothstep(-0.65, 0.05, e);
+	float cover = max(ice, dust * 0.5);
+	if (cover <= 0.004)
+		return NoRime;
+	float slope = 1.0 - smoothstep(0.02, 0.3, plate.Border - max(gap, 0.0));
+	float facet = clamp(0.45 + 0.7 * plate.Tilt + 0.5 * (plate.Gleam - 0.5) + 0.25 * slope, 0.0, 1.0);
+	float cloud = smoothstep(0.35, 0.7, 0.6 * strand + 0.4 * broad);
+	float bright = clamp(0.55 * facet * facet + 0.2 * cloud, 0.0, 1.0);
+	float powder = dust * (0.15 + 0.3 * cloud);
+	vec2 cell = floor(p * 11.0 + 300.0);
+	uint key = Hash(uint(cell.x) * 7919u + uint(cell.y) * 104729u + seed);
+	vec2 spot = (cell + 0.2 + 0.6 * vec2(float((key >> 8) & 255u), float((key >> 16) & 255u)) / 255.0 - 300.0) / 11.0;
+	float spark = max(0.008, pixel * 0.7);
+	float glint = step(0.86, float(key & 255u) / 255.0) * exp(-dot(p - spot, p - spot) / (spark * spark)) * pow(0.5 + 0.5 * sin(time * 2.6 + float(key >> 24) * 0.16), 6.0) * cover;
+	Rime rime;
+	rime.Lean = (plate.Lean * (1.0 - slope) + plate.Outward * (0.6 * slope * slope)) * (1.0 - 0.7 * powder) * ice + (vec2(strand, gust) - 0.5) * 0.3;
+	rime.Coverage = max(ice * mix(0.74, 0.95, bright), dust * 0.34);
+	rime.Shade = mix(mix(RimeIce, RimeCloud, bright), RimeSnow * (0.72 + 0.4 * drift), mix(1.0, powder, ice));
+	rime.Roughness = mix(0.65, 0.2 + 0.25 * plate.Gleam + 0.3 * powder, ice);
+	rime.Glow = glow * (ice * (0.012 + 0.13 * facet * facet * cloud + 0.03 * bright) * (0.35 + 0.65 * deep) + 0.02 * dust) + glint * (0.35 + 0.5 * glow);
 	return rime;
 }
 
@@ -864,22 +989,40 @@ Rime FrostShape(vec2 uv, float radius, float pixel, float glow, uint seed, float
 {
 	vec2 p = uv * radius;
 	float r = length(p);
-	vec2 offset = vec2(float((seed >> 4) & 255u), float((seed >> 12) & 255u)) * 0.37;
-	float edge = radius * 0.5 * (0.75 + 0.45 * Fbm(p / max(r, 1e-4) * 1.8 + offset));
-	return RimeSurface(p, p * 4.0, edge - r, radius * 0.4, pixel, glow, seed, time);
+	return FrostGround(p, p / max(r, 1e-4), r, radius * 0.6, radius * 0.62 - r, radius * 0.34, pixel, glow, seed, time);
 }
 
 Rime FrostLaneShape(vec2 uv, vec2 extent, float pixel, float glow, uint seed, float time)
 {
+	const float far = 12.0;
 	vec2 p = uv * extent;
 	float run = max(extent.x - extent.y, 0.0);
 	vec2 anchored = vec2(p.x + run, p.y);
-	vec2 offset = vec2(float((seed >> 4) & 255u), float((seed >> 12) & 255u)) * 0.37;
-	float tail = smoothstep(0.0, 0.9, anchored.x);
-	float radius = extent.y * 0.5 * (0.72 + 0.4 * Fbm(vec2(anchored.x * 1.2, p.y * 2.0) + offset)) * mix(0.4, 1.0, tail);
+	float radius = extent.y * 0.52 * mix(0.4, 1.0, smoothstep(0.0, 0.9, anchored.x));
 	float d = SegmentDistance(p, vec2(-run, 0.0), vec2(run, 0.0));
 	float fresh = clamp(anchored.x / max(2.0 * run, 1e-3), 0.0, 1.0);
-	return RimeSurface(anchored, vec2(anchored.x * 5.0 + step(0.0, p.y) * 37.0, d * 2.2), radius - d, extent.y * 0.42, pixel, glow * mix(0.3, 1.0, fresh * fresh), seed, time);
+	vec2 heading = normalize(vec2(far, p.y + 0.35 * abs(p.y)));
+	return FrostGround(anchored, heading, anchored.x + far, far, radius - d, extent.y * 0.44, pixel, glow * mix(0.3, 1.0, fresh * fresh), seed, time);
+}
+
+const float FanNarrow = 0.35 / 1.3;
+
+Rime FrostFanShape(vec2 uv, vec2 extent, float pixel, vec4 params, uint seed, float time)
+{
+	vec2 p = uv * extent;
+	float pad = params.w;
+	float reach = 2.0 * (extent.x - pad);
+	float along = p.x + extent.x - pad;
+	float wide = extent.y - pad;
+	float front = clamp(params.x, 0.0, params.y) * reach;
+	float t = clamp(along / reach, 0.0, 1.0);
+	float apex = reach * FanNarrow / (1.0 - FanNarrow);
+	vec2 ray = vec2(max(along, -0.5 * apex) + apex, p.y);
+	float run = length(ray);
+	float flank = wide * mix(FanNarrow, 1.0, t) + 0.1 - abs(p.y);
+	float inside = min(flank, min(along + 0.1, front + 0.2 - along));
+	float wave = exp(-pow((along - front) / 0.5, 2.0)) * (1.0 - smoothstep(params.y + 0.02, params.y + 0.14, params.x));
+	return FrostGround(p, ray / max(run, 1e-3), run, apex + 0.6 * reach, inside, 0.42, pixel, params.z * (0.4 + 0.6 * t) + 1.4 * wave, seed, time);
 }
 
 vec2 CracksShape(vec2 uv, float pixel, float radius, float heat, uint seed)
@@ -1012,99 +1155,14 @@ CraterLook CraterShape(vec2 uv, float radius, float pixelWorld, float heat, uint
 	return look;
 }
 
-float NovaArm(vec2 p, float angle, float reach, float pixel, uint key)
-{
-	vec2 d = vec2(cos(angle), sin(angle));
-	float x = dot(p, d);
-	if (x < 0.0 || x > reach + 0.25)
-		return 0.0;
-	float y = dot(p, vec2(-d.y, d.x)) - CrackPath(x * 0.35, key, 0.2);
-	if (abs(y) > 0.4)
-		return 0.0;
-	float width = mix(0.034, 0.011, clamp(x / max(reach, 1e-3), 0.0, 1.0));
-	float vein = Line(abs(y), max(width, pixel * 0.5), pixel) * smoothstep(0.12, 0.4, x) * (1.0 - smoothstep(reach * 0.88, reach, x));
-	vec2 q = vec2(x, abs(y));
-	uint side = y > 0.0 ? 1u : 0u;
-	float spacing = 0.26;
-	float cell = floor(q.x / spacing);
-	for (int i = 0; i < 2; i++)
-	{
-		float k = cell - float(i);
-		if (k < 1.0)
-			break;
-		uint h = Hash(key * 131u + uint(k) * 7u + side);
-		float start = (k + 0.35 * float(h & 255u) / 255.0) * spacing;
-		float run = (0.12 + 0.22 * float((h >> 8) & 255u) / 255.0) * (1.0 - 0.6 * clamp(start / max(reach, 1e-3), 0.0, 1.0));
-		float tilt = 0.85 + 0.25 * float((h >> 16) & 255u) / 255.0;
-		vec2 tip = vec2(start, 0.0) + vec2(cos(tilt), sin(tilt)) * run;
-		float twig = Line(SegmentDistance(q, vec2(start, 0.0), tip), max(width * 0.6, pixel * 0.45), pixel);
-		vein = max(vein, twig * step(float(h >> 24) / 255.0, 0.82) * step(start, reach * 0.92));
-	}
-	return vein;
-}
-
-Rime NovaRime(vec2 p, float inside, float fringe, float pixel, float glow, uint seed, float time)
-{
-	Rime rime = Rime(0.0, 0.0, 1.0, 0.7);
-	if (inside < -fringe)
-		return rime;
-	vec2 offset = vec2(float(seed & 255u), float((seed >> 8) & 255u)) * 0.613;
-	float e = inside / fringe;
-	float n = ValueNoise(p * 1.9 + offset);
-	float powder = ValueNoise(p * 7.5 + offset * 1.7) * 0.65 + ValueNoise(p * 16.3 - offset) * 0.35;
-	float level = clamp(0.62 - 0.55 * e + (n - 0.5) * 0.5, 0.0, 1.2);
-	float soft = max(fwidth(powder), 0.015);
-	float dust = smoothstep(level - soft, level + soft, powder);
-	if (dust <= 0.0)
-		return rime;
-	float pool = ValueNoise(p * 4.3 + offset + 5.7);
-	float glaze = smoothstep(0.72, 0.8, pool) * smoothstep(0.35, 0.8, e);
-	float rim = (1.0 - smoothstep(0.0, 0.04, abs(pool - 0.72))) * smoothstep(0.35, 0.8, e);
-	vec2 cell = floor(p * 13.0 + 300.0);
-	uint key = Hash(uint(cell.x) * 7919u + uint(cell.y) * 104729u + seed);
-	vec2 spot = (cell + 0.2 + 0.6 * vec2(float((key >> 8) & 255u), float((key >> 16) & 255u)) / 255.0 - 300.0) / 13.0;
-	float glintSize = max(0.01, pixel * 0.8);
-	float glint = step(0.85, float(key & 255u) / 255.0) * exp(-dot(p - spot, p - spot) / (glintSize * glintSize)) * pow(0.5 + 0.5 * sin(time * 3.0 + float(key >> 24) * 0.16), 6.0) * dust * (1.0 - glaze);
-	float thick = clamp(0.35 + 0.65 * e, 0.0, 1.0) * (0.75 + 0.5 * (n - 0.5));
-	rime.Coverage = mix(dust * mix(0.5, 0.96, thick), 0.72, glaze);
-	rime.Shade = mix(0.86 + 0.2 * thick + 0.1 * rim, 0.8, glaze);
-	rime.Roughness = mix(0.75 - 0.2 * thick, 0.05, glaze);
-	rime.Glow = glow * (0.05 * dust + 0.1 * rim) + glint * (0.5 + 0.6 * glow);
-	return rime;
-}
-
 Rime NovaShape(vec2 uv, float extent, float pixel, float glow, float front, float crack, float frost, uint seed, float time)
 {
 	vec2 p = uv * extent;
-	float radius = frost / 0.62;
-	float edge = 1.2 * (1.0 - front);
 	float r = length(p);
-	if (r > radius * (0.71 * front + 0.17))
-		return Rime(0.0, 0.0, 1.0, 0.7);
-	vec2 offset = vec2(float((seed >> 4) & 255u), float((seed >> 12) & 255u)) * 0.37;
-	vec2 heading = p / max(r, 1e-4);
-	float reach = radius * 0.62 * front * (0.86 + 0.28 * (ValueNoise(heading * 1.8 + offset) * 0.65 + ValueNoise(heading * 3.7 + offset + 17.1) * 0.35));
-	Rime rime = NovaRime(p, reach - r, radius * 0.16, pixel, glow * 0.5, seed, time);
-	float count = 12.0 + float(seed % 4u);
-	float spin = float((seed >> 8) & 255u) / 255.0 * Tau / count;
-	float turn = (atan(p.y, p.x) - spin) / Tau * count;
-	float nearest = floor(turn);
-	float veins = 0.0;
-	for (int i = 0; i < 2; i++)
-	{
-		float k = i == 0 ? nearest : nearest + (fract(turn) < 0.5 ? -1.0 : 1.0);
-		uint key = uint(mod(k, count)) + seed * 31u;
-		veins = max(veins, NovaArm(p, (k + 0.5) / count * Tau + spin, reach * 0.97, pixel, key));
-	}
-	veins *= 1.0 - smoothstep(reach - radius * 0.04, reach + radius * 0.02, r);
-	float band = exp(-pow((r - reach) / (radius * 0.05), 2.0)) * edge * step(0.02, front);
-	float split = 0.0;
-	if (crack > 0.0)
-		split = CracksShape(p / max(reach * 1.05, 1e-3), pixel / max(reach, 1e-3), reach, 1.0, seed * 7u + 3u).y / 0.7 * crack;
-	rime.Coverage = max(max(rime.Coverage, veins * 0.95 * step(0.0, reach - r + radius * 0.02)), split * 0.9);
-	rime.Shade = mix(rime.Shade, 1.12, veins * 0.6) * (1.0 - 0.45 * split);
-	rime.Glow += glow * veins * 0.7 + band * (0.6 + 0.4 * ValueNoise(p * 6.0 + offset)) + glow * split * 0.5;
-	return rime;
+	float reach = frost * front;
+	float edge = exp(-pow((r - reach) / (frost * 0.12), 2.0)) * (1.0 - front) * step(0.02, front);
+	float hot = exp(-pow((r / frost - 0.5) / 0.26, 2.0));
+	return FrostGround(p, p / max(r, 1e-4), r, frost * 0.62, reach * 1.02 - r, frost * 0.22 * (0.35 + 0.65 * front), pixel, glow * (0.7 + 0.6 * hot) + crack * 0.5 * hot + 2.0 * edge, seed, time);
 }
 
 float VoidSpiral(vec2 p, float r, float angle, float count, float twist, float spin, float jitter, float width, float pixel, vec2 offset, float time, bool varied, out float flow)

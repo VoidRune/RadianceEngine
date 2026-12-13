@@ -25,6 +25,7 @@ namespace Game
 		MapKind Map = MapKind::Hub;
 		MatchRules Rules;
 		RunRules Run;
+		ShoreStep Shore = ShoreStep::Walk;
 		uint32_t MaxPlayers = Game::MaxPlayers;
 		bool LagCompensation = true;
 	};
@@ -84,8 +85,10 @@ namespace Game
 			uint32_t Kills = 0;
 			uint32_t Deaths = 0;
 			bool Host = false;
+			AbilityId Basic = DefaultBasic;
 			BrawlSpells Spells = DefaultBrawlSpells;
 			SnapshotEncoder Encoder;
+			PathMask Path = 0;
 			uint8_t Honors = 0;
 			Cosmetics Style;
 			AchievementMask Awarded = 0;

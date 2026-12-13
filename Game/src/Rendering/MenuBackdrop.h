@@ -76,7 +76,7 @@ namespace Game
 	class MenuBackdrop
 	{
 	public:
-		MenuBackdrop(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format targetFormat);
+		MenuBackdrop(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format targetFormat, uint32_t grainWidth = 0);
 		~MenuBackdrop();
 		MenuBackdrop(const MenuBackdrop&) = delete;
 		MenuBackdrop& operator=(const MenuBackdrop&) = delete;
@@ -136,6 +136,7 @@ namespace Game
 			glm::vec4 Wave;
 			glm::vec4 Attract;
 			glm::vec4 Wave2;
+			glm::vec4 Grains2;
 		};
 
 		struct Camera
@@ -172,12 +173,14 @@ namespace Game
 		};
 
 		static constexpr Rdn::Format HdrFormat = Rdn::Format::R16G16B16A16_Sfloat;
-		static constexpr Rdn::Format LightFormat = Rdn::Format::R8G8B8A8_Unorm;
+		static constexpr Rdn::Format LightFormat = Rdn::Format::R16G16B16A16_Sfloat;
 		static constexpr Rdn::Format DepthFormat = Rdn::Format::D32_Sfloat;
+		static constexpr float MinScale = 0.6f;
 
 		Rdn::Pipeline* CreatePipeline(const char* vertex, const char* fragment, std::vector<Rdn::Format> formats, Rdn::BlendMode blend, Rdn::Format depth = Rdn::Format::Undefined, Rdn::CompareOperation compare = Rdn::CompareOperation::Less);
 		Rdn::ComputePipeline* CreateCompute(const char* path);
 		void CreateHistory(Rdn::Extent2D size);
+		void CreateLightHistory(Rdn::Extent2D size);
 		Camera MakeCamera(float aspect, bool rest = false) const;
 		std::optional<Hit> RestHit(glm::vec2 screen) const { return ScreenHit(MakeCamera(m_Aspect, true), screen); }
 		std::optional<Hit> ScreenHit(const Camera& camera, glm::vec2 screen) const;
@@ -227,6 +230,8 @@ namespace Game
 		Rdn::Pipeline* m_BloomUp = nullptr;
 		Rdn::Pipeline* m_Composite = nullptr;
 		Rdn::Pipeline* m_LightPass = nullptr;
+		Rdn::Pipeline* m_LightBlur = nullptr;
+		Rdn::Pipeline* m_LightResolve = nullptr;
 		Rdn::Pipeline* m_Veil = nullptr;
 
 		std::unique_ptr<Rdn::Sampler> m_Linear;
@@ -250,10 +255,18 @@ namespace Game
 		std::array<std::unique_ptr<Rdn::GpuImage>, 2> m_History;
 		Rdn::Extent2D m_HistorySize{};
 		uint32_t m_HistoryIndex = 0;
+		std::array<std::unique_ptr<Rdn::GpuImage>, 2> m_LightHistory;
+		Rdn::Extent2D m_LightHistorySize{};
+		uint32_t m_LightIndex = 0;
+		bool m_LightValid = false;
 		bool m_Ready = false;
 
 		uint32_t m_GrainWidth = 1024;
+		float m_GrainRadius = 1.0f;
 		float m_Scale = 1.0f;
+		float m_MaxScale = 1.0f;
+		float m_OverTime = 0.0f;
+		float m_UnderTime = 0.0f;
 		int m_Tier = 2;
 		bool m_TierLocked = false;
 		float m_GovernTime = 0.0f;

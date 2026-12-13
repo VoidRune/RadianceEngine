@@ -363,7 +363,7 @@ namespace Game
 		m_Width = map.GetWidth();
 		m_Height = map.GetHeight();
 		m_Lookup.assign(size_t(m_Width) * size_t(m_Height), -1);
-		m_Frozen = level.Kind == MapKind::FrozenLake;
+		m_Frozen = IsFrostMap(level.Kind);
 		const Vec2 center = { float(m_Width) * 0.5f, float(m_Height) * 0.5f };
 		const auto surface = [&](Vec2 position, float jitter)
 		{
@@ -895,23 +895,23 @@ namespace Game
 		m_Forge.Clear();
 		if (level.Kind == MapKind::Caldera)
 			m_Forge.Build(renderer, level);
-		m_LiquidLevel = level.Kind == MapKind::FrozenLake ? LakeWaterLine : level.Kind == MapKind::Caldera ? ForgePitSurface : LavaSurface;
+		m_LiquidLevel = IsFrostMap(level.Kind) ? LakeWaterLine : level.Kind == MapKind::Caldera ? ForgePitSurface : LavaSurface;
 		m_Lake.Clear();
-		if (level.Kind == MapKind::FrozenLake)
+		if (IsFrostMap(level.Kind))
 			m_Lake.Build(renderer, level);
-		renderer.SetFrozenLiquid(level.Kind == MapKind::FrozenLake);
+		renderer.SetFrozenLiquid(IsFrostMap(level.Kind));
 		m_Portals.Build(renderer, level);
 		m_Trees.Build(renderer, level);
 		m_Ember.Build(renderer, level);
 		renderer.SetGrassField(m_Scene.Grass);
 		const TileMap& map = level.Map;
 		m_LavaRuns.clear();
-		m_LavaHaze = level.Kind != MapKind::FrozenLake;
-		if (level.Kind == MapKind::FrozenLake)
+		m_LavaHaze = !IsFrostMap(level.Kind);
+		if (IsFrostMap(level.Kind))
 			m_LavaRuns.push_back({ -60.0f, -60.0f, float(map.GetWidth()) + 60.0f, float(map.GetHeight()) + 60.0f });
 		else if (level.Kind == MapKind::Caldera)
 			m_LavaRuns.push_back({ -30.0f, -30.0f, float(map.GetWidth()) + 30.0f, float(map.GetHeight()) + 30.0f });
-		for (int32_t y = 0; y < map.GetHeight() && !level.Skyborne && level.Kind != MapKind::FrozenLake && level.Kind != MapKind::Caldera; y++)
+		for (int32_t y = 0; y < map.GetHeight() && !level.Skyborne && !IsFrostMap(level.Kind) && level.Kind != MapKind::Caldera; y++)
 		{
 			int32_t start = -1;
 			for (int32_t x = 0; x <= map.GetWidth(); x++)

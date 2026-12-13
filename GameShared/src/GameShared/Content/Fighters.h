@@ -31,11 +31,18 @@ namespace Game
 		float Ring = 0.0f;
 		float Interval = 0.0f;
 		bool Track = false;
+		float Charge = 0.0f;
+		float Reach = 1.0f;
+		float ShotSpeed = 1.0f;
+		float Area = 1.0f;
+		float Exposed = 0.0f;
+		uint8_t Rows = 0;
 	};
 
 	inline constexpr uint8_t RoarRank = 9;
 	inline constexpr FighterMove ChampionRoar = { .Ability = AbilityId::ObeliskPulse, .MaxRange = 99.0f, .Windup = 1.3f, .Recovery = 0.7f, .Turn = 0.0f, .PushScale = 1.6f, .Opener = false, .AtSelf = true, .Rank = RoarRank };
-	inline constexpr uint32_t FighterMoveSlots = 8;
+	inline constexpr uint8_t HeartRank = 10;
+	inline constexpr uint32_t FighterMoveSlots = 10;
 
 	struct FighterKit
 	{
@@ -65,6 +72,9 @@ namespace Game
 		float MirrorClosed = 0.0f;
 		float Aura = 0.0f;
 		bool Rooted = false;
+		float Break = 3.0f;
+		float BlinkChance = 0.7f;
+		bool BlinkOnHit = true;
 	};
 
 	inline constexpr FighterKit FighterKits[] = {
@@ -206,6 +216,101 @@ namespace Game
 			.Aura = 7.0f,
 			.Rooted = true,
 		},
+		{
+			.Kind = EntityKind::IceDuelist,
+			.Moves = { {
+				{ .Ability = AbilityId::DuelistSlash, .MaxRange = 2.5f, .Windup = 0.65f, .Recovery = 0.15f, .Cooldown = 3.4f, .Lunge = 0.8f, .Turn = 2.4f, .Next = 1 },
+				{ .Ability = AbilityId::DuelistThrust, .MaxRange = 3.6f, .Windup = 0.55f, .Recovery = 1.0f, .Lunge = 1.4f, .Turn = 1.8f, .Lock = 0.35f, .Opener = false },
+				{ .Ability = AbilityId::GlacialEruption, .MaxRange = 2.6f, .Windup = 0.6f, .Recovery = 0.7f, .Cooldown = 7.0f, .Damage = 11, .Turn = 0.0f, .PushScale = 0.9f, .Channel = true, .AtSelf = true },
+				{ .Ability = AbilityId::DuelistLunge, .MinRange = 3.8f, .MaxRange = 7.0f, .Windup = 0.85f, .Recovery = 0.9f, .Cooldown = 6.5f, .Lunge = 4.0f, .LungeSpeed = 13.0f, .Turn = 1.6f, .Lock = 0.4f },
+				{ .Ability = AbilityId::FrostSpear, .MinRange = 5.0f, .MaxRange = 11.0f, .Windup = 1.0f, .Recovery = 0.4f, .Cooldown = 8.0f, .Damage = 5, .Lead = 0.9f, .Turn = 3.0f, .PushScale = 0.6f, .Channel = true, .Rank = 1, .Charge = 0.4f, .Reach = 1.9f, .ShotSpeed = 0.62f },
+				{ .Ability = AbilityId::GlacialEruption, .MaxRange = 3.0f, .Windup = 0.8f, .Recovery = 0.8f, .Cooldown = 9.0f, .Damage = 9, .Turn = 0.0f, .PushScale = 0.8f, .Channel = true, .AtSelf = true, .Rank = 2, .Repeat = 2, .Interval = 0.45f },
+				ChampionRoar,
+			} },
+			.MoveCount = 7,
+			.Range = 2.2f,
+			.RangeSlack = 0.6f,
+			.GuardSpeed = 0.6f,
+			.Reaction = 0.24f,
+			.DodgeChance = 0.25f,
+			.DodgeCooldown = 4.0f,
+			.DodgeDistance = 2.6f,
+			.Guard = 130.0f,
+			.GuardRegen = 30.0f,
+			.Poise = 170.0f,
+			.Pause = 0.55f,
+		},
+		{
+			.Kind = EntityKind::RimeArcher,
+			.Moves = { {
+				{ .Ability = AbilityId::FrostSpear, .MinRange = 3.0f, .MaxRange = 12.0f, .Windup = 0.75f, .Recovery = 0.3f, .Cooldown = 2.4f, .Damage = 6, .Lead = 1.0f, .Turn = 3.5f, .Charge = 0.2f, .Reach = 2.35f, .ShotSpeed = 0.6f },
+				{ .Ability = AbilityId::FrostSpear, .MinRange = 5.0f, .MaxRange = 14.0f, .Windup = 1.35f, .Recovery = 0.6f, .Cooldown = 7.5f, .Damage = 5, .Lead = 0.9f, .Turn = 2.2f, .Lock = 0.45f, .PushScale = 0.7f, .Channel = true, .Charge = 1.0f, .Reach = 1.9f, .ShotSpeed = 0.6f },
+				{ .Ability = AbilityId::GlacialEruption, .MaxRange = 2.6f, .Windup = 0.45f, .Recovery = 0.2f, .Cooldown = 8.0f, .Damage = 9, .Turn = 0.0f, .PushScale = 1.0f, .Channel = true, .AtSelf = true, .BlinkAfter = true },
+				{ .Ability = AbilityId::FrostSpear, .MinRange = 3.0f, .MaxRange = 12.0f, .Windup = 0.9f, .Recovery = 0.5f, .Cooldown = 9.0f, .Damage = 4, .Lead = 0.8f, .Turn = 2.5f, .Rank = 1, .Repeat = 3, .Spread = 0.28f, .Charge = 0.2f, .Reach = 2.35f, .ShotSpeed = 0.6f },
+				{ .Ability = AbilityId::FrostSpear, .MinRange = 4.0f, .MaxRange = 14.0f, .Windup = 1.1f, .Recovery = 0.6f, .Cooldown = 12.0f, .Damage = 4, .Lead = 0.8f, .Turn = 2.5f, .PushScale = 0.6f, .Channel = true, .Rank = 2, .Repeat = 3, .Interval = 0.35f, .Track = true, .Charge = 1.0f, .Reach = 1.9f, .ShotSpeed = 0.6f },
+				ChampionRoar,
+			} },
+			.MoveCount = 6,
+			.Range = 8.0f,
+			.RangeSlack = 1.5f,
+			.Retreat = 5.0f,
+			.Reaction = 0.26f,
+			.AimError = 0.05f,
+			.DodgeChance = 0.3f,
+			.DodgeCooldown = 3.2f,
+			.DodgeDistance = 3.4f,
+			.Poise = 90.0f,
+			.BlinkCooldown = 7.0f,
+			.BlinkDistance = 5.5f,
+			.Pause = 0.75f,
+		},
+		{
+			.Kind = EntityKind::Veyra,
+			.Moves = { {
+				{ .Ability = AbilityId::FrostSpear, .MinRange = 2.5f, .MaxRange = 13.0f, .Windup = 0.55f, .Recovery = 0.25f, .Cooldown = 1.6f, .Damage = 6, .Lead = 1.0f, .Turn = 4.0f, .Charge = 0.3f, .Reach = 2.2f, .ShotSpeed = 0.75f },
+				{ .Ability = AbilityId::FrostSpear, .MinRange = 4.0f, .MaxRange = 14.0f, .Windup = 1.15f, .Recovery = 0.45f, .Cooldown = 6.0f, .Damage = 6, .Lead = 0.9f, .Turn = 2.6f, .Lock = 0.4f, .PushScale = 0.7f, .Channel = true, .Charge = 1.0f, .Reach = 1.9f, .ShotSpeed = 0.7f },
+				{ .Ability = AbilityId::GlacialEruption, .MaxRange = 3.0f, .Windup = 0.45f, .Recovery = 0.15f, .Cooldown = 6.0f, .Damage = 12, .Turn = 0.0f, .PushScale = 1.0f, .Channel = true, .AtSelf = true, .BlinkAfter = true },
+				{ .Ability = AbilityId::CrystalRain, .MinRange = 2.0f, .MaxRange = 14.0f, .Windup = 0.6f, .Recovery = 0.3f, .Cooldown = 7.0f, .Damage = 10, .Turn = 4.0f, .PushScale = 0.5f, .Channel = true, .Repeat = 4, .Ring = 2.1f, .Interval = 0.15f },
+				{ .Ability = AbilityId::FrostSpear, .MinRange = 2.5f, .MaxRange = 12.0f, .Windup = 0.7f, .Recovery = 0.4f, .Cooldown = 7.0f, .Damage = 5, .Lead = 0.8f, .Turn = 3.0f, .Rank = 1, .Repeat = 3, .Spread = 0.3f, .Charge = 0.3f, .Reach = 2.2f, .ShotSpeed = 0.75f },
+				{ .Ability = AbilityId::CrystalRain, .MaxRange = 14.0f, .Windup = 0.8f, .Recovery = 0.5f, .Cooldown = 11.0f, .Damage = 10, .Turn = 4.0f, .PushScale = 0.5f, .Channel = true, .Rank = 2, .Repeat = 8, .Ring = 3.2f, .Interval = 0.1f, .Exposed = 1.5f },
+				{ .Ability = AbilityId::FrostSpear, .MinRange = 4.0f, .MaxRange = 14.0f, .Windup = 1.0f, .Recovery = 0.6f, .Cooldown = 10.0f, .Damage = 5, .Lead = 0.8f, .Turn = 2.6f, .PushScale = 0.6f, .Channel = true, .Rank = 2, .Repeat = 3, .Interval = 0.4f, .Track = true, .Charge = 1.0f, .Reach = 1.9f, .ShotSpeed = 0.7f },
+				{ .Ability = AbilityId::GlacialEruption, .MaxRange = 99.0f, .Windup = 6.0f, .Recovery = 0.6f, .Damage = 28, .Turn = 0.0f, .PushScale = 1.4f, .Opener = false, .AtSelf = true, .Rank = HeartRank, .Area = 2.5f, .Exposed = 2.5f },
+				{ .Ability = AbilityId::CrystalRain, .MinRange = 3.0f, .MaxRange = 13.0f, .Windup = 0.9f, .Recovery = 0.5f, .Cooldown = 12.0f, .Damage = 10, .Turn = 3.0f, .PushScale = 0.5f, .Channel = true, .Rank = 1, .Repeat = 8, .Ring = 1.7f, .Interval = 0.32f, .Exposed = 1.8f, .Rows = 6 },
+			} },
+			.MoveCount = 9,
+			.Range = 7.5f,
+			.RangeSlack = 2.0f,
+			.Retreat = 3.2f,
+			.Reaction = 0.2f,
+			.AimError = 0.03f,
+			.DodgeChance = 0.3f,
+			.DodgeCooldown = 2.6f,
+			.DodgeDistance = 3.4f,
+			.Poise = 220.0f,
+			.BlinkCooldown = 5.0f,
+			.BlinkDistance = 6.0f,
+			.Pause = 0.45f,
+			.Break = 3.5f,
+			.BlinkChance = 0.35f,
+			.BlinkOnHit = false,
+		},
+		{
+			.Kind = EntityKind::Apprentice,
+			.Moves = { {
+				{ .Ability = AbilityId::EmberBolt, .MaxRange = 11.0f, .Windup = 0.75f, .Recovery = 0.35f, .Cooldown = 1.6f, .Damage = 6, .Lead = 0.3f, .Turn = 3.0f, .Lock = 0.3f, .PushScale = 0.12f, .Reach = 1.8f, .ShotSpeed = 0.65f },
+				{ .Ability = AbilityId::EmberBolt, .MinRange = 2.0f, .MaxRange = 11.0f, .Windup = 1.1f, .Recovery = 0.7f, .Cooldown = 7.5f, .Damage = 5, .Turn = 2.6f, .Lock = 0.3f, .PushScale = 0.12f, .Channel = true, .Repeat = 3, .Interval = 0.32f, .Track = true, .Reach = 1.8f, .ShotSpeed = 0.65f },
+			} },
+			.MoveCount = 2,
+			.Range = 6.0f,
+			.RangeSlack = 1.5f,
+			.Retreat = 2.6f,
+			.Reaction = 0.35f,
+			.AimError = 0.05f,
+			.DodgeChance = 0.25f,
+			.DodgeCooldown = 3.5f,
+			.Poise = 0.0f,
+			.Pause = 0.8f,
+		},
 	};
 
 	struct ChampionDef
@@ -222,6 +327,8 @@ namespace Game
 		{ EntityKind::GeodeBrute, "Geode Colossus", 1 },
 		{ EntityKind::MirrorMoth, "Mirror Queen", 2 },
 		{ EntityKind::LensWisp, "The Great Lens", 2 },
+		{ EntityKind::IceDuelist, "Rimeblade, Veyra's Sworn", 1 },
+		{ EntityKind::RimeArcher, "Winterfletch", 1 },
 	};
 
 	inline const ChampionDef* FindChampion(EntityKind kind)
@@ -233,6 +340,7 @@ namespace Game
 	}
 
 	inline constexpr float ChampionHealth = 5.5f;
+	inline constexpr float ChampionArcherHealth = 4.0f;
 	inline constexpr float ChampionDamage = 1.15f;
 	inline constexpr float ChampionSize = 1.45f;
 	inline constexpr float ChampionPoise = 3.0f;
@@ -244,9 +352,21 @@ namespace Game
 	inline constexpr float VeteranCooldown = 0.85f;
 	inline constexpr float RoarGrace = 0.3f;
 	inline constexpr uint32_t RoarCrawlers = 3;
+	inline constexpr float VeyraProbeHealth = 4.0f;
+	inline constexpr float VeyraFinalHealth = 10.0f;
+
+	inline float ChampionHealthOf(EntityKind kind)
+	{
+		return kind == EntityKind::RimeArcher || kind == EntityKind::ShardArcher ? ChampionArcherHealth : ChampionHealth;
+	}
+	inline constexpr float VeyraWithdraw = 0.5f;
+	inline constexpr float VeyraStillSeconds = 2.2f;
+	inline constexpr float VeyraStillRadius = 1.2f;
+	inline constexpr int32_t VeyraStillDamage = 12;
 
 	inline constexpr float EnemyPushScale = 0.55f;
 	inline constexpr float EnemyPushFriction = 4.0f;
+	inline constexpr float WallSlamSpeed = 5.0f;
 	inline constexpr float EnemyMaxPush = 24.0f;
 	inline constexpr float EnemyPushStop = 0.3f;
 	inline constexpr float EnemyPushInterrupt = 7.0f;
@@ -270,9 +390,14 @@ namespace Game
 		case EntityKind::AmethystCrawler:
 			return 4.0f;
 		case EntityKind::CrystalDuelist:
+		case EntityKind::IceDuelist:
 			return 1.6f;
 		case EntityKind::ShardArcher:
+		case EntityKind::RimeArcher:
 			return 1.2f;
+		case EntityKind::Veyra:
+		case EntityKind::Apprentice:
+			return 1.5f;
 		case EntityKind::PrismMage:
 			return 1.3f;
 		case EntityKind::GeodeBrute:
@@ -340,14 +465,20 @@ namespace Game
 	inline constexpr float ReflectiveOpen = 2.0f;
 	inline constexpr float ReflectiveClosed = 5.0f;
 
-	inline constexpr float FighterStaggerSeconds = 1.5f;
 	inline constexpr float FighterGuardBreakStagger = 0.9f;
 	inline constexpr float FighterStaggerDamage = 1.25f;
-	inline constexpr float FighterPoiseDecay = 55.0f;
-	inline constexpr float FighterPoiseIdle = 2.0f;
+	inline constexpr float FighterPoiseDecay = 0.12f;
+	inline constexpr float FighterPoiseIdle = 3.0f;
 	inline constexpr float FighterHeavyHit = 60.0f;
 	inline constexpr float FighterHeavyPoise = 1.5f;
 	inline constexpr float FighterChillPoise = 25.0f;
+	inline constexpr float FighterBreakGrowth = 1.35f;
+	inline constexpr float ExposedPoise = 2.0f;
+	inline constexpr float HeartShell = 0.1f;
+	inline constexpr float HeartBreak = 4.5f;
+	inline constexpr float AvalancheStart = 1.5f;
+	inline constexpr float AvalancheStep = 2.2f;
+	inline constexpr uint32_t AvalancheGap = 3;
 	inline constexpr float FighterInterruptRecovery = 0.7f;
 	inline constexpr float FighterBlinkDelay = 0.15f;
 	inline constexpr float FighterThreatWindow = 0.6f;
@@ -379,6 +510,15 @@ namespace Game
 		if (const FighterKit* kit = FindFighterKit(kind))
 			for (uint32_t i = 0; i < kit->MoveCount; i++)
 				if (kit->Moves[i].Rank == RoarRank)
+					return int32_t(i);
+		return -1;
+	}
+
+	inline int32_t FindHeartMove(EntityKind kind)
+	{
+		if (const FighterKit* kit = FindFighterKit(kind))
+			for (uint32_t i = 0; i < kit->MoveCount; i++)
+				if (kit->Moves[i].Rank == HeartRank)
 					return int32_t(i);
 		return -1;
 	}

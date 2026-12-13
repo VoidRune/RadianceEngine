@@ -144,6 +144,14 @@ namespace Game
 		MenuShock,
 		MenuRise,
 		MenuFall,
+		EclipseForm,
+		EclipseArc,
+		EclipseRiseShort,
+		EclipseRiseMid,
+		EclipseRiseLong,
+		EclipseBurst,
+		EclipseCore,
+		EclipseBreak,
 		Count,
 	};
 

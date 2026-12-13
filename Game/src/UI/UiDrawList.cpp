@@ -220,6 +220,24 @@ namespace Game
 		primitive.Info.y = region.Texture;
 	}
 
+	bool UiDrawList::Art(const UiImageRegion* art, const UiRect& rect, const ArtStyle& style)
+	{
+		constexpr float MinimumSide = 20.0f;
+		if (!art || !art->Valid || std::min(rect.W, rect.H) < MinimumSide)
+			return false;
+		const float side = std::min(rect.W, rect.H);
+		const float margin = side * (style.Tier >= ArtTier::Legendary ? 0.22f : style.Tier != ArtTier::None ? 0.1f : 0.02f);
+		UiPrimitive& primitive = Add(UiMode::Art, rect.Center(), glm::vec2(side * 0.5f + margin));
+		primitive.Uv = glm::vec4(art->UvMin, art->UvMax);
+		primitive.Shape = glm::vec4(float(style.Mask), style.Chamfer, margin, 0.0f);
+		primitive.Params = glm::vec4(style.Saturation, style.Brightness, style.Hover, std::fmod(std::abs(style.Seed), 1.0f));
+		const glm::vec2 mouse = style.Mouse.x < -1e3f ? glm::vec2(0.0f) : glm::clamp((style.Mouse - rect.Center()) / (side * 0.5f), glm::vec2(-1.5f), glm::vec2(1.5f));
+		primitive.Colors = glm::uvec4(PackColor(style.Tint), PackColor(style.Accent), glm::floatBitsToUint(mouse.x), glm::floatBitsToUint(mouse.y));
+		primitive.Info.y = art->Texture;
+		primitive.Info.z = uint32_t(style.Tier);
+		return true;
+	}
+
 	float UiDrawList::LineHeight(const TextStyle& style) const
 	{
 		const FontFace& font = m_Assets->GetFont(style.Font);

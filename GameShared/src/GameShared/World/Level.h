@@ -29,6 +29,10 @@ namespace Game
 		HollowRoom,
 		QuarryRoom,
 		TerraceRoom,
+		FrostShore,
+		RimeGorge,
+		BlackIce,
+		WakingShore,
 		Count,
 	};
 
@@ -41,7 +45,7 @@ namespace Game
 	};
 
 	inline constexpr MapDef Maps[] = {
-		{ MapKind::Hub, "Sun's Cradle", "The floating island between battles, with the Caldera Gate, the Shard Rift, chess, and the training grounds with the spellbook and practice dummies.", 2 },
+		{ MapKind::Hub, "Sun's Cradle", "The floating island between battles, with the gate to the master trials and Spellbrawl, the spellbook, the Path, practice dummies and chess.", 2 },
 		{ MapKind::Caldera, "Molten Heart", "The Forge of the Titans: an iron mold plate chained above a molten pit. The titan's crucible pours molten metal down a sword-shaped trench, and late in the round the forge floods the plate from the edge inward.", 5 },
 		{ MapKind::FrozenLake, "Frozen Lake", "A long frozen lake in a snowy valley. Shoves slide far on the ice, ice pillars bounce you back, and the thin ice gives way into freezing water around the shores and the air holes.", 6 },
 		{ MapKind::SkyRuins, "Sky Observatory", "The domed observatory of a vanished sky civilization, high above the clouds. There is no lava, only a long fall: a hole gapes in the middle of its star-chart floor, and the old core's burning field closes in around it.", 7 },
@@ -52,6 +56,10 @@ namespace Game
 		{ MapKind::HollowRoom, "Oakwood Glade", "A small glade of grass, oaks and still water deep in the hollow.", 12 },
 		{ MapKind::QuarryRoom, "Quarry Cut", "A tight cut in the old quarry, between rock knolls and crystal spires.", 13 },
 		{ MapKind::TerraceRoom, "Terrace Court", "A broken court of the glass terrace, with reflecting pools and fallen columns.", 14 },
+		{ MapKind::FrostShore, "Frozen Shore", "The edge of Veyra's lake: snowfields on thick ice, an old pier and the braziers of a fishing camp.", 15 },
+		{ MapKind::RimeGorge, "Rime Gorge", "Deeper in: rock ridges split the ice floe into narrow passes.", 16 },
+		{ MapKind::BlackIce, "Black Ice", "The heart of the lake: clear black ice over the abyss, open air holes and the old leviathan's grave.", 17 },
+		{ MapKind::WakingShore, "The Waking Shore", "Five small islands in the first light, where the Warden teaches every new mage to stand, roll, strike and shield.", 18 },
 	};
 	static_assert(std::size(Maps) == size_t(MapKind::Count));
 
@@ -73,9 +81,19 @@ namespace Game
 		return kind == MapKind::HollowRoom || kind == MapKind::QuarryRoom || kind == MapKind::TerraceRoom;
 	}
 
+	inline bool IsFrostRoom(MapKind kind)
+	{
+		return kind == MapKind::FrostShore || kind == MapKind::RimeGorge || kind == MapKind::BlackIce;
+	}
+
+	inline bool IsFrostMap(MapKind kind)
+	{
+		return kind == MapKind::FrozenLake || IsFrostRoom(kind);
+	}
+
 	inline bool IsShardfallMap(MapKind kind)
 	{
-		return kind == MapKind::ProvingHollow || kind == MapKind::CrystalQuarry || kind == MapKind::GlassTerrace || IsRoomMap(kind);
+		return kind == MapKind::ProvingHollow || kind == MapKind::CrystalQuarry || kind == MapKind::GlassTerrace || IsRoomMap(kind) || IsFrostRoom(kind);
 	}
 
 	enum class StationKind : uint8_t
@@ -84,7 +102,7 @@ namespace Game
 		CalderaGate,
 		WishingVoid,
 		Chess,
-		ShardRift,
+		Path,
 		Count,
 	};
 
@@ -93,14 +111,16 @@ namespace Game
 		StationKind Id = StationKind::Spellbook;
 		const char* Name = "";
 		const char* Action = "";
+		const char* Purpose = "";
+		bool Main = false;
 	};
 
 	inline constexpr StationDef Stations[] = {
-		{ StationKind::Spellbook, "Spellbook", "choose your spells" },
-		{ StationKind::CalderaGate, "Caldera Gate", "start a Spellbrawl" },
-		{ StationKind::WishingVoid, "Wishing Void", "toss a wish into the void" },
-		{ StationKind::Chess, "Chess Table", "play chess" },
-		{ StationKind::ShardRift, "Shard Rift", "begin a Shardfall run" },
+		{ StationKind::Spellbook, "Spellbook", "choose your spells", "Choose your spells", true },
+		{ StationKind::CalderaGate, "The Gate", "pick a master trial or a Spellbrawl", "Play: master trials and Spellbrawl", true },
+		{ StationKind::WishingVoid, "Wishing Void", "toss a wish into the void", "Toss a wish into the void" },
+		{ StationKind::Chess, "Chess Table", "play chess", "Play chess" },
+		{ StationKind::Path, "The Path", "shape your talents for trials", "Talent tree for master trials", true },
 	};
 	static_assert(std::size(Stations) == size_t(StationKind::Count));
 
@@ -437,8 +457,12 @@ namespace Game
 		std::vector<uint32_t> BucketShapes;
 		std::vector<uint32_t> ShapeProps;
 		std::vector<uint8_t> Sunk;
+		std::vector<std::vector<TileCoord>> Spans;
+		std::vector<uint32_t> SpanShapes;
+		uint8_t OpenSpans = 0;
 
 		void Finalize();
+		void SetOpenSpans(uint8_t mask);
 		const Portal* FindPortal(uint32_t index) const { return index < Portals.size() ? &Portals[index] : nullptr; }
 		const Station* FindStation(StationKind kind) const
 		{
@@ -492,4 +516,6 @@ namespace Game
 	Level BuildCrystalQuarryLevel(uint32_t seed);
 	Level BuildGlassTerraceLevel(uint32_t seed);
 	Level BuildShardRoomLevel(MapKind kind, uint32_t seed);
+	Level BuildFrostRoomLevel(MapKind kind, uint32_t seed);
+	Level BuildWakingShoreLevel(uint32_t seed);
 }

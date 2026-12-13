@@ -8,6 +8,7 @@ namespace Game
 		Hub,
 		Brawl,
 		Shardfall,
+		Tutorial,
 		Count,
 	};
 

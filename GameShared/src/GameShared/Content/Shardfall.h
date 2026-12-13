@@ -1,6 +1,9 @@
 #pragma once
+#include "GameShared/Content/Boons.h"
 #include "GameShared/Content/Brawl.h"
 #include "GameShared/Content/GameMode.h"
+#include "GameShared/Content/Masters.h"
+#include "GameShared/Content/Path.h"
 #include "GameShared/Content/RunMap.h"
 #include "GameShared/Content/RunItems.h"
 #include "GameShared/Content/Runes.h"
@@ -11,6 +14,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <span>
 
 namespace Game
 {
@@ -45,7 +49,6 @@ namespace Game
 	inline constexpr uint32_t EncounterCrowd = 10;
 	inline constexpr uint32_t EncounterCrowdPerPlayer = 4;
 	inline constexpr uint32_t ClearStragglers = 2;
-	inline constexpr float PerfectDodgeWindow = 0.3f;
 	inline constexpr float AscensionRadius = 4.5f;
 	inline constexpr float AscensionStun = 0.5f;
 	inline constexpr float ReviveBurstRadius = 3.5f;
@@ -63,7 +66,7 @@ namespace Game
 	inline constexpr float ReviveDecay = 0.5f;
 	inline constexpr float ReviveHealth = 0.3f;
 	inline constexpr float ReviveProtection = 2.0f;
-	inline constexpr uint8_t SoloRevives = 1;
+	inline constexpr uint8_t SoloRevives = 0;
 	inline constexpr float WipeSeconds = 2.0f;
 	inline constexpr float RunEndSeconds = 120.0f;
 	inline constexpr uint8_t RunRerolls = 2;
@@ -71,23 +74,24 @@ namespace Game
 	inline constexpr float BossHeal = 0.3f;
 	inline constexpr uint8_t MaxSpellRank = 5;
 	inline constexpr uint32_t RunStartSpells = 2;
-	inline constexpr float RankDamage = 0.2f;
-	inline constexpr float RankCooldown = 0.9f;
+	inline constexpr float RankDamage = 0.25f;
 	inline constexpr float RunMana = 100.0f;
-	inline constexpr float RunManaRegen = 1.0f;
-	inline constexpr float RunOvercastCost = 60.0f;
-	inline constexpr float RunBasicMana = 2.0f;
-	inline constexpr float RunKillMana = 2.0f;
-	inline constexpr float RunPerfectMana = 25.0f;
-	inline constexpr float RunMoveSpeed = 3.4f;
-	inline constexpr float RunCastMove = 0.4f;
-	inline constexpr float RunDodgeCooldown = 2.5f;
+	inline constexpr float RunManaRegen = 10.0f;
+	inline constexpr float RunKillMana = 5.0f;
+	inline constexpr float RunMoveSpeed = 4.5f;
+	inline constexpr float RunDodgeCooldown = 1.0f;
 	inline constexpr uint8_t RunDodgeCharges = 1;
+	inline constexpr float RunDodgeGuard = 0.2f;
+	inline constexpr float RunCastScale = 0.75f;
+	inline constexpr float RuneManaCap = 2.0f;
+	inline constexpr uint16_t InsightBase = 5;
+	inline constexpr uint16_t InsightChampion = 3;
 	inline constexpr uint8_t MaxBankedOffers = 60;
 	inline constexpr float ShardfallPlayerCrowd = 0.35f;
 	inline constexpr float SocketNearest = 12.0f;
 	inline constexpr float SocketFarthest = 16.0f;
 	inline constexpr float SproutSeconds = 0.8f;
+	inline constexpr float MasterRiseSeconds = 1.1f;
 	inline constexpr float BroodReach = 5.0f;
 	inline constexpr float BroodInterval = 6.0f;
 	inline constexpr size_t BroodCrowdCap = 20;
@@ -99,7 +103,6 @@ namespace Game
 	inline constexpr float OrbMagnet = 4.0f;
 	inline constexpr float OrbRecall = 45.0f;
 	inline constexpr float ShardsPerWorth = 0.04f;
-	inline constexpr float SigilActDamage = 0.35f;
 
 	enum class RunPhase : uint8_t
 	{
@@ -144,7 +147,21 @@ namespace Game
 		uint32_t Champion = 0;
 		uint8_t ChampionPhase = 0;
 		bool Fighting = false;
+		bool DoorsPlaced = false;
+		std::array<Vec2, DoorSlots> Doors{};
+		uint16_t Insight = 0;
+		uint8_t InsightLevel = 0;
 	};
+
+	inline uint16_t InsightGoal(uint8_t level)
+	{
+		return uint16_t(InsightBase + level);
+	}
+
+	inline Vec2 DoorAt(const std::vector<Vec2>& doors, const RunStatus& run, uint8_t slot)
+	{
+		return run.DoorsPlaced ? run.Doors[slot] : doors[slot];
+	}
 
 	inline constexpr float RoomDepthMinutes = 1.1f;
 	inline constexpr uint32_t ExtraEncounterDepth = 4;
@@ -199,6 +216,34 @@ namespace Game
 		{ "The glass court", 4, { { { EntityKind::MirrorMoth, 2 }, { EntityKind::PrismMage, 1 }, { EntityKind::ShardObelisk, 1 }, { EntityKind::QuartzCrawler, 5 } } } },
 	};
 
+	inline constexpr EncounterDef VeyraEncounters[] = {
+		{ "Two rime archers on the ice", 1, { { { EntityKind::RimeArcher, 2 } } } },
+		{ "A sworn duelist and its archer", 1, { { { EntityKind::IceDuelist, 1 }, { EntityKind::RimeArcher, 1 } } } },
+		{ "Twin ice duelists and a bow", 2, { { { EntityKind::IceDuelist, 2 }, { EntityKind::RimeArcher, 1 } } } },
+		{ "Blades and bows", 2, { { { EntityKind::IceDuelist, 2 }, { EntityKind::RimeArcher, 2 } } } },
+		{ "The rime line", 3, { { { EntityKind::RimeArcher, 3 }, { EntityKind::IceDuelist, 2 } } } },
+		{ "Veyra's vanguard", 3, { { { EntityKind::IceDuelist, 2 }, { EntityKind::RimeArcher, 2 } } } },
+		{ "The glacier guard", 4, { { { EntityKind::IceDuelist, 3 }, { EntityKind::RimeArcher, 2 } } } },
+		{ "A frozen phalanx", 4, { { { EntityKind::IceDuelist, 3 }, { EntityKind::RimeArcher, 2 } } } },
+	};
+
+	inline constexpr EntityKind VeyraMinions[] = { EntityKind::IceDuelist, EntityKind::RimeArcher };
+
+	inline std::span<const EncounterDef> EncountersFor(MasterId master)
+	{
+		return master == MasterId::Veyra ? std::span<const EncounterDef>(VeyraEncounters) : std::span<const EncounterDef>(Encounters);
+	}
+
+	inline std::span<const EntityKind> MinionsOf(MasterId master)
+	{
+		return master == MasterId::Veyra ? std::span<const EntityKind>(VeyraMinions) : std::span<const EntityKind>();
+	}
+
+	inline bool IsMasterMinion(EntityKind kind)
+	{
+		return kind == EntityKind::IceDuelist || kind == EntityKind::RimeArcher;
+	}
+
 	inline constexpr MapKind ActArenas[] = { MapKind::ProvingHollow, MapKind::CrystalQuarry, MapKind::GlassTerrace };
 	static_assert(std::size(ActArenas) == RunActs);
 
@@ -230,7 +275,7 @@ namespace Game
 
 	inline float FighterHealth(float minutes, uint32_t players)
 	{
-		return FighterToughness * (1.0f + 0.09f * minutes) * (1.0f + 0.4f * float(std::max(players, 1u) - 1));
+		return FighterToughness * (1.0f + 0.12f * minutes) * (1.0f + 0.4f * float(std::max(players, 1u) - 1));
 	}
 
 	inline constexpr EntityKind RunOnlyKinds[] = { EntityKind::QuartzCrawler, EntityKind::JadeCrawler, EntityKind::SapphireCrawler, EntityKind::RubyCrawler, EntityKind::AmethystCrawler, EntityKind::PrismaticCrawler, EntityKind::CrystalDuelist, EntityKind::ShardArcher, EntityKind::PrismMage, EntityKind::GeodeBrute, EntityKind::MirrorMoth, EntityKind::LensWisp, EntityKind::ShardObelisk };
@@ -240,6 +285,9 @@ namespace Game
 	inline constexpr uint16_t MaxSpawnRate = 300;
 	inline constexpr uint16_t MinShardRate = 25;
 	inline constexpr uint16_t MaxShardRate = 500;
+	inline constexpr float RunWaterDamagePerSecond = 12.0f;
+	inline constexpr float RunWaterEnemyFraction = 0.08f;
+	inline constexpr float RunHazardTickSeconds = 0.25f;
 
 	struct RunRules
 	{
@@ -252,6 +300,7 @@ namespace Game
 		bool Immortal = false;
 		bool Endless = false;
 		bool AllRunes = false;
+		MasterId Master = MasterId::None;
 		uint32_t Seed = 0;
 
 		bool operator==(const RunRules&) const = default;
@@ -259,14 +308,24 @@ namespace Game
 
 	inline bool UsesRooms(const RunRules& rules)
 	{
-		return !rules.Endless && rules.Only == 0 && rules.Spawns > 0;
+		return rules.Master != MasterId::None || (!rules.Endless && rules.Only == 0 && rules.Spawns > 0);
+	}
+
+	inline uint8_t ActsFor(const RunRules& rules)
+	{
+		return rules.Master != MasterId::None ? uint8_t(1) : RunActs;
 	}
 
 	inline constexpr MapKind RoomMaps[] = { MapKind::HollowRoom, MapKind::QuarryRoom, MapKind::TerraceRoom };
 	static_assert(std::size(RoomMaps) == RunActs);
 
-	inline MapKind RoomMapFor(uint8_t act, RoomKind kind)
+	inline MapKind RoomMapFor(MasterId master, uint8_t act, uint8_t room, RoomKind kind)
 	{
+		if (master != MasterId::None)
+		{
+			const MasterDef& def = GetMaster(master);
+			return kind == RoomKind::Guardian ? def.Sanctum : def.Zones[std::min<size_t>(RoomLayer(room) / MasterZoneLayers, def.Zones.size() - 1)];
+		}
 		return kind == RoomKind::Guardian ? ArenaForAct(act) : RoomMaps[std::clamp<uint8_t>(act, 1, RunActs) - 1];
 	}
 
@@ -300,7 +359,7 @@ namespace Game
 		if (!UsesRooms(run))
 			return;
 		const ActMap first = MakeActMap(run.Seed, 1);
-		map = RoomMapFor(1, first.At(0).Kind);
+		map = RoomMapFor(run.Master, 1, 0, first.At(0).Kind);
 		mapSeed = RoomLevelSeed(run.Seed, 1, first, 0);
 	}
 
@@ -312,6 +371,13 @@ namespace Game
 		rules.ShardRate = std::clamp(rules.ShardRate, MinShardRate, MaxShardRate);
 		rules.Only = rules.Only > std::size(RunOnlyKinds) ? 0 : rules.Only;
 		rules.Affix = rules.Affix > RandomAffix ? 0 : rules.Affix;
+		rules.Master = rules.Master >= MasterId::Count ? MasterId::None : rules.Master;
+		if (rules.Master != MasterId::None)
+		{
+			rules.Endless = false;
+			rules.Only = 0;
+			rules.Spawns = std::max<uint16_t>(rules.Spawns, 1);
+		}
 		return rules;
 	}
 
@@ -354,26 +420,28 @@ namespace Game
 		AbilityId Spell = AbilityId::EmberBolt;
 		int32_t Damage = 0;
 		float Cooldown = 0.0f;
-		float Cast = 0.0f;
+		float Mana = 0.0f;
 		const char* Pitch = "";
 	};
 
 	inline constexpr RunSpellDef RunSpells[] = {
-		{ AbilityId::EmberBolt, 10, 0.45f, 0.18f, "Your basic attack. A quick, weak bolt that fires for as long as you hold the button." },
-		{ AbilityId::Comet, 110, 6.0f, 0.5f, "Calls a heavy comet onto your cursor. Slow to land, and the crater hits hard." },
-		{ AbilityId::Warp, 0, 8.0f, 0.08f, "Blink a short way to slip out of a pack or line up your area spells." },
-		{ AbilityId::GlacialNova, 40, 7.0f, 0.3f, "Frost ripens around you, then erupts on recast. Your panic button and freezer." },
-		{ AbilityId::GravityWell, 90, 7.0f, 0.45f, "A void eye pulls a pack together, then bursts." },
-		{ AbilityId::ArcLightning, 100, 4.0f, 0.35f, "Lightning that jumps from crawler to crawler through a pack." },
-		{ AbilityId::DiamondWard, 0, 14.0f, 0.0f, "Encase yourself in crystal. Spit and shards bounce back at whoever cast them." },
-		{ AbilityId::FrostSpear, 50, 4.0f, 0.15f, "Charge a spear that pierces a whole lane, chilling and freezing." },
-		{ AbilityId::CrystalSword, 20, 1.2f, 0.34f, "A conjured crystal sword. Three lunging strikes; the overhead cleave reaches farthest and hits hardest." },
-		{ AbilityId::Firebomb, 60, 5.0f, 0.35f, "A skipping bomb that bursts along its lane." },
-		{ AbilityId::ObsidianBlades, 20, 4.0f, 0.2f, "A fan of seven blades. A shotgun for close range." },
-		{ AbilityId::StormStrike, 80, 5.0f, 0.3f, "A delayed bolt on your cursor that jumps on. Good on elites and clumps." },
-		{ AbilityId::EarthSpike, 125, 6.0f, 0.3f, "A rock spike bursts out of the ground in an angled lane." },
-		{ AbilityId::PurpleFireball, 65, 6.0f, 0.15f, "Charge a fireball from orange to violet. Your boss nuke." },
-		{ AbilityId::HexShield, 0, 0.6f, 0.0f, "Hold to raise a hex barrier in front of you." },
+		{ AbilityId::EmberBolt, 20, 1.06f, 4.5f, "Two quick bolts, then a heavy fireball. Cheap and steady, at range." },
+		{ AbilityId::CrystalSword, 21, 0.5f, 4.5f, "A conjured crystal sword. Three lunging strikes; the overhead cleave reaches farthest and hits hardest." },
+		{ AbilityId::FrostRift, 16, 0.8f, 4.5f, "A wave of ice spikes that widens as it runs. The far end hits hardest, and the next wave shatters the spikes still standing." },
+		{ AbilityId::DarkBolt, 27, 1.1f, 6.0f, "An orb that rolls through a whole pack. Its core hits hard, and its ring grinds and slows everyone inside." },
+		{ AbilityId::Comet, 110, 2.5f, 26.0f, "Calls a heavy comet onto your cursor. Slow to land, and the crater hits hard." },
+		{ AbilityId::Warp, 0, 4.0f, 15.0f, "Blink a short way to slip out of a pack or line up your area spells." },
+		{ AbilityId::GlacialNova, 40, 3.0f, 25.0f, "Frost ripens around you, then erupts on recast. Your panic button and freezer." },
+		{ AbilityId::GravityWell, 95, 2.5f, 25.0f, "A void eye pulls a pack together, then bursts." },
+		{ AbilityId::ArcLightning, 55, 0.8f, 13.0f, "Lightning that jumps from enemy to enemy through a pack." },
+		{ AbilityId::DiamondWard, 0, 10.0f, 30.0f, "Encase yourself in crystal. Shots and shards bounce back at whoever cast them." },
+		{ AbilityId::FrostSpear, 34, 0.7f, 15.0f, "Charge a spear that pierces a whole lane, chilling and freezing." },
+		{ AbilityId::Eclipse, 52, 1.8f, 20.0f, "Two arcs of energy cut through a pack from both sides and slam together on your cursor." },
+		{ AbilityId::ObsidianBlades, 16, 0.9f, 16.0f, "A fan of seven blades. A shotgun for close range." },
+		{ AbilityId::StormStrike, 75, 1.5f, 22.0f, "A delayed bolt on your cursor that jumps on. Good on elites and clumps." },
+		{ AbilityId::EarthSpike, 120, 2.0f, 24.0f, "A rock spike bursts out of the ground in an angled lane." },
+		{ AbilityId::PurpleFireball, 46, 1.5f, 24.0f, "Charge a fireball from orange to violet. Your boss nuke." },
+		{ AbilityId::HexShield, 0, 0.6f, 8.0f, "Hold to raise a hex barrier in front of you." },
 	};
 
 	inline const RunSpellDef* FindRunSpell(AbilityId spell)
@@ -389,10 +457,7 @@ namespace Game
 		None,
 		Spell,
 		Rank,
-		Card,
-		Sigil,
-		Duo,
-		Curse,
+		Boon,
 		Service,
 		Rune,
 	};
@@ -404,7 +469,7 @@ namespace Game
 
 		bool IsEmpty() const { return Kind == RunCardKind::None; }
 		AbilityId Spell() const { return AbilityId(Id); }
-		CardId Upgrade() const { return CardId(Id); }
+		BoonId Boon() const { return BoonId(Id); }
 		RuneId Rune() const { return RuneId(Id); }
 		bool operator==(const RunCard&) const = default;
 	};
@@ -424,11 +489,10 @@ namespace Game
 
 	struct RunLoadout
 	{
+		AbilityId Basic = DefaultBasic;
 		SpellLoadout Spells{ AbilityId::Count, AbilityId::Count, AbilityId::Count, AbilityId::Count };
 		std::array<uint8_t, AbilitySlots> Ranks{ 1, 1, 1, 1, 1 };
-		CardMask Cards = 0;
-		CardMask Second = 0;
-		CardMask Third = 0;
+		BoonStacks Boons{};
 		RunOffer Offer{};
 		uint8_t Offers = 0;
 		uint8_t Rerolls = RunRerolls;
@@ -437,15 +501,13 @@ namespace Game
 		RunCardKind Focus = RunCardKind::None;
 		uint8_t Rested = 0;
 		uint16_t Shards = 0;
-		std::array<SigilId, SigilSlots> Sigils{ SigilId::None, SigilId::None, SigilId::None, SigilId::None, SigilId::None };
-		uint8_t Duos = 0;
-		uint8_t Curses = 0;
 		std::array<RunCard, ShopSlots> Stock{};
 		uint8_t Sold = 0;
 		uint8_t Wounds = 0;
 		uint8_t Draughts = 0;
 		std::array<RuneSockets, AbilitySlots> Sockets = EmptyRuneBoard;
 		RuneMask Runes = 0;
+		PathMask Path = 0;
 
 		bool HasOffer() const { return Offers > 0 && !Offer[0].IsEmpty(); }
 		bool operator==(const RunLoadout&) const = default;
@@ -461,7 +523,7 @@ namespace Game
 
 	inline AbilityId SlotSpell(const RunLoadout& loadout, uint32_t slot)
 	{
-		return slot == 0 ? BrawlBasic : slot < AbilitySlots ? loadout.Spells[slot - 1] : AbilityId::Count;
+		return slot == 0 ? loadout.Basic : slot < AbilitySlots ? loadout.Spells[slot - 1] : AbilityId::Count;
 	}
 
 	inline uint8_t OpenSockets(const RunLoadout& loadout, uint32_t slot)
@@ -501,13 +563,20 @@ namespace Game
 		return {};
 	}
 
+	inline bool PathAllows(PathMask path, RuneId rune)
+	{
+		return !HasPath(path, GetRune(rune).Kind == RuneKind::Modifier ? PathNode::Overcharge : PathNode::Settled);
+	}
+
 	inline bool CanSocket(const RunLoadout& loadout, RuneId rune, uint32_t slot, uint32_t socket)
 	{
-		return HasRune(loadout.Runes, rune) && slot < AbilitySlots && socket < OpenSockets(loadout, slot) && RuneFits(rune, SlotSpell(loadout, slot));
+		return PathAllows(loadout.Path, rune) && HasRune(loadout.Runes, rune) && slot < AbilitySlots && socket < OpenSockets(loadout, slot) && RuneFits(rune, SlotSpell(loadout, slot));
 	}
 
 	inline bool RuneFitsBuild(const RunLoadout& loadout, RuneId rune)
 	{
+		if (!PathAllows(loadout.Path, rune))
+			return false;
 		for (uint32_t slot = 0; slot < AbilitySlots; slot++)
 			if (RuneFits(rune, SlotSpell(loadout, slot)))
 				return true;
@@ -525,15 +594,21 @@ namespace Game
 		return AbilityId::Count;
 	}
 
+	inline float RuneManaScale(RuneMask runes)
+	{
+		float scale = 1.0f;
+		for (const RuneDef& rune : Runes)
+			if (HasRune(runes, rune.Id))
+				scale += rune.ManaScale - 1.0f;
+		return std::min(scale, RuneManaCap);
+	}
+
 	inline void ApplyRunes(SkillTraits& skill, RuneMask runes)
 	{
 		if (skill.IsEmpty() || runes == 0)
 			return;
 		if (HasRune(runes, RuneId::Multicast))
-		{
-			skill.ExtraProjectiles = uint8_t(skill.ExtraProjectiles + (skill.Ability == AbilityId::ObsidianBlades ? 2 : 1));
-			skill.DamageScale *= 1.0f - MulticastCost;
-		}
+			skill.ExtraProjectiles = uint8_t(skill.ExtraProjectiles + (skill.Ability == AbilityId::ObsidianBlades ? 4 : 2));
 		if (HasRune(runes, RuneId::Pierce))
 			skill.ExtraPierce = uint8_t(skill.ExtraPierce + RunePierce);
 		if (HasRune(runes, RuneId::Ricochet))
@@ -545,62 +620,15 @@ namespace Game
 			skill.CastTime *= QuickcastScale;
 			skill.ChargeTime *= QuickcastScale;
 		}
-	}
-
-	inline int32_t SigilSlotOf(const RunLoadout& loadout, SigilId id)
-	{
-		for (uint32_t i = 0; i < SigilSlots; i++)
-			if (loadout.Sigils[i] == id)
-				return int32_t(i);
-		return -1;
-	}
-
-	inline bool HasSigil(const RunLoadout& loadout, SigilId id)
-	{
-		return SigilSlotOf(loadout, id) >= 0;
-	}
-
-	inline float SigilPower(const RunLoadout& loadout, SigilId id)
-	{
-		const int32_t slot = SigilSlotOf(loadout, id);
-		if (slot < 0)
-			return 0.0f;
-		return slot == 0 && id != SigilId::Leftmost && HasSigil(loadout, SigilId::Leftmost) ? 2.0f : 1.0f;
-	}
-
-	inline uint32_t FreeSigilSlots(const RunLoadout& loadout)
-	{
-		return uint32_t(std::count(loadout.Sigils.begin(), loadout.Sigils.end(), SigilId::None));
-	}
-
-	inline bool HasDuo(const RunLoadout& loadout, DuoId id)
-	{
-		return (loadout.Duos & (1u << uint32_t(id))) != 0;
-	}
-
-	inline bool HasCurse(const RunLoadout& loadout, CurseId id)
-	{
-		return (loadout.Curses & (1u << uint32_t(id))) != 0;
-	}
-
-	inline uint32_t CurseCount(const RunLoadout& loadout)
-	{
-		return uint32_t(std::popcount(uint32_t(loadout.Curses)));
-	}
-
-	inline uint16_t CardSellPrice(CardId id)
-	{
-		return uint16_t(float(CardPrices[std::min<size_t>(size_t(GetCard(id).Rarity), std::size(CardPrices) - 1)]) * SigilSellShare);
+		skill.ManaCost *= RuneManaScale(runes);
 	}
 
 	inline uint16_t ItemPrice(const RunCard& card, uint8_t draughts = 0)
 	{
 		switch (card.Kind)
 		{
-		case RunCardKind::Card:
-			return CardPrices[std::min<size_t>(size_t(GetCard(card.Upgrade()).Rarity), std::size(CardPrices) - 1)];
-		case RunCardKind::Sigil:
-			return GetSigil(SigilId(card.Id)).Price;
+		case RunCardKind::Boon:
+			return BoonPrice(card.Boon());
 		case RunCardKind::Service:
 			return uint16_t(GetService(ServiceId(card.Id)).Price + (ServiceId(card.Id) == ServiceId::Heal ? DraughtPriceStep * draughts : 0));
 		case RunCardKind::Rune:
@@ -608,6 +636,17 @@ namespace Game
 		default:
 			return 0;
 		}
+	}
+
+	inline uint16_t ShopPrice(const RunLoadout& loadout, const RunCard& card)
+	{
+		const uint16_t price = ItemPrice(card, loadout.Draughts);
+		return HasPath(loadout.Path, PathNode::Haggler) ? uint16_t(std::max<long>(1, std::lround(float(price) * PathHagglerPrice))) : price;
+	}
+
+	inline uint16_t SellPrice(const RunLoadout& loadout, BoonId boon)
+	{
+		return HasPath(loadout.Path, PathNode::Haggler) ? BoonPrice(boon) : BoonSellPrice(boon);
 	}
 
 	inline bool RunCardValid(const RunCard& card)
@@ -619,14 +658,8 @@ namespace Game
 		case RunCardKind::Spell:
 		case RunCardKind::Rank:
 			return card.Id < uint8_t(AbilityId::Count);
-		case RunCardKind::Card:
-			return card.Id < uint8_t(CardId::Count);
-		case RunCardKind::Sigil:
-			return card.Id < uint8_t(SigilId::Count);
-		case RunCardKind::Duo:
-			return card.Id < uint8_t(DuoId::Count);
-		case RunCardKind::Curse:
-			return card.Id < uint8_t(CurseId::Count);
+		case RunCardKind::Boon:
+			return card.Id < uint8_t(BoonId::Count);
 		case RunCardKind::Service:
 			return card.Id < uint8_t(ServiceId::Count);
 		case RunCardKind::Rune:
@@ -636,131 +669,10 @@ namespace Game
 		}
 	}
 
-	inline constexpr CardId RunCardPool[] = {
-		CardId::SplittingEmber,
-		CardId::Aftershock,
-		CardId::TwinComets,
-		CardId::LongShadow,
-		CardId::IceShrapnel,
-		CardId::Implosion,
-		CardId::Pinball,
-		CardId::Overcharge,
-		CardId::ThornedMirror,
-		CardId::BlackIce,
-		CardId::ColossusBlade,
-		CardId::ShatteringFinale,
-		CardId::Riposte,
-		CardId::HurledEdge,
-		CardId::ClusterBomb,
-		CardId::StickyFire,
-		CardId::RazorGlass,
-		CardId::SeekerBlades,
-		CardId::ForkedLightning,
-		CardId::DeepWell,
-		CardId::Quickening,
-		CardId::Brimming,
-		CardId::LastStand,
-		CardId::Epicenter,
-		CardId::Rewind,
-		CardId::Tempo,
-		CardId::SnapCast,
-		CardId::Kindling,
-		CardId::Brittle,
-		CardId::Conductive,
-		CardId::Vampirism,
-		CardId::Siphon,
-		CardId::BloodPact,
-		CardId::GlassCannon,
-		CardId::HeavyRobes,
-		CardId::CrystalWard,
-		CardId::Flow,
-		CardId::Shatter,
-		CardId::Shock,
-	};
-
-	inline bool InRunPool(CardId id)
-	{
-		return std::find(std::begin(RunCardPool), std::end(RunCardPool), id) != std::end(RunCardPool);
-	}
-
-	inline constexpr uint8_t MaxCardStack = 3;
-	inline constexpr float MultishotCost = 0.1f;
-	inline constexpr float ChainReactionCost = 0.1f;
-	inline constexpr float KeenEdgeDamage = 0.5f;
-	inline constexpr float KeenEdgeChance = 0.05f;
-	inline constexpr float StackSwiftRunes = 0.8f;
-	inline constexpr float StackQuickTongue = 1.2f;
-	inline constexpr float StackWideSigils = 0.2f;
-	inline constexpr float RunKindlingShare = 0.25f;
-	inline constexpr float RunKindlingSeconds = 2.0f;
-	inline constexpr uint8_t RunVampirismKills = 8;
-	inline constexpr float RunSiphonMana = 1.0f;
-	inline constexpr float RunFlowRefund = 0.1f;
-	inline constexpr float ConductiveMarkSeconds = 4.0f;
-	inline constexpr float ShockSeconds = 3.0f;
-	inline constexpr float ShockScale = 0.15f;
-	inline constexpr float ShatterShare = 0.34f;
-	inline constexpr float ShatterRadius = 2.5f;
-	inline constexpr float BurnTickSeconds = 0.25f;
-
-	inline constexpr CardId StackableCards[] = {
-		CardId::SwiftRunes,
-		CardId::WideSigils,
-		CardId::QuickTongue,
-		CardId::Precise,
-		CardId::DeepWell,
-		CardId::Quickening,
-		CardId::Kindling,
-		CardId::Multishot,
-		CardId::Piercing,
-		CardId::ChainReaction,
-		CardId::KeenEdge,
-		CardId::Shock,
-	};
-
-	inline bool IsStackable(CardId id)
-	{
-		return std::find(std::begin(StackableCards), std::end(StackableCards), id) != std::end(StackableCards);
-	}
-
-	inline uint8_t StackOf(CardMask cards, CardMask second, CardMask third, CardId id)
-	{
-		return HasCard(cards, id) ? uint8_t(1 + (HasCard(second, id) ? 1 : 0) + (HasCard(third, id) ? 1 : 0)) : uint8_t(0);
-	}
-
-	struct RunCardText
-	{
-		CardId Id;
-		const char* Text;
-	};
-
-	inline constexpr RunCardText RunCardTexts[] = {
-		{ CardId::Kindling, "Your spells, except Ember Bolt, set crawlers alight. They burn for a quarter of the hit over 2 seconds." },
-		{ CardId::Brittle, "Your chills last twice as long, and chilled crawlers take 25% more damage from you." },
-		{ CardId::Conductive, "Your lightning marks crawlers. Your next Ember Bolt on a marked crawler deals double." },
-		{ CardId::Vampirism, "Every enemy you kill heals 1 health, up to 8 health in each room." },
-		{ CardId::Siphon, "Each hit you land restores 1 mana." },
-		{ CardId::Quickening, "You gain 40% more mana from every source." },
-		{ CardId::Brimming, "Spells cast while you hold over 80% of your mana deal 30% more damage." },
-		{ CardId::CrystalWard, "A crystal ward blocks the first hit you take in each room completely, then shatters. Burns get through." },
-		{ CardId::Flow, "Every hit you land takes 0.1 s off your other spells' cooldowns." },
-		{ CardId::Echo, "After a dodge, your next spell casts again 0.3 s later at half strength." },
-		{ CardId::GlassCannon, "You deal 40% more damage, but take 10% more." },
-		{ CardId::HeavyRobes, "You take 12% less damage, but move 15% slower." },
-	};
-
-	inline const char* RunCardDescription(CardId id)
-	{
-		for (const RunCardText& text : RunCardTexts)
-			if (text.Id == id)
-				return text.Text;
-		const CardDef& card = GetCard(id);
-		return card.RunDescription ? card.RunDescription : card.Description;
-	}
-
-	inline RunLoadout MakeRunLoadout(const BrawlSpells& chosen)
+	inline RunLoadout MakeRunLoadout(const BrawlSpells& chosen, AbilityId basic = DefaultBasic)
 	{
 		RunLoadout loadout;
+		loadout.Basic = basic;
 		for (uint32_t i = 0; i < RunStartSpells && i < chosen.size(); i++)
 			if (IsBrawlSpell(chosen[i]) && FindRunSpell(chosen[i]))
 				loadout.Spells[i] = chosen[i];
@@ -769,7 +681,7 @@ namespace Game
 
 	inline int32_t FindRunSlot(const RunLoadout& loadout, AbilityId spell)
 	{
-		if (spell == BrawlBasic)
+		if (spell == loadout.Basic)
 			return 0;
 		for (uint32_t i = 0; i < SkillSlots; i++)
 			if (loadout.Spells[i] == spell)
@@ -780,6 +692,12 @@ namespace Game
 	inline uint32_t FreeRunSlots(const RunLoadout& loadout)
 	{
 		return uint32_t(std::count(loadout.Spells.begin(), loadout.Spells.end(), AbilityId::Count));
+	}
+
+	inline bool CanRank(AbilityId spell)
+	{
+		const RunSpellDef* def = FindRunSpell(spell);
+		return def && def->Damage > 0;
 	}
 
 	inline uint8_t RankOf(const RunLoadout& loadout, AbilityId spell)
@@ -794,9 +712,9 @@ namespace Game
 		return kind == AbilityKind::Ward || kind == AbilityKind::Shield;
 	}
 
-	inline float RankCooldownScale(uint8_t rank)
+	inline bool IsSpellCast(AbilityId id)
 	{
-		return std::pow(RankCooldown, float(rank / 2));
+		return id < AbilityId::Count && !IsGuardSpell(id) && GetAbility(id).Kind != AbilityKind::Dash;
 	}
 
 	inline float RankDamageScale(uint8_t rank)
@@ -804,175 +722,121 @@ namespace Game
 		return 1.0f + RankDamage * float(std::max<uint8_t>(rank, 1) - 1);
 	}
 
-	enum class MilestoneKind : uint8_t
-	{
-		None,
-		Projectiles,
-		Chain,
-		Pierce,
-		Area,
-		Range,
-		Durability,
-		Cooldown,
-		Card,
-	};
-
-	struct RankMilestone
-	{
-		MilestoneKind Kind = MilestoneKind::None;
-		float Amount = 0.0f;
-		CardId Card = CardId::Count;
-		const char* Text = "";
-	};
-
-	struct SpellMilestones
-	{
-		AbilityId Spell = AbilityId::EmberBolt;
-		RankMilestone Third;
-		RankMilestone Fifth;
-	};
-
-	inline constexpr float MilestoneOwnedDamage = 1.25f;
-	inline constexpr float MilestoneShotCost = 0.25f;
-
-	inline constexpr SpellMilestones RunMilestones[] = {
-		{ AbilityId::EmberBolt, { MilestoneKind::Projectiles, 1.0f, CardId::Count, "fires 2 bolts" }, { MilestoneKind::Projectiles, 1.0f, CardId::Count, "fires 3 bolts" } },
-		{ AbilityId::ArcLightning, { MilestoneKind::Chain, 1.0f, CardId::Count, "jumps 1 more time" }, { MilestoneKind::Chain, 2.0f, CardId::Count, "jumps 2 more times" } },
-		{ AbilityId::Comet, { MilestoneKind::Area, 0.3f, CardId::Count, "30% bigger crater" }, { MilestoneKind::Card, 0.0f, CardId::TwinComets, "a second comet lands on the spot" } },
-		{ AbilityId::Firebomb, { MilestoneKind::Area, 0.3f, CardId::Count, "30% bigger blasts" }, { MilestoneKind::Card, 0.0f, CardId::ClusterBomb, "skips twice and bursts three times" } },
-		{ AbilityId::PurpleFireball, { MilestoneKind::Area, 0.3f, CardId::Count, "30% bigger blast" }, { MilestoneKind::Projectiles, 1.0f, CardId::Count, "hurls 2 fireballs" } },
-		{ AbilityId::FrostSpear, { MilestoneKind::Pierce, 2.0f, CardId::Count, "pierces 2 more crawlers" }, { MilestoneKind::Projectiles, 1.0f, CardId::Count, "throws 2 spears" } },
-		{ AbilityId::GlacialNova, { MilestoneKind::Area, 0.3f, CardId::Count, "30% wider eruption" }, { MilestoneKind::Card, 0.0f, CardId::IceShrapnel, "the spikes burst into shrapnel" } },
-		{ AbilityId::ObsidianBlades, { MilestoneKind::Projectiles, 2.0f, CardId::Count, "throws 9 blades" }, { MilestoneKind::Card, 0.0f, CardId::RazorGlass, "blades cut through the first crawler" } },
-		{ AbilityId::GravityWell, { MilestoneKind::Area, 0.3f, CardId::Count, "30% wider pull" }, { MilestoneKind::Card, 0.0f, CardId::Implosion, "the eye bursts when it closes" } },
-		{ AbilityId::EarthSpike, { MilestoneKind::Area, 0.3f, CardId::Count, "30% bigger spike" }, { MilestoneKind::Area, 0.3f, CardId::Count, "30% bigger again" } },
-		{ AbilityId::CrystalSword, { MilestoneKind::Area, 0.3f, CardId::Count, "30% longer strikes" }, { MilestoneKind::Card, 0.0f, CardId::ShatteringFinale, "the cleave bursts into crystal shards" } },
-		{ AbilityId::StormStrike, { MilestoneKind::Area, 0.3f, CardId::Count, "30% wider strike" }, { MilestoneKind::Card, 0.0f, CardId::ForkedLightning, "a second bolt follows" } },
-		{ AbilityId::Warp, { MilestoneKind::Cooldown, 0.7f, CardId::Count, "recharges 30% faster" }, { MilestoneKind::Card, 0.0f, CardId::LongShadow, "the shade lasts 0.25 s longer" } },
-		{ AbilityId::DiamondWard, { MilestoneKind::Durability, 0.3f, CardId::Count, "holds 30% more" }, { MilestoneKind::Card, 0.0f, CardId::ThornedMirror, "reflections hit 50% harder" } },
-		{ AbilityId::HexShield, { MilestoneKind::Durability, 0.3f, CardId::Count, "holds 30% more" }, { MilestoneKind::Durability, 0.3f, CardId::Count, "holds 30% more again" } },
-	};
-
-	inline const RankMilestone* MilestoneAt(AbilityId spell, uint8_t rank)
-	{
-		if (rank != 3 && rank != MaxSpellRank)
-			return nullptr;
-		for (const SpellMilestones& milestones : RunMilestones)
-			if (milestones.Spell == spell)
-				return rank == 3 ? &milestones.Third : &milestones.Fifth;
-		return nullptr;
-	}
-
-	inline CardMask MilestoneCards(const RunLoadout& loadout)
-	{
-		CardMask cards = 0;
-		for (uint32_t slot = 0; slot < AbilitySlots; slot++)
-		{
-			const AbilityId spell = slot == 0 ? BrawlBasic : loadout.Spells[slot - 1];
-			if (spell == AbilityId::Count)
-				continue;
-			for (uint8_t rank = 3; rank <= loadout.Ranks[slot]; rank += 2)
-				if (const RankMilestone* milestone = MilestoneAt(spell, rank); milestone && milestone->Kind == MilestoneKind::Card)
-					cards |= CardBit(milestone->Card);
-		}
-		return cards;
-	}
-
 	inline CardMask RunCardsOf(const RunLoadout& loadout)
 	{
-		return loadout.Cards | MilestoneCards(loadout);
+		return BoonCards(loadout.Boons);
 	}
 
-	inline constexpr float RunTagWeight = 2.0f;
-
-	inline TagMask SpellTags(AbilityId spell)
+	inline uint32_t SpellFamilies(AbilityId spell)
 	{
-		switch (spell)
-		{
-		case AbilityId::EmberBolt:
-		case AbilityId::Comet:
-		case AbilityId::Firebomb:
-		case AbilityId::PurpleFireball:
-			return TagFire;
-		case AbilityId::FrostSpear:
-		case AbilityId::GlacialNova:
-			return TagFrost;
-		case AbilityId::ArcLightning:
-		case AbilityId::StormStrike:
-			return TagStorm;
-		case AbilityId::ObsidianBlades:
-		case AbilityId::GravityWell:
-		case AbilityId::Warp:
-			return TagMana;
-		case AbilityId::CrystalSword:
-			return TagBlood;
-		case AbilityId::EarthSpike:
-		case AbilityId::DiamondWard:
-		case AbilityId::HexShield:
-			return TagGuard;
-		default:
+		if (spell >= AbilityId::Count)
 			return 0;
-		}
+		const AbilityDef& def = GetAbility(spell);
+		uint32_t families = 0;
+		if (def.Kind == AbilityKind::Projectile)
+			families |= 1u << uint32_t(BoonFamily::Volley);
+		if (def.Damages == Element::Fire)
+			families |= 1u << uint32_t(BoonFamily::Pyre);
+		if (def.Damages == Element::Cold)
+			families |= 1u << uint32_t(BoonFamily::Frost);
+		if (def.Damages == Element::Lightning)
+			families |= 1u << uint32_t(BoonFamily::Storm);
+		if (spell == AbilityId::ObsidianBlades || spell == AbilityId::GravityWell || spell == AbilityId::EarthSpike || IsBasic(spell) && def.Damages == Element::Physical)
+			families |= 1u << uint32_t(BoonFamily::Arcane);
+		return families;
 	}
 
-	inline TagMask RunTagsOf(const RunLoadout& loadout)
+	inline uint32_t RunFamiliesOf(const RunLoadout& loadout)
 	{
-		TagMask tags = CardTags(RunCardsOf(loadout));
+		uint32_t families = BoonFamilies(loadout.Boons) | SpellFamilies(loadout.Basic);
 		for (const AbilityId spell : loadout.Spells)
-			if (spell != AbilityId::Count)
-				tags |= SpellTags(spell);
-		return tags;
+			families |= SpellFamilies(spell);
+		return families;
 	}
 
-	inline bool IsOffTag(const RunCard& card, TagMask owned)
+	template <typename Predicate>
+	bool HasSpellWhere(const RunLoadout& loadout, Predicate predicate)
 	{
-		if (card.Kind == RunCardKind::Spell)
-			return (SpellTags(card.Spell()) & owned) == 0;
-		if (card.Kind == RunCardKind::Card)
-		{
-			const TagMask tags = GetCard(card.Upgrade()).Tags;
-			return tags != 0 && (tags & owned) == 0;
-		}
+		for (uint32_t slot = 0; slot < AbilitySlots; slot++)
+			if (const AbilityId spell = SlotSpell(loadout, slot); spell < AbilityId::Count && predicate(GetAbility(spell)))
+				return true;
 		return false;
 	}
 
-	inline void ApplyMilestone(SkillTraits& skill, const RankMilestone& milestone, CardMask picked)
+	inline bool BoonFits(const RunLoadout& loadout, BoonId id)
 	{
-		switch (milestone.Kind)
+		const BoonDef& def = GetBoon(id);
+		if (id >= BoonId::Count || StackOf(loadout.Boons, id) >= def.Stack)
+			return false;
+		if (def.Needs != AbilityId::Count && FindRunSlot(loadout, def.Needs) < 0)
+			return false;
+		switch (id)
 		{
-		case MilestoneKind::Projectiles:
-			skill.ExtraProjectiles = uint8_t(skill.ExtraProjectiles + uint8_t(milestone.Amount));
-			if (GetAbility(skill.Ability).ProjectileCount == 1)
-				skill.DamageScale *= std::max(1.0f - MilestoneShotCost * milestone.Amount, 0.5f);
-			break;
-		case MilestoneKind::Chain:
-			skill.ExtraChain = uint8_t(skill.ExtraChain + uint8_t(milestone.Amount));
-			break;
-		case MilestoneKind::Pierce:
-			skill.ExtraPierce = uint8_t(skill.ExtraPierce + uint8_t(milestone.Amount));
-			break;
-		case MilestoneKind::Area:
-			skill.AreaScale *= 1.0f + milestone.Amount;
-			break;
-		case MilestoneKind::Range:
-			skill.RangeScale *= 1.0f + milestone.Amount;
-			break;
-		case MilestoneKind::Durability:
-			skill.Durability *= 1.0f + milestone.Amount;
-			break;
-		case MilestoneKind::Cooldown:
-			skill.Cooldown *= milestone.Amount;
-			break;
-		case MilestoneKind::Card:
-			if (HasCard(picked, milestone.Card))
-				skill.DamageScale *= MilestoneOwnedDamage;
-			break;
+		case BoonId::BloodMagic:
+			return !HasPath(loadout.Path, PathNode::PyreLord);
+		case BoonId::Cryomancy:
+		case BoonId::Brittle:
+		case BoonId::Shatter:
+		case BoonId::AbsoluteZero:
+			return HasSpellWhere(loadout, [](const AbilityDef& spell) { return spell.Damages == Element::Cold; });
+		case BoonId::Electromancy:
+		case BoonId::Static:
+			return HasSpellWhere(loadout, [](const AbilityDef& spell) { return spell.Damages == Element::Lightning; });
+		case BoonId::ChainReaction:
+			return HasSpellWhere(loadout, [](const AbilityDef& spell) { return spell.Chain > 0; });
+		case BoonId::ArcaneConduit:
+		case BoonId::Recursion:
+			return (loadout.Runes & TriggerRunes) != 0;
+		case BoonId::EmberStorm:
+			return GetAbility(loadout.Basic).Kind == AbilityKind::Projectile;
+		case BoonId::WideSigils:
+			return HasSpellWhere(loadout, [](const AbilityDef& spell) { return IsAreaSpell(spell.Id); });
 		default:
-			break;
+			return true;
 		}
 	}
 
-	inline SkillTraits MakeRunSkill(AbilityId id, uint8_t rank = 1, CardMask picked = 0)
+	inline const char* BoonText(BoonId id, PathMask path)
+	{
+		if (HasPath(path, PathNode::PyreLord))
+			switch (id)
+			{
+			case BoonId::DeepWell:
+				return "20 more max health.";
+			case BoonId::ManaLeech:
+				return "Every hit with any spell, your basic included, heals you for half a point, and your damage can heal you half a point a second faster.";
+			case BoonId::Efficiency:
+				return "Your spells cost 20% less health.";
+			case BoonId::Brimming:
+				return "Spells cast while you have over 70% of your health deal 50% more damage.";
+			case BoonId::Overload:
+				return "Your spells deal 60% more damage, but cost 60% more health.";
+			case BoonId::Unbound:
+				return "Your spells have no cooldowns. Health is the only limit, and spells cost 50% more.";
+			case BoonId::EmberStorm:
+				return "Your basic spell fires 4 more bolts and deals 30% more damage.";
+			default:
+				break;
+			}
+		return GetBoon(id).Text;
+	}
+
+	inline bool IsBedrockSpell(AbilityId spell)
+	{
+		return spell == AbilityId::FrostSpear || spell == AbilityId::PurpleFireball || spell == AbilityId::EarthSpike || spell == AbilityId::GlacialNova || spell == AbilityId::GravityWell;
+	}
+
+	inline bool IsHeavySpell(AbilityId spell)
+	{
+		return IsChargedShot(spell) || spell == AbilityId::DarkBolt || (GetAbility(spell).Kind == AbilityKind::Ground && !IsBasic(spell));
+	}
+
+	inline bool IsCloseSpell(AbilityId spell)
+	{
+		return spell == AbilityId::CrystalSword || spell == AbilityId::ObsidianBlades || spell == AbilityId::GlacialNova || spell == AbilityId::Warp || spell == AbilityId::ArcLightning;
+	}
+
+	inline SkillTraits MakeRunSkill(AbilityId id, uint8_t rank = 1)
 	{
 		SkillTraits skill = MakeBrawlSkill(id, 1.0f);
 		if (const RunSpellDef* def = FindRunSpell(id))
@@ -980,129 +844,157 @@ namespace Game
 			const int32_t base = GetAbility(id).BrawlDamage;
 			skill.DamageScale = base > 0 ? float(def->Damage) / float(base) : 1.0f;
 			skill.Cooldown = def->Cooldown;
-			skill.CastTime = def->Cast;
+			skill.ManaCost = def->Mana;
 		}
-		skill.ManaCost = 0.0f;
-		if (id != BrawlBasic && GetAbility(id).Kind != AbilityKind::Shield)
-			skill.MoveScale = std::min(skill.MoveScale, RunCastMove);
+		skill.CastTime *= RunCastScale;
+		skill.ChargeTime *= RunCastScale;
 		rank = std::clamp<uint8_t>(rank, 1, MaxSpellRank);
 		skill.Level = rank;
 		skill.DamageScale *= RankDamageScale(rank);
-		skill.Cooldown *= RankCooldownScale(rank);
-		for (uint8_t step = 3; step <= rank; step += 2)
-			if (const RankMilestone* milestone = MilestoneAt(id, step))
-				ApplyMilestone(skill, *milestone, picked);
+		return skill;
+	}
+
+	inline void ApplyBoons(SkillTraits& skill, const BoonStacks& boons)
+	{
+		if (skill.IsEmpty())
+			return;
+		const AbilityDef& def = GetAbility(skill.Ability);
+		const auto count = [&](BoonId id) { return float(StackOf(boons, id)); };
+		const bool spell = !IsBasic(skill.Ability) && IsSpellCast(skill.Ability);
+		float increased = 1.0f + MightDamage * count(BoonId::Might);
+		if (def.Damages == Element::Fire)
+			increased += ElementDamage * count(BoonId::Pyromancy);
+		if (def.Damages == Element::Cold)
+			increased += ElementDamage * count(BoonId::Cryomancy);
+		if (def.Damages == Element::Lightning)
+			increased += ElementDamage * count(BoonId::Electromancy);
+		skill.DamageScale *= increased;
+		if (HasBoon(boons, BoonId::GlassCannon))
+			skill.DamageScale *= GlassCannonDealt;
+		if (HasBoon(boons, BoonId::IronWill))
+			skill.DamageScale *= IronWillDealt;
+		if (def.Kind == AbilityKind::Projectile)
+		{
+			uint32_t volley = 0;
+			for (const BoonDef& boon : Boons)
+				if (boon.Family == BoonFamily::Volley)
+					volley += StackOf(boons, boon.Id);
+			const uint32_t swarm = HasBoon(boons, BoonId::Swarm) ? volley / SwarmEvery : 0u;
+			skill.ExtraProjectiles = uint8_t(skill.ExtraProjectiles + uint32_t(count(BoonId::Multishot)) * (skill.Ability == AbilityId::ObsidianBlades ? 2u : 1u) + swarm);
+			skill.ExtraPierce = uint8_t(skill.ExtraPierce + 2u * uint32_t(count(BoonId::Piercing)));
+			skill.DamageScale *= 1.0f + VelocityDamage * count(BoonId::Velocity);
+			skill.RangeScale *= std::pow(VelocityRange, count(BoonId::Velocity));
+		}
+		else if (def.Kind == AbilityKind::Ground)
+			skill.ExtraProjectiles = uint8_t(skill.ExtraProjectiles + uint32_t(count(BoonId::Multishot)));
+		if (IsBasic(skill.Ability) && HasBoon(boons, BoonId::EmberStorm))
+		{
+			skill.ExtraProjectiles = uint8_t(skill.ExtraProjectiles + EmberStormShots);
+			skill.DamageScale *= EmberStormDamage;
+			skill.ManaCost *= EmberStormCost;
+		}
+		if (def.Chain > 0)
+			skill.ExtraChain = uint8_t(skill.ExtraChain + ChainReactionJumps * uint32_t(count(BoonId::ChainReaction)));
+		if (IsAreaSpell(skill.Ability))
+			skill.AreaScale = GrowArea(skill.AreaScale, 1.0f + WideArea * count(BoonId::WideSigils));
+		const float quick = std::pow(QuickHandsScale, count(BoonId::QuickHands));
+		skill.CastTime *= quick;
+		skill.ChargeTime *= quick;
+		skill.Cooldown *= quick;
+		skill.ManaCost *= std::pow(EfficiencyScale, count(BoonId::Efficiency));
+		if (!spell)
+			return;
+		if (HasBoon(boons, BoonId::Overload))
+		{
+			skill.DamageScale *= OverloadDamage;
+			skill.ManaCost *= OverloadCost;
+		}
+		if (HasBoon(boons, BoonId::Unbound))
+		{
+			skill.Cooldown = std::min(skill.Cooldown, UnboundCooldown);
+			skill.ManaCost *= UnboundCost;
+		}
+	}
+
+	inline void FinishRunSkill(SkillTraits& skill, const RunLoadout& loadout)
+	{
+		if (skill.IsEmpty())
+			return;
+		if (HasBoon(loadout.Boons, BoonId::Concentration) && GetAbility(skill.Ability).Kind == AbilityKind::Projectile && skill.ExtraProjectiles > 0)
+		{
+			skill.DamageScale *= 1.0f + ConcentrationDamage * float(skill.ExtraProjectiles);
+			skill.ExtraProjectiles = 0;
+		}
+		const auto path = [&](PathNode node) { return HasPath(loadout.Path, node); };
+		const AbilityDef& def = GetAbility(skill.Ability);
+		float increased = 1.0f;
+		if (path(PathNode::Kindled) && def.Damages == Element::Fire)
+			increased += PathBiasDamage;
+		if (path(PathNode::Bedrock) && IsBedrockSpell(skill.Ability))
+			increased += PathBiasDamage;
+		if (path(PathNode::CloseQuarters) && IsCloseSpell(skill.Ability))
+			increased += PathBiasDamage;
+		if (path(PathNode::HeavyHand) && IsHeavySpell(skill.Ability))
+			increased += PathBiasDamage;
+		if (path(PathNode::Collector))
+			increased += PathCollectorDamage * float(std::count_if(loadout.Boons.begin(), loadout.Boons.end(), [](uint8_t stack) { return stack > 1; }));
+		skill.DamageScale *= increased;
+		if (path(PathNode::GlassEdge))
+			skill.DamageScale *= PathGlassDealt;
+		if (path(PathNode::Settled) && IsAreaSpell(skill.Ability))
+			skill.DamageScale *= PathSettledBlast;
+		if (path(PathNode::Demolitionist) && def.Kind == AbilityKind::Ground)
+			skill.AreaScale = GrowArea(skill.AreaScale, PathBiasArea);
+		if (path(PathNode::QuickStudy))
+		{
+			skill.CastTime *= PathStudyHaste;
+			skill.ChargeTime *= PathStudyHaste;
+			skill.Cooldown *= PathStudyHaste;
+		}
+		if (path(PathNode::PyreLord))
+		{
+			skill.DamageScale *= PathPyreDamage;
+			if (IsBasic(skill.Ability))
+				skill.ManaCost = 0.0f;
+		}
+	}
+
+	inline SkillTraits MakeSlotSkill(const RunLoadout& loadout, uint32_t slot, AbilityId spell)
+	{
+		SkillTraits skill = spell < AbilityId::Count && (IsBasic(spell) || IsBrawlSpell(spell)) ? MakeRunSkill(spell, loadout.Ranks[slot]) : SkillTraits{};
+		ApplyBoons(skill, loadout.Boons);
+		ApplyRunes(skill, SlotRunes(loadout, slot));
+		FinishRunSkill(skill, loadout);
 		return skill;
 	}
 
 	inline PlayerTraits MakeRunTraits(const RunLoadout& loadout)
 	{
-		const CardMask cards = RunCardsOf(loadout);
 		PlayerTraits traits = MakeBrawlTraits(BrawlLoadout{});
+		const auto count = [&](BoonId id) { return float(StackOf(loadout.Boons, id)); };
+		const auto path = [&](PathNode node) { return HasPath(loadout.Path, node); };
 		traits.MoveSpeed = RunMoveSpeed;
-		traits.MaxMana = RunMana + DeepWellMana * float(StackOf(loadout.Cards, loadout.Second, loadout.Third, CardId::DeepWell));
-		traits.ManaRegen = RunManaRegen * std::pow(QuickeningRegen, float(StackOf(loadout.Cards, loadout.Second, loadout.Third, CardId::Quickening)));
-		traits.OvercastCost = RunOvercastCost;
-		traits.Dodge.Cooldown = RunDodgeCooldown;
+		traits.AreaScale *= path(PathNode::Settled) ? PathSettledArea : 1.0f;
+		traits.ProjectileSpeedScale *= std::pow(VelocitySpeed, count(BoonId::Velocity));
+		traits.MaxMana = RunMana + WellMana * count(BoonId::DeepWell);
+		traits.ManaRegen = RunManaRegen + WellRegen * count(BoonId::DeepWell);
+		traits.Dodge.Cooldown = RunDodgeCooldown * (path(PathNode::KnifesEdge) ? 0.5f : 1.0f);
 		traits.DodgeCharges = RunDodgeCharges;
-		traits.CritChance = HasCard(cards, CardId::Precise) ? PreciseChance : 0.0f;
-		traits.CritMultiplier = PreciseMultiplier;
-		traits.Skills[0] = MakeRunSkill(BrawlBasic, loadout.Ranks[0], loadout.Cards);
-		for (uint32_t i = 0; i < SkillSlots; i++)
+		traits.Dodge.Durability = RunDodgeGuard;
+		traits.CritChance = PrecisionChance * count(BoonId::Precision);
+		traits.BloodRate = HasBoon(loadout.Boons, BoonId::BloodMagic) ? RunBloodRate : 0.0f;
+		if (path(PathNode::PyreLord))
 		{
-			const AbilityId spell = loadout.Spells[i];
-			traits.Skills[i + 1] = IsBrawlSpell(spell) ? MakeRunSkill(spell, loadout.Ranks[i + 1], loadout.Cards) : SkillTraits{};
-			if (spell == AbilityId::CrystalSword && HasCard(cards, CardId::ColossusBlade))
-			{
-				traits.Skills[i + 1].AreaScale = GrowArea(traits.Skills[i + 1].AreaScale, ColossusArea);
-				traits.Skills[i + 1].CastTime *= ColossusPace;
-			}
+			traits.MaxMana = 0.0f;
+			traits.ManaRegen = 0.0f;
+			traits.BloodRate = PathPyreBlood;
 		}
-		ApplyCasting(traits, cards);
-		ApplyApex(traits, cards);
+		traits.CritMultiplier = PrecisionCrit + PrecisionCritStep * std::max(count(BoonId::Precision) - 1.0f, 0.0f);
 		for (uint32_t slot = 0; slot < AbilitySlots; slot++)
-			ApplyRunes(traits.Skills[slot], SlotRunes(loadout, slot));
-		const auto stack = [&](CardId id) { return StackOf(loadout.Cards, loadout.Second, loadout.Third, id); };
-		const uint8_t swift = stack(CardId::SwiftRunes);
-		const uint8_t tongue = stack(CardId::QuickTongue);
-		const uint8_t sigils = stack(CardId::WideSigils);
-		const uint8_t multishot = stack(CardId::Multishot);
-		const uint8_t piercing = stack(CardId::Piercing);
-		const uint8_t chains = stack(CardId::ChainReaction);
-		const uint8_t keen = stack(CardId::KeenEdge);
-		for (SkillTraits& skill : traits.Skills)
-		{
-			if (skill.IsEmpty() || GetAbility(skill.Ability).Kind == AbilityKind::Shield)
-				continue;
-			const AbilityDef& def = GetAbility(skill.Ability);
-			if (swift > 1)
-				skill.Cooldown *= std::pow(StackSwiftRunes, float(swift - 1));
-			if (tongue > 1)
-			{
-				skill.CastTime /= std::pow(StackQuickTongue, float(tongue - 1));
-				skill.ChargeTime /= std::pow(StackQuickTongue, float(tongue - 1));
-			}
-			if (sigils > 1 && IsAreaSpell(skill.Ability))
-				skill.AreaScale *= 1.0f + StackWideSigils * float(sigils - 1);
-			const bool projectile = def.Kind == AbilityKind::Projectile;
-			if (projectile && multishot > 0)
-			{
-				skill.ExtraProjectiles = uint8_t(skill.ExtraProjectiles + multishot * (skill.Ability == AbilityId::ObsidianBlades ? 2u : 1u));
-				skill.DamageScale *= std::max(1.0f - MultishotCost * float(multishot), 0.5f);
-			}
-			if (projectile && piercing > 0)
-				skill.ExtraPierce = uint8_t(skill.ExtraPierce + piercing);
-			if (chains > 0 && (def.Chain > 0 || (projectile && chains >= 2)))
-			{
-				skill.ExtraChain = uint8_t(skill.ExtraChain + (def.Chain > 0 ? chains : 1u));
-				skill.DamageScale *= 1.0f - ChainReactionCost * float(chains);
-			}
-		}
-		const uint8_t precise = stack(CardId::Precise);
-		traits.CritChance = PreciseChance * float(precise) + KeenEdgeChance * float(keen);
-		traits.CritMultiplier = PreciseMultiplier + KeenEdgeDamage * float(keen);
-		if (HasCard(cards, CardId::HeavyRobes))
-			traits.MoveSpeed *= HeavyRobesSpeed;
-		if (HasCurse(loadout, CurseId::BrittleBones))
-		{
-			traits.DodgeCharges = uint8_t(traits.DodgeCharges + 1);
-			traits.Dodge.Cooldown *= BrittleDodge;
-		}
-		for (SkillTraits& skill : traits.Skills)
-		{
-			if (skill.IsEmpty())
-				continue;
-			if (HasCurse(loadout, CurseId::Fever))
-			{
-				skill.Cooldown *= FeverSpeed;
-				skill.CastTime *= FeverSpeed;
-				skill.ChargeTime *= FeverSpeed;
-			}
-		}
-		traits.MaxHealth = std::max(traits.MaxHealth - int32_t(loadout.Wounds), 20);
+			traits.Skills[slot] = MakeSlotSkill(loadout, slot, SlotSpell(loadout, slot));
+		const int32_t extra = (HasBoon(loadout.Boons, BoonId::IronWill) ? IronWillHealth : 0) + (path(PathNode::PyreLord) ? PathPyreWell * int32_t(StackOf(loadout.Boons, BoonId::DeepWell)) : 0) - (path(PathNode::Gambler) ? PathGambleHealth : 0);
+		traits.MaxHealth = std::max(traits.MaxHealth + extra - int32_t(loadout.Wounds), 20);
 		return traits;
-	}
-
-	inline bool CardFitsRun(const RunLoadout& loadout, CardId id)
-	{
-		const CardDef& card = GetCard(id);
-		const CardMask owned = RunCardsOf(loadout);
-		if (!InRunPool(id) || card.Rarity == CardRarity::Apex)
-			return false;
-		if (HasCard(owned, id))
-			return IsStackable(id) && HasCard(loadout.Cards, id) && StackOf(loadout.Cards, loadout.Second, loadout.Third, id) < MaxCardStack;
-		if (card.NeedsCard != CardId::Count && !HasCard(owned, card.NeedsCard))
-			return false;
-		if (card.Needs != AbilityId::Count && FindRunSlot(loadout, card.Needs) < 0 && (card.NeedsAlt == AbilityId::Count || FindRunSlot(loadout, card.NeedsAlt) < 0))
-			return false;
-		if (card.Kind != CardKind::Upgrade)
-			return true;
-		if (FindRunSlot(loadout, card.Spell) < 0)
-			return false;
-		uint32_t upgrades = 0;
-		for (const CardDef& other : Cards)
-			upgrades += other.Kind == CardKind::Upgrade && other.Spell == card.Spell && HasCard(loadout.Cards, other.Id) ? 1u : 0u;
-		return upgrades < MaxUpgradesPerSpell;
 	}
 
 	inline float CardCastScale(CardMask cards, float healthFraction, float manaBefore, float maxMana, bool overloaded, float weave)

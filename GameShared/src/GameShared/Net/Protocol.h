@@ -23,7 +23,7 @@
 
 namespace Game
 {
-	constexpr uint32_t ProtocolVersion = 138;
+	constexpr uint32_t ProtocolVersion = 163;
 	constexpr uint16_t DefaultPort = 27020;
 	constexpr uint32_t InputRedundancy = 4;
 	static_assert(uint8_t(AbilityId::Count) < EmoteFlag);
@@ -79,6 +79,8 @@ namespace Game
 		Quaking = 1u << 27,
 		Shade = 1u << 28,
 		Unseen = 1u << 29,
+		Roaring = 1u << 30,
+		Exposed = 1u << 31,
 	};
 
 	enum class ActionType : uint8_t
@@ -101,14 +103,15 @@ namespace Game
 		RunSkip,
 		RunPause,
 		RunBuy,
-		RunSell,
-		RunSwapSigils,
 		RunShrine,
-		RunSellCard,
+		RunSellBoon,
+		RunSwapSpells,
 		RunSocket,
 		RunUnsocket,
 		Rematch,
 		Emote,
+		SetPath,
+		RunDoor,
 		Count,
 	};
 
@@ -119,7 +122,9 @@ namespace Game
 		std::string Name;
 		uint8_t Honors = 0;
 		Cosmetics Style;
+		AbilityId Basic = DefaultBasic;
 		BrawlSpells Spells = DefaultBrawlSpells;
+		PathMask Path = 0;
 	};
 
 	struct ClientInput
@@ -164,12 +169,12 @@ namespace Game
 
 	inline ClientAction PackRunRules(const RunRules& rules)
 	{
-		return { .Action = ActionType::StartRun, .Value = uint16_t(rules.StartMinute | (rules.StartLevel << 8)), .Target = rules.Spawns, .Extra = rules.ShardRate | (uint32_t(rules.Only) << 16) | (rules.Immortal ? 1u << 24 : 0u) | (rules.Endless ? 1u << 25 : 0u) | (rules.AllRunes ? 1u << 26 : 0u) };
+		return { .Action = ActionType::StartRun, .Value = uint16_t(rules.StartMinute | (rules.StartLevel << 8)), .Target = rules.Spawns, .Extra = rules.ShardRate | (uint32_t(rules.Only) << 16) | (rules.Immortal ? 1u << 24 : 0u) | (rules.Endless ? 1u << 25 : 0u) | (rules.AllRunes ? 1u << 26 : 0u) | (uint32_t(rules.Master) << 27) };
 	}
 
 	inline RunRules UnpackRunRules(const ClientAction& action)
 	{
-		return SanitizeRunRules({ .StartMinute = uint8_t(action.Value & 0xFFu), .StartLevel = uint8_t(action.Value >> 8), .Spawns = action.Target, .ShardRate = uint16_t(action.Extra & 0xFFFFu), .Only = uint8_t((action.Extra >> 16) & 0xFFu), .Immortal = ((action.Extra >> 24) & 1u) != 0, .Endless = ((action.Extra >> 25) & 1u) != 0, .AllRunes = ((action.Extra >> 26) & 1u) != 0 });
+		return SanitizeRunRules({ .StartMinute = uint8_t(action.Value & 0xFFu), .StartLevel = uint8_t(action.Value >> 8), .Spawns = action.Target, .ShardRate = uint16_t(action.Extra & 0xFFFFu), .Only = uint8_t((action.Extra >> 16) & 0xFFu), .Immortal = ((action.Extra >> 24) & 1u) != 0, .Endless = ((action.Extra >> 25) & 1u) != 0, .AllRunes = ((action.Extra >> 26) & 1u) != 0, .Master = MasterId((action.Extra >> 27) & 7u) });
 	}
 
 	struct SessionInfo
@@ -309,22 +314,36 @@ namespace Game
 		uint32_t Flags = 0;
 		uint8_t Charge = 0;
 		uint8_t Ward = 0;
+		uint8_t Poise = 0;
 		Vec2 CastPoint;
 		float CastAim = 0.0f;
 
 		bool Has(EntityFlags flag) const { return (Flags & uint32_t(flag)) != 0; }
-		bool Warded() const { return Kind == EntityKind::Player && Has(EntityFlags::Warded) && !Has(EntityFlags::Dead); }
+		bool Warded() const { return (Kind == EntityKind::Player || Kind == EntityKind::Veyra) && Has(EntityFlags::Warded) && !Has(EntityFlags::Dead); }
 		float GetWard() const { return float(Ward) / 255.0f; }
 		bool AimsFromPoint() const { return Kind == EntityKind::Player && Has(EntityFlags::Attacking) && Variant == uint8_t(AbilityId::EarthSpike); }
 		bool Guarding() const { return ((Kind == EntityKind::Player && Has(EntityFlags::Attacking) && Variant == uint8_t(AbilityId::HexShield)) || Has(EntityFlags::Guard)) && !Has(EntityFlags::Dead); }
 		float GetGuard() const { return float(Charge) / 255.0f; }
 		float GetScale() const { return float(Scale) / 16.0f; }
 		float GetChargePower() const { return float(Charge) / 255.0f; }
+		float GetPoise() const { return float(Poise) / 255.0f; }
 	};
 
 	inline uint8_t PackCharge(float power)
 	{
 		return uint8_t(std::lround(std::clamp(power, 0.0f, 1.0f) * 255.0f));
+	}
+
+	inline constexpr float ReachStep = 0.05f;
+
+	inline uint8_t PackReach(float reach)
+	{
+		return uint8_t(std::lround(std::clamp(reach / ReachStep, 0.0f, 255.0f)));
+	}
+
+	inline float UnpackReach(uint8_t packed)
+	{
+		return float(packed) * ReachStep;
 	}
 
 	inline constexpr float LeadStep = 0.02f;

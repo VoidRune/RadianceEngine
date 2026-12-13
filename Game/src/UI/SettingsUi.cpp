@@ -250,26 +250,40 @@ namespace Game
 			UiDrawList& draw = ui.Draw();
 			rows.Section("QUALITY");
 			bool visuals = false;
+			const Rdn::Extent2D extent = app.GetExtent();
+			const GraphicsCost cost = EstimateGraphicsCost(settings.Shadows, settings.Gi, settings.Grass, settings.Aa, settings.RenderScale, app.GetGpuRating().Score, extent.Width, extent.Height);
+			const auto costHint = [&](UiRect row, float ms)
+			{
+				if (ms >= 0.05f)
+					draw.TextAligned(UiRect{ row.X - 100.0f, row.Y, 88.0f, row.H }, std::format("+{:.1f} ms", ms), Theme::Body(13.5f, ms >= 6.0f ? Theme::Danger : ms >= 3.0f ? Theme::Warning : Theme::Faint), { 1.0f, 0.5f });
+			};
 			int shadows = int(settings.Shadows);
-			if (ui.Choice(Ui::MakeId("settings.shadows"), rows.Row("Shadows").CutLeft(230.0f), shadows, ShadowOptions))
+			UiRect shadowRow = rows.Row("Shadows");
+			costHint(shadowRow, cost.Shadows);
+			if (ui.Choice(Ui::MakeId("settings.shadows"), shadowRow.CutLeft(230.0f), shadows, ShadowOptions))
 			{
 				settings.Shadows = ShadowQuality(shadows);
 				visuals = true;
 			}
 			int gi = int(settings.Gi);
-			if (ui.Choice(Ui::MakeId("settings.gi"), rows.Row("Indirect light").CutLeft(230.0f), gi, GiOptions))
+			UiRect giRow = rows.Row("Dynamic lighting");
+			costHint(giRow, cost.Gi);
+			if (ui.Choice(Ui::MakeId("settings.gi"), giRow.CutLeft(230.0f), gi, GiOptions))
 			{
 				settings.Gi = GiQuality(gi);
 				visuals = true;
 			}
 			int grass = int(settings.Grass);
-			if (ui.Choice(Ui::MakeId("settings.grass"), rows.Row("Grass").CutLeft(230.0f), grass, GrassOptions))
+			UiRect grassRow = rows.Row("Grass");
+			costHint(grassRow, cost.Grass);
+			if (ui.Choice(Ui::MakeId("settings.grass"), grassRow.CutLeft(230.0f), grass, GrassOptions))
 			{
 				settings.Grass = GrassQuality(grass);
 				visuals = true;
 			}
 			int aa = int(settings.Aa);
 			UiRect aaRow = rows.Row("Anti-aliasing");
+			costHint(aaRow, cost.Aa);
 			if (ui.Choice(Ui::MakeId("settings.aa"), aaRow.CutLeft(230.0f), aa, AntiAliasingOptions))
 			{
 				settings.Aa = AntiAliasing(aa);
@@ -294,6 +308,8 @@ namespace Game
 				app.ApplyRecommendedGraphics();
 			recommend.CutLeft(14.0f);
 			draw.TextAligned(recommend, std::format("{} tier", GraphicsTierNames[size_t(app.GetRecommendedGraphics())]), Theme::Body(14.0f, Theme::Faint), { 0.0f, 0.5f });
+			const float total = cost.Total();
+			draw.TextAligned(rows.Area().CutTop(30.0f), std::format("Estimated GPU time on this GPU: about {:.1f} ms per frame", total), Theme::Body(14.0f, total >= 16.0f ? Theme::Warning : Theme::Faint), { 0.0f, 0.5f });
 
 			rows.Section("DIAGNOSTICS");
 			ui.Checkbox(Ui::MakeId("settings.performance"), rows.Row("Performance", 34.0f), "Show frame and GPU timings (F2)", settings.ShowPerformance);
