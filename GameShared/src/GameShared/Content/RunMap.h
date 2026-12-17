@@ -1,4 +1,5 @@
 #pragma once
+#include "GameShared/Content/Masters.h"
 #include "GameShared/Core/Random.h"
 #include <algorithm>
 #include <array>
@@ -7,9 +8,9 @@
 namespace Game
 {
 	inline constexpr uint8_t MapLayers = 7;
+	inline constexpr uint8_t MaxMapLayers = 21;
 	inline constexpr uint8_t MapColumns = 3;
-	inline constexpr uint8_t MapRooms = MapLayers * MapColumns;
-	inline constexpr uint8_t GuardianLayer = MapLayers - 1;
+	inline constexpr uint8_t MapRooms = MaxMapLayers * MapColumns;
 	inline constexpr uint8_t NoRoom = 0xFF;
 	inline constexpr uint8_t DoorSlots = 3;
 	inline constexpr uint8_t AllDoors = 0b111;
@@ -76,12 +77,15 @@ namespace Game
 	inline constexpr uint8_t RoomIndex(uint8_t layer, uint8_t column) { return uint8_t(layer * MapColumns + column); }
 	inline constexpr uint8_t RoomLayer(uint8_t room) { return uint8_t(room / MapColumns); }
 	inline constexpr uint8_t RoomColumn(uint8_t room) { return uint8_t(room % MapColumns); }
-	inline constexpr uint32_t RoomBit(uint8_t room) { return room < MapRooms ? 1u << room : 0u; }
+	inline constexpr uint64_t RoomBit(uint8_t room) { return room < MapRooms ? uint64_t(1) << room : 0u; }
 
 	struct ActMap
 	{
 		std::array<MapRoom, MapRooms> Rooms{};
-		std::array<uint8_t, MapLayers> Width{};
+		std::array<uint8_t, MaxMapLayers> Width{};
+		uint8_t Layers = MapLayers;
+
+		uint8_t Guardian() const { return uint8_t(Layers - 1); }
 
 		const MapRoom& At(uint8_t room) const
 		{
@@ -120,7 +124,7 @@ namespace Game
 	inline uint8_t DoorMaskOf(const ActMap& map, uint8_t room)
 	{
 		const uint8_t layer = RoomLayer(room);
-		if (room >= MapRooms || layer >= GuardianLayer)
+		if (room >= MapRooms || layer >= map.Guardian())
 			return 0;
 		uint8_t mask = 0;
 		for (uint8_t column = 0; column < map.Width[layer + 1]; column++)
@@ -132,7 +136,7 @@ namespace Game
 	inline uint8_t DoorTarget(const ActMap& map, uint8_t room, uint8_t slot)
 	{
 		const uint8_t layer = RoomLayer(room);
-		if (room >= MapRooms || layer >= GuardianLayer || slot >= DoorSlots)
+		if (room >= MapRooms || layer >= map.Guardian() || slot >= DoorSlots)
 			return NoRoom;
 		const uint8_t column = DoorColumn(slot, map.Width[layer + 1]);
 		if (column == NoRoom || (map.Rooms[room].Next & (1u << column)) == 0)
@@ -140,18 +144,22 @@ namespace Game
 		return RoomIndex(uint8_t(layer + 1), column);
 	}
 
-	inline uint8_t RoomTier(uint8_t act, uint8_t room, RoomKind kind)
+	inline uint8_t RoomTier(const ActMap& map, uint8_t act, uint8_t room, RoomKind kind)
 	{
-		constexpr uint8_t LayerTiers[] = { 1, 1, 2, 2, 3, 3, 4 };
-		static_assert(std::size(LayerTiers) == MapLayers);
-		const uint32_t tier = LayerTiers[std::min<uint8_t>(RoomLayer(room), GuardianLayer)] + (std::max<uint8_t>(act, 1) - 1u) + (kind == RoomKind::Elite ? 1u : 0u);
+		const uint32_t layer = std::min<uint32_t>(RoomLayer(room), map.Guardian());
+		const uint32_t tier = 1u + 3u * layer / std::max<uint32_t>(map.Guardian(), 1u) + (std::max<uint8_t>(act, 1) - 1u) + (kind == RoomKind::Elite ? 1u : 0u);
 		return uint8_t(std::min<uint32_t>(tier, 4u));
 	}
 
-	inline ActMap MakeActMap(uint32_t runSeed, uint8_t act)
+	inline ActMap MakeMasterMap(uint32_t runSeed, MasterId master);
+
+	inline ActMap MakeActMap(uint32_t runSeed, uint8_t act, MasterId master = MasterId::None)
 	{
+		if (master != MasterId::None)
+			return MakeMasterMap(runSeed, master);
 		Random random(MixSeed(runSeed, 0xAC7u, act));
 		ActMap map;
+		const uint8_t GuardianLayer = map.Guardian();
 		map.Width[0] = 1;
 		map.Width[GuardianLayer] = 1;
 		for (uint8_t layer = 1; layer < GuardianLayer; layer++)
@@ -260,6 +268,81 @@ namespace Game
 				MapRoom& room = map.Rooms[RoomIndex(layer, column)];
 				room.Reward = room.Kind == RoomKind::Fight ? rollReward(layer) : room.Kind == RoomKind::Elite ? RoomReward::Treasure : RoomReward::None;
 			}
+		return map;
+	}
+
+	inline uint8_t ProbeLayer(const ActMap& map)
+	{
+		return uint8_t(std::max(2, map.Guardian() * 2 / 7));
+	}
+
+	inline uint8_t ForgeLayer(const ActMap& map)
+	{
+		return uint8_t(map.Guardian() / 2);
+	}
+
+	inline bool IsForgeLayer(const ActMap& map, uint8_t layer)
+	{
+		return layer == ForgeLayer(map) || layer + 1 == map.Guardian();
+	}
+
+	inline ActMap MakeMasterMap(uint32_t runSeed, MasterId master)
+	{
+		Random random(MixSeed(runSeed, 0xAC7u, 0x3A5u + uint32_t(master)));
+		ActMap map;
+		map.Layers = uint8_t(std::clamp<uint32_t>(GetMaster(master).Rooms + 1u, 4u, MaxMapLayers));
+		const uint8_t guardian = map.Guardian();
+		const uint8_t probe = ProbeLayer(map);
+		const uint8_t forge = ForgeLayer(map);
+		const uint8_t choice = uint8_t(std::max<int32_t>(forge - 2, probe + 1));
+		const uint8_t champion = uint8_t(guardian - 2);
+		for (uint8_t layer = 0; layer <= guardian; layer++)
+			map.Width[layer] = layer == 0 || layer == guardian || layer == probe || layer == champion || IsForgeLayer(map, layer) ? 1 : layer == choice ? 2 : uint8_t(2 + random.Below(2));
+		for (uint8_t layer = 0; layer < guardian; layer++)
+		{
+			const uint8_t from = map.Width[layer];
+			const uint8_t to = map.Width[layer + 1];
+			uint8_t i = 0;
+			uint8_t j = 0;
+			map.Rooms[RoomIndex(layer, i)].Next |= uint8_t(1u << j);
+			while (i + 1 < from || j + 1 < to)
+			{
+				if (i + 1 >= from)
+					j++;
+				else if (j + 1 >= to)
+					i++;
+				else if (const uint32_t step = random.Below(3); step == 0)
+					i++;
+				else if (step == 1)
+					j++;
+				else
+				{
+					i++;
+					j++;
+				}
+				map.Rooms[RoomIndex(layer, i)].Next |= uint8_t(1u << j);
+			}
+		}
+		constexpr RoomReward Rewards[] = { RoomReward::Rune, RoomReward::Boon, RoomReward::Rank, RoomReward::Spell };
+		for (uint8_t layer = 0; layer <= guardian; layer++)
+		{
+			std::array<RoomReward, std::size(Rewards)> bag = { Rewards[0], Rewards[1], Rewards[2], Rewards[3] };
+			for (size_t k = bag.size(); k > 1; k--)
+				std::swap(bag[k - 1], bag[random.Below(uint32_t(k))]);
+			for (uint8_t column = 0; column < map.Width[layer]; column++)
+			{
+				MapRoom& room = map.Rooms[RoomIndex(layer, column)];
+				if (layer == guardian)
+					room.Kind = RoomKind::Guardian;
+				else if (IsForgeLayer(map, layer))
+					room.Kind = RoomKind::Shop;
+				else if (layer == champion || (layer == choice && column == 0))
+					room.Kind = RoomKind::Elite;
+				else
+					room.Kind = RoomKind::Fight;
+				room.Reward = room.Kind == RoomKind::Fight ? (layer == 0 ? RoomReward::Rune : bag[column]) : room.Kind == RoomKind::Elite ? RoomReward::Treasure : RoomReward::None;
+			}
+		}
 		return map;
 	}
 

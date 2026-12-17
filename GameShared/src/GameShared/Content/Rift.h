@@ -8,7 +8,7 @@
 namespace Game
 {
 	inline constexpr uint32_t RiftRows = 8;
-	inline constexpr float RiftReach = 6.0f;
+	inline constexpr float RiftReach = 5.5f;
 	inline constexpr float RiftStart = 0.8f;
 	inline constexpr float RiftSpeed = 9.0f;
 	inline constexpr float RiftNarrow = 0.35f;
@@ -26,10 +26,12 @@ namespace Game
 		Vec2 Origin;
 		Vec2 Axis{ 1.0f, 0.0f };
 		float Area = 1.0f;
+		float Width = 1.0f;
+		float Length = 1.0f;
 
-		float GetReach() const { return RiftReach * Area; }
+		float GetReach() const { return RiftReach * Area * Length; }
 		float GetRow(uint32_t row) const { return std::lerp(RiftStart, GetReach(), float(row) / float(RiftRows - 1)); }
-		float GetHalfWidth(float along) const { return std::lerp(RiftNarrow, RiftWide, std::clamp(along / GetReach(), 0.0f, 1.0f)) * Area; }
+		float GetHalfWidth(float along) const { return std::lerp(RiftNarrow, RiftWide, std::clamp(along / GetReach(), 0.0f, 1.0f)) * Area * Width; }
 		Vec2 GetPoint(uint32_t row) const { return Origin + Axis * GetRow(row); }
 
 		uint32_t RowNear(float along) const

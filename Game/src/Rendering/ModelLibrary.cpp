@@ -23,7 +23,7 @@ namespace Game
 		for (const ModelPack& pack : packs)
 		{
 			ModelLibraryData data;
-			if (!LoadModelLibrary(pack.Path, data))
+			if (!LoadModelLibrary(pack.Path, data, true))
 			{
 				if (pack.Required)
 				{

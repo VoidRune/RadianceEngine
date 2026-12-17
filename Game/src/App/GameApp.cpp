@@ -175,6 +175,8 @@ namespace Game
 				m_Settings.RenderScale = std::clamp(scale, MinRenderScale, MaxRenderScale);
 			else if (key == "Grass")
 				grass = ParseName(value, GrassQualityNames, m_Settings.Grass);
+			else if (key == "Textures")
+				m_TexturesStored = ParseName(value, TextureQualityNames, m_Settings.Textures);
 			else if (key == "AntiAliasing")
 				antiAliasing = ParseName(value, AntiAliasingNames, m_Settings.Aa);
 			else if (key == "ScreenShake")
@@ -216,6 +218,7 @@ namespace Game
 			m_Stored.RenderScale = m_Settings.RenderScale;
 			m_Stored.Aa = m_Settings.Aa;
 			m_Stored.Grass = m_Settings.Grass;
+			m_Stored.Textures = m_Settings.Textures;
 			m_Stored.ShowControls = m_Settings.ShowControls;
 			m_Stored.ScreenShake = m_Settings.ScreenShake;
 			break;
@@ -247,7 +250,7 @@ namespace Game
 			<< "\nVolume=" << m_Stored.Volume << "\nMusicVolume=" << m_Stored.MusicVolume << "\nEffectsVolume=" << m_Stored.EffectsVolume << "\nMuted=" << (m_Stored.Muted ? 1 : 0)
 			<< "\nShadows=" << ShadowQualityNames[size_t(m_Stored.Shadows)] << "\nGi=" << GiQualityNames[size_t(m_Stored.Gi)] << "\nDisplayMode=" << DisplayModeNames[size_t(m_Stored.Display.Mode)]
 			<< "\nMonitor=" << m_Stored.Display.Monitor << "\nResolution=" << resolution.Width << "x" << resolution.Height << "@" << resolution.RefreshRate << "\nVsync=" << (m_Stored.Vsync ? 1 : 0)
-			<< "\nFrameCap=" << m_Stored.FrameCap << "\nRenderScale=" << m_Stored.RenderScale << "\nAntiAliasing=" << AntiAliasingNames[size_t(m_Stored.Aa)] << "\nGrass=" << GrassQualityNames[size_t(m_Stored.Grass)] << "\nShowControls=" << (m_Stored.ShowControls ? 1 : 0) << "\nScreenShake=" << m_Stored.ScreenShake
+			<< "\nFrameCap=" << m_Stored.FrameCap << "\nRenderScale=" << m_Stored.RenderScale << "\nAntiAliasing=" << AntiAliasingNames[size_t(m_Stored.Aa)] << "\nGrass=" << GrassQualityNames[size_t(m_Stored.Grass)] << "\nTextures=" << TextureQualityNames[size_t(m_Stored.Textures)] << "\nShowControls=" << (m_Stored.ShowControls ? 1 : 0) << "\nScreenShake=" << m_Stored.ScreenShake
 			<< "\nUiScale=" << m_Stored.UiScale << "\nBrightness=" << m_Stored.Brightness << "\n";
 		for (size_t i = 0; i < size_t(Action::Count); i++)
 			file << "Bind." << GetActionDef(Action(i)).Key << "=" << FormatBinding(m_Stored.KeyBindings[i]) << "\n";
@@ -311,6 +314,7 @@ namespace Game
 		m_Settings.GateStage = options.GateStage;
 		m_Settings.OpenPanel = options.OpenPanel;
 		m_Settings.ShadeStageUnseen = options.ShadeStageUnseen;
+		m_Settings.ApexStage = options.ApexStage;
 		m_Settings.AshlingStage = options.AshlingStage;
 		m_Settings.ChronoStage = options.ChronoStage;
 		m_Settings.StageTime = options.StageTime;
@@ -369,8 +373,21 @@ namespace Game
 		RDN_LOG("{} is {} with {} MB of device memory and {} shader units, scored {} from its {}{}, recommended graphics tier {}", gpu.Name,
 			gpu.Discrete ? "a discrete GPU" : gpu.Integrated ? "an integrated GPU" : "not a GPU", gpu.DeviceLocalMemory >> 20, gpu.ShaderUnits, m_GpuRating.Score,
 			GpuRatingSourceNames[size_t(m_GpuRating.Source)], m_GpuRating.Laptop ? " as a laptop part" : "", GraphicsTierNames[size_t(m_RecommendedGraphics)]);
-		if (m_Settings.SaveProfiles && (m_GraphicsGpu != gpu.Name || !m_GraphicsTier))
+		m_RecommendedTextures = RecommendTextures(gpu);
+		const bool gpuChanged = m_GraphicsGpu != gpu.Name;
+		if (m_Settings.SaveProfiles && (gpuChanged || !m_GraphicsTier))
 			AdoptGraphicsTier();
+		if (!m_TexturesStored || (m_Settings.SaveProfiles && gpuChanged))
+		{
+			m_Settings.Textures = m_TexturesStored ? std::min(m_Settings.Textures, m_RecommendedTextures) : m_RecommendedTextures;
+			m_Stored.Textures = m_Settings.Textures;
+			m_PreferencesDirty = m_Settings.SaveProfiles;
+			m_PreferencesDelay = 0.0f;
+			RDN_LOG("Texture quality for {} MB of device memory: {}", gpu.DeviceLocalMemory >> 20, TextureQualityNames[size_t(m_Settings.Textures)]);
+		}
+		if (options.Textures)
+			m_Settings.Textures = TextureQuality(*options.Textures);
+		m_LoadedTextures = m_Settings.Textures;
 		if (options.Vsync)
 			m_Settings.Vsync = *options.Vsync;
 		if (options.FrameCap)
@@ -429,7 +446,8 @@ namespace Game
 		m_Ui = std::make_unique<Ui>(*m_UiAssets, *m_Window);
 		m_Ui->SetUserScale(float(m_Settings.UiScale) / 100.0f);
 		m_Performance = std::make_unique<PerformanceWindow>();
-		m_MenuBackdrop = std::make_unique<MenuBackdrop>(*m_Device, *m_Allocator, m_PresentQueue->GetSurfaceFormat(), options.MenuGrains);
+		const bool menuLite = options.MenuLite.value_or(m_GpuRating.Score < GraphicsTierScores[size_t(GraphicsTier::Medium)]);
+		m_MenuBackdrop = std::make_unique<MenuBackdrop>(*m_Device, *m_Allocator, m_PresentQueue->GetSurfaceFormat(), menuLite, options.MenuGrains);
 		if (options.MenuSeed)
 			m_MenuBackdrop->SetSeed(*options.MenuSeed);
 		if (options.MenuPalette >= 0)
@@ -447,26 +465,26 @@ namespace Game
 		const bool session = options.LightingTest || options.HostPort || options.JoinAddress;
 		if (options.Splash.value_or(!session && m_ScreenshotPath.empty()))
 		{
-			m_Loading = std::async(std::launch::async, [&device = *m_Device, &allocator = *m_Allocator, format = m_PresentQueue->GetSurfaceFormat()]
+			m_Loading = std::async(std::launch::async, [&device = *m_Device, &allocator = *m_Allocator, format = m_PresentQueue->GetSurfaceFormat(), textures = m_LoadedTextures, budget = m_Launch.TextureBudget]
 			{
 				LowerThreadPriority();
-				return LoadWorld(device, allocator, format);
+				return LoadWorld(device, allocator, format, textures, budget);
 			});
 			m_State = std::make_unique<SplashState>(*this);
 		}
 		else
 		{
-			AdoptWorld(LoadWorld(*m_Device, *m_Allocator, m_PresentQueue->GetSurfaceFormat()));
+			AdoptWorld(LoadWorld(*m_Device, *m_Allocator, m_PresentQueue->GetSurfaceFormat(), m_LoadedTextures, m_Launch.TextureBudget));
 			m_State = CreateStartState();
 		}
 	}
 
-	GameApp::LoadedWorld GameApp::LoadWorld(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format format)
+	GameApp::LoadedWorld GameApp::LoadWorld(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format format, TextureQuality textures, uint64_t textureBudget)
 	{
 		const Rdn::Timer timer;
 		LoadedWorld world;
 		world.Renderer = std::make_unique<WorldRenderer>(device, allocator, format);
-		if (!world.Renderer->LoadModels(ModelPacks, world.Error))
+		if (!world.Renderer->LoadModels(ModelPacks, textures, textureBudget, world.Error))
 			return world;
 		RegisterSpellMeshes(*world.Renderer);
 		RegisterPeakMeshes(*world.Renderer);
@@ -490,6 +508,8 @@ namespace Game
 		m_WorldRenderer->GetSun().Enabled = m_Launch.Sun;
 		m_WorldRenderer->SetTranslucency(m_Launch.Translucency);
 		m_WorldRenderer->SetPointLights(m_Launch.PointLights);
+		m_WorldRenderer->SetCulling(m_Launch.Culling);
+		m_WorldRenderer->SetLods(m_Launch.Lods);
 		m_WorldRenderer->SetGlassModels(m_Launch.Refraction);
 		m_WorldRenderer->SetShadowQuality(m_Settings.Shadows);
 		m_WorldRenderer->SetGiQuality(m_Settings.Gi);
@@ -789,6 +809,16 @@ namespace Game
 		return uint64_t(m_Window->Width()) * m_Window->Height();
 	}
 
+	uint64_t GameApp::GetTextureBytes(TextureQuality quality) const
+	{
+		return m_WorldRenderer ? m_WorldRenderer->GetTextureBytes(quality) : 0;
+	}
+
+	std::pair<uint64_t, uint64_t> GameApp::GetTextureResidency() const
+	{
+		return m_WorldRenderer ? std::pair(m_WorldRenderer->GetResidentTextureBytes(), m_WorldRenderer->GetTextureBudget()) : std::pair<uint64_t, uint64_t>();
+	}
+
 	GraphicsPreset GameApp::GetRecommendedPreset()
 	{
 		return RecommendPreset(m_RecommendedGraphics, GetDisplayPixels());
@@ -803,6 +833,7 @@ namespace Game
 		m_Settings.RenderScale = preset.RenderScale;
 		m_Settings.Aa = preset.Aa;
 		m_Settings.Grass = preset.Grass;
+		m_Settings.Textures = m_RecommendedTextures;
 		ApplyVisualSettings();
 		RememberSettings(SettingsGroup::Visuals);
 	}

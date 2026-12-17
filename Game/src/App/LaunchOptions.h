@@ -51,13 +51,16 @@ namespace Game
 		bool MenuPolish = true;
 		std::optional<uint32_t> MenuSeed;
 		uint32_t MenuGrains = 0;
+		std::optional<bool> MenuLite;
 		int MenuEvent = -1;
 		std::optional<uint8_t> Tonemap;
 		std::optional<uint8_t> Shadows;
 		std::optional<uint8_t> Grass;
+		std::optional<uint8_t> Textures;
 		std::optional<uint8_t> Gi;
 		std::optional<bool> Vsync;
 		std::optional<uint32_t> FrameCap;
+		uint64_t TextureBudget = 0;
 		std::optional<uint32_t> PathPoints;
 		std::optional<uint8_t> Latency;
 		std::optional<uint32_t> RenderScale;
@@ -82,6 +85,8 @@ namespace Game
 		bool Sun = true;
 		bool Translucency = true;
 		bool PointLights = true;
+		bool Culling = true;
+		bool Lods = true;
 		bool Refraction = true;
 		uint8_t DistortionStage = 0;
 		bool GrassStage = false;
@@ -93,6 +98,7 @@ namespace Game
 		bool GateStage = false;
 		uint8_t OpenPanel = 0;
 		bool ShadeStageUnseen = false;
+		bool ApexStage = false;
 		uint8_t AshlingStage = 0;
 		uint8_t ChronoStage = 0;
 		float StageTime = -1.0f;

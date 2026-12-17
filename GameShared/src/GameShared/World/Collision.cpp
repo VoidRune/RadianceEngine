@@ -283,6 +283,52 @@ namespace Game
 		return level.Floating && level.Map.IsAbyssAt(position);
 	}
 
+	const Plateau* RimPlateau(const Level& level)
+	{
+		if (!level.Peak.IsEmpty())
+			return &level.Peak;
+		if (!level.Hall.IsEmpty())
+			return &level.Hall.Outline;
+		return nullptr;
+	}
+
+	Vec2 FallDrift(const Level& level, Vec2 position, Vec2& velocity, float dt)
+	{
+		const auto bound = [&](Vec2 point)
+		{
+			return Vec2(std::clamp(point.x, 0.5f, float(level.Map.GetWidth()) - 0.5f), std::clamp(point.y, 0.5f, float(level.Map.GetHeight()) - 0.5f));
+		};
+		const Vec2 to = bound(position + velocity * dt);
+		if (const Plateau* rim = RimPlateau(level))
+		{
+			const float limit = std::max(rim->RimDistance(position), -FallWallGap);
+			const float reached = rim->RimDistance(to);
+			if (reached <= limit)
+				return to;
+			const Vec2 slope = rim->Gradient(rim->Rim, to);
+			if (LengthSquared(slope) < 1e-8f)
+			{
+				velocity = {};
+				return position;
+			}
+			const Vec2 inward = Normalize(slope);
+			velocity -= inward * std::max(Dot(velocity, inward), 0.0f);
+			const Vec2 slid = bound(to - inward * (reached - limit));
+			return rim->RimDistance(slid) <= limit + 0.02f ? slid : position;
+		}
+		if (!level.Floating || !IsOverVoid(level, position) || IsOverVoid(level, to))
+			return to;
+		const Vec2 alongX = bound(position + Vec2(velocity.x * dt, 0.0f));
+		const Vec2 alongY = bound(position + Vec2(0.0f, velocity.y * dt));
+		const bool x = IsOverVoid(level, alongX);
+		const bool y = IsOverVoid(level, alongY);
+		if (!x)
+			velocity.x = 0.0f;
+		if (!y)
+			velocity.y = 0.0f;
+		return x ? alongX : y ? alongY : position;
+	}
+
 	bool CrossesVoid(const Level& level, Vec2 from, Vec2 to)
 	{
 		if (!level.Floating)

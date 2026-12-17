@@ -304,6 +304,9 @@ namespace Game
 		Attach(enemy(EntityKind::LensWisp, "Skeleton_Mage_", 0.7f, Stance::Light), "Skeleton_Staff", rightHand);
 		Attach(enemy(EntityKind::IceDuelist, "Skeleton_Warrior_", 0.82f, Stance::Heavy), "Skeleton_Blade", rightHand);
 		Attach(enemy(EntityKind::RimeArcher, "Skeleton_Rogue_", 0.8f, Stance::Light), "Skeleton_Staff", rightHand);
+		enemy(EntityKind::FrostHound, "Skeleton_Minion_", 0.6f, Stance::Skeleton);
+		Attach(enemy(EntityKind::RimeMender, "Skeleton_Mage_", 0.8f, Stance::Light), "Skeleton_Staff", rightHand);
+		Attach(enemy(EntityKind::FrostHerald, "Skeleton_Warrior_", 0.95f, Stance::Heavy), "Skeleton_Staff", rightHand);
 		if (m_Outfits[size_t(Outfit::Frostwarden)])
 		{
 			PlayerLook veyra;
@@ -583,6 +586,12 @@ namespace Game
 			return { Anim::MagicCast, Anim::MagicShoot };
 		case AbilityId::GlacialEruption:
 			return { Anim::CastNova };
+		case AbilityId::DiamondWard:
+			return { Anim::CastNova };
+		case AbilityId::Ascension:
+			return { Anim::MagicRaise, Anim::MagicShoot };
+		case AbilityId::Pounce:
+			return { Anim::HeavyStab };
 		case AbilityId::BruteSlam:
 		case AbilityId::BruteQuake:
 			return { Anim::Chop };

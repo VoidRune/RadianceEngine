@@ -28,6 +28,7 @@ namespace Game
 		bool SplitNodes = false;
 		bool KeepOrigin = false;
 		float Joint = 0.0f;
+		bool CloseUp = false;
 	};
 
 	struct ModelPack
@@ -85,12 +86,12 @@ namespace Game
 		{ .Path = "Original/Emberhold", .Kind = ModelSourceKind::Scan, .TextureSize = 1024, .SplitNodes = true },
 		{ .Path = "Original/Market", .Kind = ModelSourceKind::Scan, .TextureSize = 512, .SplitNodes = true },
 		{ .Path = "Original/Chess", .Kind = ModelSourceKind::Scan, .TextureSize = 512, .SplitNodes = true },
-		{ .Path = "Original/Hero", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true },
-		{ .Path = "Original/FrostMage", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true },
-		{ .Path = "Original/VoidMage", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true },
-		{ .Path = "Original/Armory", .Kind = ModelSourceKind::Scan, .TextureSize = 512, .SplitNodes = true, .KeepOrigin = true },
-		{ .Path = "Original/Crown", .Kind = ModelSourceKind::Scan, .TextureSize = 512, .SplitNodes = true, .KeepOrigin = true },
-		{ .Path = "Original/FrostCrown", .Kind = ModelSourceKind::Scan, .TextureSize = 512, .SplitNodes = true, .KeepOrigin = true },
+		{ .Path = "Original/Hero", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true, .CloseUp = true },
+		{ .Path = "Original/FrostMage", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true, .CloseUp = true },
+		{ .Path = "Original/VoidMage", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true, .CloseUp = true },
+		{ .Path = "Original/Armory", .Kind = ModelSourceKind::Scan, .TextureSize = 512, .SplitNodes = true, .KeepOrigin = true, .CloseUp = true },
+		{ .Path = "Original/Crown", .Kind = ModelSourceKind::Scan, .TextureSize = 512, .SplitNodes = true, .KeepOrigin = true, .CloseUp = true },
+		{ .Path = "Original/FrostCrown", .Kind = ModelSourceKind::Scan, .TextureSize = 512, .SplitNodes = true, .KeepOrigin = true, .CloseUp = true },
 		{ .Path = "Original/Glacier", .Kind = ModelSourceKind::Scan, .TextureSize = 1024, .SplitNodes = true },
 		{ .Path = "Original/Ruins", .Kind = ModelSourceKind::Scan, .TextureSize = 1024, .SplitNodes = true },
 		{ .Path = "Original/Summit", .Kind = ModelSourceKind::Scan, .TextureSize = 1024, .SplitNodes = true },
@@ -102,9 +103,9 @@ namespace Game
 		{ .Path = "Original/Abyssal", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true, .KeepOrigin = true },
 		{ .Path = "Original/Forge", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true, .KeepOrigin = true },
 		{ .Path = "Original/ForgeBackdrop", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true, .KeepOrigin = true },
-		{ .Path = "Original/MainPortal", .Kind = ModelSourceKind::Scan, .TextureSize = 4096, .SplitNodes = true, .KeepOrigin = true },
-		{ .Path = "Original/AutumnTree", .Kind = ModelSourceKind::Scan, .TextureSize = 4096, .SplitNodes = true, .KeepOrigin = true },
-		{ .Path = "Original/EmberIsland", .Kind = ModelSourceKind::Scan, .TextureSize = 4096, .SplitNodes = true, .KeepOrigin = true },
+		{ .Path = "Original/MainPortal", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true, .KeepOrigin = true },
+		{ .Path = "Original/AutumnTree", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true, .KeepOrigin = true },
+		{ .Path = "Original/EmberIsland", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true, .KeepOrigin = true },
 		{ .Path = "Original/EmberHeart", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true, .KeepOrigin = true },
 		{ .Path = "Original/HubCliffs", .Kind = ModelSourceKind::Scan, .TextureSize = 2048, .SplitNodes = true, .KeepOrigin = true },
 		{ .Path = "Original/HubDecor", .Kind = ModelSourceKind::Scan, .TextureSize = 1024, .SplitNodes = true, .KeepOrigin = true },

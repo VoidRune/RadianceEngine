@@ -72,11 +72,13 @@ namespace Game
 				const EclipseArc arc = GetEclipseArc(context.Origin, target, i == 0, blade.SpawnOffset);
 				if (CastSegment(world.GetLevel(), context.Origin, arc.Start, Block::Projectiles) < 1.0f)
 					continue;
-				const int32_t cut = std::max(1, int32_t(std::lround(float(damage) * float(blade.BrawlDamage) / float(ability.BrawlDamage))));
+				const int32_t cut = std::max(1, int32_t(std::lround(float(damage) * float(blade.BrawlDamage) / float(ability.BrawlDamage) * (HasCard(context.Cards, CardId::SearingArcs) ? SearingArcScale : 1.0f))));
 				blades[i] = world.SpawnProjectile(blade, { .Speed = Length(arc.Velocity), .Pierce = blade.Pierce }, arc.Start, Normalize(arc.Velocity), cut, flight);
 				if (Projectile* projectile = world.GetEntities().TryGet<Projectile>(blades[i]))
 				{
 					projectile->Turn = arc.Turn;
+					if (HasCard(context.Cards, CardId::SearingArcs))
+						projectile->Chill = std::max(projectile->Chill, SearingArcChill);
 					projectile->Lifetime = projectile->Span = delay + EclipseOvershoot;
 				}
 			}
@@ -86,6 +88,20 @@ namespace Game
 				strike->Remaining = delay + strike->Close;
 				strike->Lead = std::max(strike->Remaining - ability.ImpactDelay, 0.0f);
 				strike->Blades = blades;
+			}
+		}
+
+		void MeteorShower(World& world, const AbilityDef& ability, const AbilityContext& context)
+		{
+			AbilityContext meteor = context;
+			meteor.DamageScale *= MeteorDamage / MeteorPush;
+			const Vec2 axis = Normalize(context.Direction);
+			const float reach = Length(context.Target - context.Origin);
+			const float landing = ability.ImpactDelay * StrikePace(ability.Id, context.Cards);
+			for (uint32_t i = 0; i < MeteorCount; i++)
+			{
+				const float along = std::max(reach - MeteorSpacing * float(MeteorCount - 1 - i), std::min(reach, MeteorSpacing * 0.6f));
+				world.SpawnCardStrike(AbilityId::Comet, context.Origin + axis * along, AngleOf(axis), landing + MeteorStep * float(i), ability.ImpactRadius * context.AreaScale * MeteorArea, ability.Push * MeteorPush * context.PushScale, 0, true, meteor);
 			}
 		}
 
@@ -155,12 +171,22 @@ namespace Game
 		case AbilityKind::Projectile:
 		{
 			const ProjectilePattern pattern = ShotPattern(ability, GetProjectilePattern(ability, context.ExtraProjectiles, context.ExtraPierce, context.ProjectileSpeedScale), context.Charge, context.ProjectileSpeedScale);
-			for (uint32_t i = 0; i < pattern.Count; i++)
+			const bool volley = id == AbilityId::FrostSpear && HasCard(context.Cards, CardId::ShardVolley) && context.Charge <= SpearVolleyTap;
+			const bool halo = id == AbilityId::ObsidianBlades && HasCard(context.Cards, CardId::GlassHalo);
+			const uint32_t count = volley ? SpearVolleyShards * pattern.Count : pattern.Count;
+			for (uint32_t i = 0; i < count; i++)
 			{
-				const Vec2 direction = ProjectileDirection(pattern, context.Direction, i);
+				const Vec2 direction = volley ? FromAngle(AngleOf(ProjectileDirection(pattern, context.Direction, i / SpearVolleyShards)) + SpearVolleyFan * (float(i % SpearVolleyShards) - float(SpearVolleyShards - 1) * 0.5f)) : ProjectileDirection(pattern, context.Direction, i);
 				const Vec2 start = context.Origin + direction * ability.SpawnOffset;
-				if (CastSegment(world.GetLevel(), context.Origin, start, Block::Projectiles) >= 1.0f)
-					world.SpawnProjectile(ability, pattern, start, direction, damage, context);
+				if (CastSegment(world.GetLevel(), context.Origin, start, Block::Projectiles) < 1.0f)
+					continue;
+				const Entity shot = world.SpawnProjectile(ability, pattern, start, direction, volley ? std::max(1, ScaleDamage(damage, SpearVolleyShare)) : damage, context);
+				if (Projectile* blade = halo ? world.GetEntities().TryGet<Projectile>(shot) : nullptr)
+				{
+					blade->Hold = HoldOrbit;
+					blade->HoldTimer = GlassHaloSeconds;
+					blade->HoldAngle = AngleOf(context.Direction) + 2.0f * Pi * float(i) / float(std::max(count, 1u));
+				}
 			}
 			RuneShots(world, id, context);
 			break;
@@ -227,6 +253,8 @@ namespace Game
 			}
 			if (id == AbilityId::Eclipse)
 				LaunchEclipse(world, ability, damage, context);
+			else if (id == AbilityId::Comet && HasCard(context.Cards, CardId::MeteorShower))
+				MeteorShower(world, ability, context);
 			else
 				world.SpawnPendingStrike(ability, context.Target, damage, context);
 			RuneStrike(world, id, ability, damage, context);
@@ -235,16 +263,16 @@ namespace Game
 			{
 				AbilityContext twin = context;
 				twin.DamageScale *= brawlDamage ? TwinDamage / TwinScale : 1.0f;
-				world.SpawnCardStrike(AbilityId::Comet, context.Target, AngleOf(context.Direction), ability.ImpactDelay + TwinDelay, ability.ImpactRadius * context.AreaScale * (brawlDamage ? 1.0f : TwinScale), ability.Push * TwinScale * context.PushScale, 0, true, twin);
+				world.SpawnCardStrike(AbilityId::Comet, context.Target, AngleOf(context.Direction), ability.ImpactDelay * StrikePace(id, context.Cards) + TwinDelay, ability.ImpactRadius * context.AreaScale * (brawlDamage ? 1.0f : TwinScale), ability.Push * TwinScale * context.PushScale, 0, true, twin);
 			}
 			if (id == AbilityId::Comet && HasCard(context.Cards, CardId::Aftershock))
 			{
 				for (uint32_t pulse = 0; pulse < MoltenPulses; pulse++)
-					world.SpawnCardStrike(AbilityId::Aftershock, context.Target, AngleOf(context.Direction), ability.ImpactDelay + MoltenFirstDelay + MoltenInterval * float(pulse), ability.ImpactRadius * MoltenRadius * context.AreaScale, 0.0f, 0, false, context);
+					world.SpawnCardStrike(AbilityId::Aftershock, context.Target, AngleOf(context.Direction), ability.ImpactDelay * StrikePace(id, context.Cards) + MoltenFirstDelay + MoltenInterval * float(pulse), ability.ImpactRadius * MoltenRadius * context.AreaScale, 0.0f, 0, false, context);
 			}
 			if (id == AbilityId::StormStrike && HasCard(context.Cards, CardId::ForkedLightning))
-				world.SpawnCardStrike(AbilityId::StormStrike, context.Target, AngleOf(context.Direction), ability.ImpactDelay + ForkedDelay, ability.ImpactRadius * context.AreaScale, ability.Push * ForkedScale * context.PushScale, HasCard(context.Cards, CardId::StaticCharge) ? PerkStatic : 0, true, context);
-			if (id == AbilityId::GravityWell && HasCard(context.Cards, CardId::Implosion))
+				world.SpawnCardStrike(AbilityId::StormStrike, context.Target, AngleOf(context.Direction), ability.ImpactDelay * StrikePace(id, context.Cards) + ForkedDelay, ability.ImpactRadius * context.AreaScale, ability.Push * ForkedScale * context.PushScale, HasCard(context.Cards, CardId::StaticCharge) ? PerkStatic : 0, true, context);
+			if (id == AbilityId::GravityWell && HasCard(context.Cards, CardId::Implosion) && !HasCard(context.Cards, CardId::WanderingEye))
 			{
 				AbilityContext burst = context;
 				burst.DamageScale *= brawlDamage ? ImplosionDamage : 1.0f;
@@ -272,7 +300,7 @@ namespace Game
 		}
 	}
 
-	void EruptFrostNova(World& world, Vec2 fallback, const AbilityContext& context)
+	void EruptFrostNova(World& world, Vec2 fallback, const AbilityContext& context, bool brittle)
 	{
 		EntityRegistry& entities = world.GetEntities();
 		std::vector<Entity> fields;
@@ -287,6 +315,8 @@ namespace Game
 			eruption.Origin = fallback;
 			ExecuteAbility(world, AbilityId::GlacialEruption, eruption);
 			world.AddCrust(eruption.Origin, GetAbility(AbilityId::GlacialEruption).ImpactRadius * eruption.AreaScale * NovaCrustShare);
+			if (brittle && HasCard(context.Cards, CardId::IcePrison))
+				world.SpawnEffect(AbilityId::IcePrison, eruption.Origin, 0.0f, context.Owner, 0, eruption.AreaScale);
 			return;
 		}
 		for (const Entity field : fields)
@@ -297,6 +327,8 @@ namespace Game
 			world.DestroyEntity(field);
 			ExecuteAbility(world, AbilityId::GlacialEruption, eruption);
 			world.AddCrust(eruption.Origin, GetAbility(AbilityId::GlacialEruption).ImpactRadius * eruption.AreaScale * NovaCrustShare);
+			if (brittle && HasCard(context.Cards, CardId::IcePrison))
+				world.SpawnEffect(AbilityId::IcePrison, eruption.Origin, 0.0f, context.Owner, 0, eruption.AreaScale);
 		}
 	}
 }

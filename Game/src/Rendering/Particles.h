@@ -84,6 +84,7 @@ namespace Game
 		EclipseMark,
 		EclipsePath,
 		EclipseScar,
+		Horizon,
 	};
 
 	constexpr bool HasRelief(DecalShape shape)

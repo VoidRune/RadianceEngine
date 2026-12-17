@@ -48,6 +48,8 @@ namespace Game
 		constexpr float HarmScale = 30.0f;
 		constexpr float FinishBonus = 0.35f;
 		constexpr float ManaPrice = 0.2f;
+		constexpr float BotOvercastReserve = 25.0f;
+		constexpr float OvercastWeight = 1.5f;
 		constexpr float WaryHealth = 0.35f;
 		constexpr int32_t DodgeDamage = 10;
 
@@ -1441,12 +1443,16 @@ namespace Game
 		const bool free = IsOverloaded(*m_State, *m_Traits, slot);
 		if (!free && skill.ManaCost > 0.0f && m_State->Mana - skill.ManaCost < m_Reserve && m_Traits->BloodRate <= 0.0f)
 			return best;
+		const float overcast = OvercastPrice(*m_State, *m_Traits, slot);
+		if (overcast > 0.0f && m_State->Mana - overcast - (free ? 0.0f : skill.ManaCost) < m_Reserve + BotOvercastReserve)
+			return best;
 		const bool bleeding = !free && m_State->Mana + 1e-3f < skill.ManaCost;
 		const bool bloodMagic = m_Traits->MaxMana <= 0.0f && m_Traits->BloodRate > 0.0f;
 		if (bleeding && !bloodMagic && m_Health < BloodHealth)
 			return best;
 		const float strain = bloodMagic ? 1.0f + BloodMagicStrain * std::max(BloodMagicFloor - m_Health, 0.0f) / BloodMagicFloor : 1.0f;
-		const float price = bloodMagic ? strain * skill.ManaCost * m_Traits->BloodRate / float(BrawlHealth) : ManaPrice * skill.ManaCost / std::max(m_Traits->MaxMana, 1.0f) + (bleeding ? BloodPrice : 0.0f);
+		const float basePrice = bloodMagic ? strain * skill.ManaCost * m_Traits->BloodRate / float(BrawlHealth) : ManaPrice * skill.ManaCost / std::max(m_Traits->MaxMana, 1.0f) + (bleeding ? BloodPrice : 0.0f);
+		const float price = basePrice + OvercastWeight * ManaPrice * overcast / std::max(m_Traits->MaxMana, 1.0f);
 		const float threshold = Threshold(spell) / ParamsOf(m_Profile.Skill).Eagerness + price;
 		float weight = StyleWeight(m_Profile.Style, spell);
 		if (bloodMagic)

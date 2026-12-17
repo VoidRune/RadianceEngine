@@ -1,6 +1,7 @@
 #pragma once
 #include "App/GpuRating.h"
 #include "Rendering/Grass.h"
+#include "Rendering/ModelData.h"
 #include "Rendering/Lighting.h"
 #include "Rendering/PostProcess.h"
 #include <RadianceEngine/Graphics/Device.h>
@@ -61,6 +62,14 @@ namespace Game
 	inline GpuRating RateGpu(const Rdn::DeviceProperties& device)
 	{
 		return RateGpu(GpuFacts{ device.Name, device.VendorId, device.Integrated, device.Discrete, device.ShaderUnits, device.DeviceLocalMemory });
+	}
+
+	inline TextureQuality RecommendTextures(const Rdn::DeviceProperties& device)
+	{
+		constexpr uint64_t GiB = 1ull << 30;
+		if (!device.Discrete || device.DeviceLocalMemory < 5 * GiB / 2)
+			return TextureQuality::Low;
+		return device.DeviceLocalMemory < 9 * GiB / 2 ? TextureQuality::Medium : TextureQuality::High;
 	}
 
 	inline GraphicsTier TierForScore(uint32_t score)

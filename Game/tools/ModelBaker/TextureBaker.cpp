@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <thread>
 
@@ -19,6 +20,8 @@ namespace Game
 		constexpr uint32_t EntropyChunkBlocks = 4096;
 		constexpr uint32_t EntropyLookback = 128;
 		float s_EntropyLambda = 0.0f;
+		bool s_AutoSize = true;
+		bool s_SizeReport = false;
 		struct FloatImage
 		{
 			uint32_t Width = 0;
@@ -254,6 +257,61 @@ namespace Game
 			return bytes;
 		}
 
+		constexpr uint32_t AutoSizeFloor = 256;
+		constexpr DetailError AlbedoLimit{ 1.5f, 6.0f };
+		constexpr DetailError NormalLimit{ 1.5f, 6.0f };
+		constexpr DetailError SurfaceLimit{ 2.0f, 8.0f };
+
+		template<typename Function>
+		DetailError TopDetail(const FloatImage& top, const FloatImage& half, bool wrap, const Function& error)
+		{
+			constexpr uint32_t Bins = 2048;
+			constexpr float BinsPerUnit = 32.0f;
+			std::vector<std::atomic<uint32_t>> histogram(Bins);
+			std::vector<double> rowSums(top.Height, 0.0);
+			const auto fetch = [&](int x, int y)
+			{
+				const int w = int(half.Width);
+				const int h = int(half.Height);
+				x = wrap ? ((x % w) + w) % w : std::clamp(x, 0, w - 1);
+				y = wrap ? ((y % h) + h) % h : std::clamp(y, 0, h - 1);
+				return half.At(uint32_t(x), uint32_t(y));
+			};
+			ParallelFor(top.Height, [&](uint32_t y)
+			{
+				std::vector<uint32_t> local(Bins, 0);
+				double sum = 0.0;
+				for (uint32_t x = 0; x < top.Width; x++)
+				{
+					const float fx = (float(x) + 0.5f) * float(half.Width) / float(top.Width) - 0.5f;
+					const float fy = (float(y) + 0.5f) * float(half.Height) / float(top.Height) - 0.5f;
+					const int x0 = int(std::floor(fx));
+					const int y0 = int(std::floor(fy));
+					const float tx = fx - float(x0);
+					const float ty = fy - float(y0);
+					const glm::vec4 up = glm::mix(glm::mix(fetch(x0, y0), fetch(x0 + 1, y0), tx), glm::mix(fetch(x0, y0 + 1), fetch(x0 + 1, y0 + 1), tx), ty);
+					const float e = error(top.At(x, y), up);
+					sum += double(e) * e;
+					local[std::min(uint32_t(e * BinsPerUnit), Bins - 1)]++;
+				}
+				rowSums[y] = sum;
+				for (uint32_t i = 0; i < Bins; i++)
+					if (local[i])
+						histogram[i] += local[i];
+			});
+			const double count = double(top.Width) * top.Height;
+			double total = 0.0;
+			for (double sum : rowSums)
+				total += sum;
+			const double target = count * 0.995;
+			double seen = 0.0;
+			uint32_t bin = 0;
+			for (; bin < Bins; bin++)
+				if ((seen += histogram[bin]) >= target)
+					break;
+			return { float(std::sqrt(total / count)), float(bin + 1) / BinsPerUnit };
+		}
+
 		void TargetSize(const PbrBakeInput& input, uint32_t& width, uint32_t& height)
 		{
 			const RgbaImage* source = input.Albedo ? input.Albedo : input.Normal ? input.Normal : input.Surface ? input.Surface : input.Emission;
@@ -292,6 +350,26 @@ namespace Game
 		return image;
 	}
 
+	void SetAutoSize(bool enabled, bool report)
+	{
+		s_AutoSize = enabled;
+		s_SizeReport = report;
+	}
+
+	std::string DescribeSize(const std::string& name, const PbrBakeOutput& output)
+	{
+		if (output.Detail.empty() || (output.Dropped == 0 && !s_SizeReport))
+			return {};
+		std::string text = name + ": " + std::to_string(output.FullWidth) + "x" + std::to_string(output.FullHeight);
+		if (output.Dropped > 0)
+			text += " -> " + std::to_string(std::max(output.FullWidth >> output.Dropped, 1u)) + "x" + std::to_string(std::max(output.FullHeight >> output.Dropped, 1u));
+		char buffer[160];
+		const MipDetail& last = output.Detail.back();
+		std::snprintf(buffer, sizeof(buffer), "  top detail albedo %.2f/%.2f normal %.2f/%.2f surface %.2f/%.2f",
+			last.Albedo.Rms, last.Albedo.Peak, last.Normal.Rms, last.Normal.Peak, last.Surface.Rms, last.Surface.Peak);
+		return text + buffer;
+	}
+
 	void InitTextureEncoders(float entropyLambda)
 	{
 		s_EntropyLambda = entropyLambda;
@@ -323,7 +401,7 @@ namespace Game
 				normals.push_back(Halve(normals.back()));
 		}
 
-		PbrBakeOutput output;
+		std::vector<FloatImage> albedos;
 		{
 			FloatImage level;
 			if (input.Albedo)
@@ -342,32 +420,16 @@ namespace Game
 				for (glm::vec4& pixel : level.Pixels)
 					pixel.a = 1.0f;
 			const float coverage = input.AlphaCutoff > 0.0f ? Coverage(level, input.AlphaCutoff, 1.0f) : 0.0f;
-			std::vector<std::vector<uint8_t>> levels;
-			for (uint32_t mip = 0; mip < mipCount; mip++)
+			albedos.push_back(std::move(level));
+			for (uint32_t mip = 1; mip < mipCount; mip++)
 			{
-				if (mip > 0)
-				{
-					level = Halve(level);
-					if (input.AlphaCutoff > 0.0f)
-						PreserveCoverage(level, input.AlphaCutoff, coverage);
-				}
-				levels.push_back(Bytes(level, [](const glm::vec4& p, size_t) { return glm::vec4(LinearToSrgb(p.r), LinearToSrgb(p.g), LinearToSrgb(p.b), p.a); }));
+				albedos.push_back(Halve(albedos.back()));
+				if (input.AlphaCutoff > 0.0f)
+					PreserveCoverage(albedos.back(), input.AlphaCutoff, coverage);
 			}
-			output.Albedo = Encode(input.Name + "_albedo", levels, width, height, TextureFormat::Bc7Srgb, input.Repeat);
 		}
 
-		if (input.Normal)
-		{
-			std::vector<std::vector<uint8_t>> levels;
-			for (const FloatImage& level : normals)
-				levels.push_back(Bytes(level, [](const glm::vec4& p, size_t)
-				{
-					const glm::vec3 n = glm::length(glm::vec3(p)) > 1e-6f ? glm::normalize(glm::vec3(p)) : glm::vec3(0.0f, 0.0f, 1.0f);
-					return glm::vec4(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, 0.0f, 1.0f);
-				}));
-			output.Normal = Encode(input.Name + "_normal", levels, width, height, TextureFormat::Bc5, input.Repeat);
-		}
-
+		std::vector<FloatImage> surfaces;
 		if (input.Surface || input.Emission)
 		{
 			FloatImage level = input.Surface ? Resample(*input.Surface, width, height) : FloatImage{ width, height, std::vector<glm::vec4>(size_t(width) * height, glm::vec4(1.0f)) };
@@ -392,12 +454,74 @@ namespace Game
 					level.Pixels[i].a = cells.Pixels[i].g;
 				}
 			}
-			std::vector<std::vector<uint8_t>> levels;
-			for (uint32_t mip = 0; mip < mipCount; mip++)
+			surfaces.push_back(std::move(level));
+			for (uint32_t mip = 1; mip < mipCount; mip++)
+				surfaces.push_back(Halve(surfaces.back()));
+		}
+
+		PbrBakeOutput output;
+		output.FullWidth = width;
+		output.FullHeight = height;
+		uint32_t top = 0;
+		const bool alphaMatters = input.Alpha || input.AlphaCutoff > 0.0f;
+		while (top + 1 < mipCount && std::max(width >> top, height >> top) > AutoSizeFloor)
+		{
+			const DetailError albedo = TopDetail(albedos[top], albedos[top + 1], input.Repeat, [&](const glm::vec4& a, const glm::vec4& b)
 			{
-				if (mip > 0)
-					level = Halve(level);
-				levels.push_back(Bytes(level, [&](const glm::vec4& p, size_t i)
+				float error = std::max({ std::abs(LinearToSrgb(a.r) - LinearToSrgb(b.r)), std::abs(LinearToSrgb(a.g) - LinearToSrgb(b.g)), std::abs(LinearToSrgb(a.b) - LinearToSrgb(b.b)) });
+				if (alphaMatters)
+					error = std::max(error, std::abs(a.a - b.a));
+				return error * 255.0f;
+			});
+			DetailError normal;
+			if (!normals.empty())
+				normal = TopDetail(normals[top], normals[top + 1], input.Repeat, [](const glm::vec4& a, const glm::vec4& b)
+				{
+					const float la = glm::length(glm::vec3(a));
+					const float lb = glm::length(glm::vec3(b));
+					if (la < 1e-6f || lb < 1e-6f)
+						return 0.0f;
+					return glm::degrees(std::acos(std::clamp(glm::dot(glm::vec3(a), glm::vec3(b)) / (la * lb), -1.0f, 1.0f)));
+				});
+			DetailError surface;
+			if (!surfaces.empty())
+				surface = TopDetail(surfaces[top], surfaces[top + 1], input.Repeat, [](const glm::vec4& a, const glm::vec4& b)
+				{
+					return std::max({ std::abs(a.r - b.r), std::abs(std::sqrt(std::sqrt(a.g)) - std::sqrt(std::sqrt(b.g))), std::abs(a.b - b.b), std::abs(a.a - b.a) }) * 255.0f;
+				});
+			output.Detail.push_back({ albedo, normal, surface });
+			if (!s_AutoSize || albedo.Rms > AlbedoLimit.Rms || albedo.Peak > AlbedoLimit.Peak || normal.Rms > NormalLimit.Rms || normal.Peak > NormalLimit.Peak || surface.Rms > SurfaceLimit.Rms || surface.Peak > SurfaceLimit.Peak)
+				break;
+			top++;
+		}
+		output.Dropped = top;
+		const uint32_t topWidth = std::max(width >> top, 1u);
+		const uint32_t topHeight = std::max(height >> top, 1u);
+
+		{
+			std::vector<std::vector<uint8_t>> levels;
+			for (uint32_t mip = top; mip < mipCount; mip++)
+				levels.push_back(Bytes(albedos[mip], [](const glm::vec4& p, size_t) { return glm::vec4(LinearToSrgb(p.r), LinearToSrgb(p.g), LinearToSrgb(p.b), p.a); }));
+			output.Albedo = Encode(input.Name + "_albedo", levels, topWidth, topHeight, TextureFormat::Bc7Srgb, input.Repeat);
+		}
+
+		if (!normals.empty())
+		{
+			std::vector<std::vector<uint8_t>> levels;
+			for (uint32_t mip = top; mip < mipCount; mip++)
+				levels.push_back(Bytes(normals[mip], [](const glm::vec4& p, size_t)
+				{
+					const glm::vec3 n = glm::length(glm::vec3(p)) > 1e-6f ? glm::normalize(glm::vec3(p)) : glm::vec3(0.0f, 0.0f, 1.0f);
+					return glm::vec4(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, 0.0f, 1.0f);
+				}));
+			output.Normal = Encode(input.Name + "_normal", levels, topWidth, topHeight, TextureFormat::Bc5, input.Repeat);
+		}
+
+		if (!surfaces.empty())
+		{
+			std::vector<std::vector<uint8_t>> levels;
+			for (uint32_t mip = top; mip < mipCount; mip++)
+				levels.push_back(Bytes(surfaces[mip], [&](const glm::vec4& p, size_t i)
 				{
 					float alpha2 = p.g;
 					if (!normals.empty())
@@ -407,8 +531,7 @@ namespace Game
 					}
 					return glm::vec4(p.r, std::sqrt(std::sqrt(std::min(alpha2, 1.0f))), p.b, p.a);
 				}));
-			}
-			output.Surface = Encode(input.Name + "_surface", levels, width, height, TextureFormat::Bc7, input.Repeat);
+			output.Surface = Encode(input.Name + "_surface", levels, topWidth, topHeight, TextureFormat::Bc7, input.Repeat);
 		}
 		return output;
 	}

@@ -231,6 +231,7 @@ namespace Game
 			same->Damage = uint16_t(std::min(uint32_t(same->Damage) + hit.Damage, 65535u));
 			same->Critical = same->Critical || hit.Critical;
 			same->Killed = same->Killed || hit.Killed;
+			same->Absorbed = uint16_t(std::min(uint32_t(same->Absorbed) + hit.Absorbed, 65535u));
 		}
 		hits = std::move(merged);
 	}
@@ -362,11 +363,13 @@ namespace Game
 			writer.WriteVarint(hit.Target);
 			writer.WriteVarint(hit.Damage);
 			writer.Write(HitFlags(hit));
-			writer.Write(uint8_t((placed ? 0 : 1) | (attacker ? 2 : 0) | (ability ? 4 : 0)));
+			writer.Write(uint8_t((placed ? 0 : 1) | (attacker ? 2 : 0) | (ability ? 4 : 0) | (hit.Absorbed > 0 ? 8 : 0)));
 			if (attacker)
 				writer.Write(uint8_t(hit.Attacker));
 			if (ability)
 				writer.Write(hit.Ability);
+			if (hit.Absorbed > 0)
+				writer.WriteVarint(hit.Absorbed);
 			if (!placed)
 			{
 				writer.Write(QuantizePosition(hit.Position.x));
@@ -551,6 +554,7 @@ namespace Game
 				hit.Attacker = attacker < MaxPlayers ? attacker : NoPlayer;
 			}
 			hit.Ability = (layout & 4) ? reader.Read<uint8_t>() : uint8_t(UINT8_MAX);
+			hit.Absorbed = (layout & 8) ? uint16_t(std::min(reader.ReadVarint(), 65535u)) : uint16_t(0);
 			if (layout & 1)
 			{
 				hit.Position.x = DequantizePosition(reader.Read<uint16_t>());

@@ -152,7 +152,7 @@ namespace Game
 		const uint32_t last = uint32_t(std::bit_width(uint32_t(look.Risen | look.Rows)));
 		const float end = last >= RiftRows ? reach : last == 0 ? 0.5f * RiftStart : std::min(0.5f * (shape.GetRow(last - 1) + shape.GetRow(last)), reach);
 		const float travel = end / RiftSpeed;
-		const float life = RiftSeconds(shape.Area);
+		const float life = reach / RiftSpeed + look.Stand;
 		const float fade = 1.0f - Smooth(life - RiftMeltSeconds, life, look.Age);
 		const float yaw = std::atan2(shape.Axis.y, shape.Axis.x);
 		static thread_local std::vector<RiftSpike> spikes;

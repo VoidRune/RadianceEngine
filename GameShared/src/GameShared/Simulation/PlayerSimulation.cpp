@@ -22,6 +22,13 @@ namespace Game
 		constexpr float LiftRate = 7.5f;
 		constexpr float LandingGrace = 0.4f;
 
+		constexpr float SwallowDepth = 0.25f;
+		constexpr float CrackStride = 0.6f;
+		constexpr float CarryReach = 6.0f;
+		constexpr float LandingProbe = 0.05f;
+		constexpr float DashStretch = 1.25f;
+		constexpr float RescueReach = 1.5f;
+
 		constexpr uint32_t FullSupport = 9;
 
 		float SlowScale(const PlayerState& state)
@@ -48,6 +55,118 @@ namespace Game
 			for (int32_t i = 0; i < 8; i++)
 				depth += IsSupported(level, arena, position + FromAngle(float(i) * (Pi * 0.25f)) * margin) ? 1u : 0u;
 			return depth;
+		}
+
+		float GapDepth(const Level& level, const ArenaState& arena, Vec2 position)
+		{
+			if (IsSupported(level, arena, position))
+				return 0.0f;
+			const Plateau* rim = RimPlateau(level);
+			const float distance = rim ? rim->RimDistance(position) : 0.0f;
+			return distance < 0.0f ? -distance : 1e3f;
+		}
+
+		bool LandsOn(const Level& level, Vec2 position)
+		{
+			if (const Plateau* rim = RimPlateau(level))
+				return rim->RimDistance(position) >= VoidLedge;
+			if (level.Floating)
+				return level.Map.IsWalkableAt(position) && !IsOverVoid(level, position);
+			return true;
+		}
+
+		bool Carried(const Level& level, const PlayerState& state, Vec2 position)
+		{
+			const float speed = Length(state.Push);
+			if (speed <= PushStop)
+				return false;
+			const float decay = PushFriction * SurfaceFriction(level, position) * (state.Slick > 0.0f ? BlackIceFriction : 1.0f);
+			const float reach = std::min(speed / std::max(decay, 1e-3f), CarryReach);
+			const Vec2 direction = state.Push / speed;
+			const int32_t steps = int32_t(reach / LandingProbe);
+			for (int32_t i = 1; i <= steps; i++)
+				if (LandsOn(level, position + direction * (float(i) * LandingProbe)))
+					return true;
+			return false;
+		}
+
+		float SafeDash(const Level& level, Vec2 from, Vec2 direction, float distance)
+		{
+			if ((!level.Skyborne && !level.Floating) || distance <= 0.0f)
+				return distance;
+			const float footing = level.Map.GetHeight(from);
+			const auto lands = [&](float travel)
+			{
+				const Vec2 point = from + direction * travel;
+				if (!LandsOn(level, point))
+					return false;
+				return !level.Floating || !CrossesVoid(level, from, point) || std::abs(level.Map.GetHeight(point) - footing) <= FootingStep;
+			};
+			if (lands(distance))
+				return distance;
+			const int32_t stretch = int32_t(distance * (DashStretch - 1.0f) / LandingProbe);
+			for (int32_t i = 1; i <= stretch; i++)
+				if (lands(distance + float(i) * LandingProbe))
+					return distance + float(i) * LandingProbe;
+			for (int32_t i = int32_t(distance / LandingProbe); i > 0; i--)
+				if (lands(float(i) * LandingProbe))
+					return float(i) * LandingProbe;
+			return 0.0f;
+		}
+
+		bool Rescue(const Level& level, Vec2& position)
+		{
+			if (const Plateau* rim = RimPlateau(level))
+			{
+				Vec2 point = position;
+				for (int32_t i = 0; i < 6 && rim->RimDistance(point) < VoidLedge; i++)
+				{
+					const Vec2 slope = rim->Gradient(rim->Rim, point);
+					if (LengthSquared(slope) < 1e-8f)
+						break;
+					point += Normalize(slope) * (VoidLedge + 0.02f - rim->RimDistance(point));
+				}
+				if (!LandsOn(level, point) || LengthSquared(point - position) > RescueReach * RescueReach)
+					return false;
+				position = point;
+				return true;
+			}
+			for (int32_t ring = 1; float(ring) * LandingProbe * 2.0f <= RescueReach; ring++)
+				for (int32_t i = 0; i < 16; i++)
+					if (const Vec2 point = position + FromAngle(float(i) * (Pi / 8.0f)) * (float(ring) * LandingProbe * 2.0f); LandsOn(level, point))
+					{
+						position = point;
+						return true;
+					}
+			return false;
+		}
+
+		Vec2 HoldRim(const Level& level, const Plateau& rim, Vec2 position, Vec2 delta, Vec2 moved, std::span<const BodyCircle> bodies)
+		{
+			const float before = rim.RimDistance(position);
+			const float floor = std::min(before, VoidLedge) - 1e-3f;
+			const float length = Length(delta);
+			const Vec2 heading = length > 1e-6f ? delta / length : Vec2{};
+			const auto keeps = [&](Vec2 point)
+			{
+				const float distance = rim.RimDistance(point);
+				if (distance >= floor)
+					return true;
+				return -distance < SwallowDepth && length > 1e-6f && rim.RimDistance(point + heading * CrackStride) >= VoidLedge;
+			};
+			if (keeps(moved))
+				return moved;
+			Vec2 slope = rim.Gradient(rim.Rim, moved);
+			if (LengthSquared(slope) < 1e-8f)
+				slope = rim.Gradient(rim.Rim, position);
+			if (LengthSquared(slope) < 1e-8f)
+				return position;
+			const Vec2 inward = Normalize(slope);
+			const Vec2 along = delta - inward * std::min(Dot(delta, inward), 0.0f);
+			Vec2 slid = MoveCircle(level, position, PlayerRadius, along, bodies, true);
+			if (!keeps(slid))
+				slid += inward * (floor + 1e-3f - rim.RimDistance(slid));
+			return keeps(slid) ? slid : position;
 		}
 
 		void Strike(const ArenaState& arena, float dt, const Transform& transform, PlayerState& state)
@@ -103,7 +222,10 @@ namespace Game
 		Vec2 MoveOnSky(const Level& level, const ArenaState& next, PlayerState& state, Vec2 position, Vec2 delta, std::span<const BodyCircle> bodies)
 		{
 			Vec2 moved = MoveCircle(level, position, PlayerRadius, delta, bodies, true);
-			if (LengthSquared(state.Push) <= ShoveOverVoid * ShoveOverVoid)
+			const Plateau* rim = RimPlateau(level);
+			if (rim && LengthSquared(state.Push) <= ShoveOverVoid * ShoveOverVoid)
+				moved = HoldRim(level, *rim, position, delta, moved, bodies);
+			else if (LengthSquared(state.Push) <= ShoveOverVoid * ShoveOverVoid)
 			{
 				const uint32_t before = SupportDepth(level, next, position, VoidLedge);
 				const auto keeps = [&](Vec2 point)
@@ -177,7 +299,20 @@ namespace Game
 			state.Invulnerable = std::max(state.Invulnerable, ShadeWard);
 		}
 
-		void StepShade(const Level& level, const ArenaState& next, Transform& transform, PlayerState& state, const PlayerTraits& traits, Vec2 move, float dt)
+		void Reform(PlayerState& state, PlayerActions& actions, const PlayerTraits& traits)
+		{
+			state.ShadeSettle = ShadeSettleSeconds;
+			actions.Reformed = true;
+			if (HasCard(traits.Cards, CardId::Ambush))
+				state.Ambush = AmbushSeconds;
+			if (state.RecastSlot >= 0 && AbilityId(state.RecastAbility) == AbilityId::Warp)
+			{
+				state.RecastTimer = RecallWindow;
+				state.RecastAge = 0.0f;
+			}
+		}
+
+		void StepShade(const Level& level, const ArenaState& next, Transform& transform, PlayerState& state, PlayerActions& actions, const PlayerTraits& traits, Vec2 move, float dt)
 		{
 			const float age = state.ShadeAge + 0.5f * dt;
 			const float launch = std::clamp(age / ShadeLaunchSeconds, 0.0f, 1.0f);
@@ -201,7 +336,7 @@ namespace Game
 				state.ShadeGrace = 0.0f;
 			if (!state.IsShaded())
 			{
-				state.ShadeSettle = ShadeSettleSeconds;
+				Reform(state, actions, traits);
 				return;
 			}
 			state.Invulnerable = std::max(state.Invulnerable, ShadeWard);
@@ -219,14 +354,19 @@ namespace Game
 			actions.Fell = true;
 		}
 
-		void Footing(const Level& level, const ArenaState& next, const Transform& transform, PlayerState& state, PlayerActions& actions, bool dashed)
+		void Footing(const Level& level, const ArenaState& next, Transform& transform, PlayerState& state, PlayerActions& actions, bool dashed)
 		{
 			if (level.Skyborne)
 			{
 				if (state.IsDashing())
 					return;
-				if (!IsSupported(level, next, transform.Position))
-					Topple(state, actions, dashed);
+				if (GapDepth(level, next, transform.Position) >= SwallowDepth)
+				{
+					if (dashed && Rescue(level, transform.Position))
+						return;
+					if (!Carried(level, state, transform.Position))
+						Topple(state, actions, false);
+				}
 				else if (SupportDepth(level, next, transform.Position, LedgeClearance) >= FullSupport)
 					state.Ledge = transform.Position;
 				return;
@@ -236,13 +376,19 @@ namespace Game
 			if (IsOverVoid(level, transform.Position))
 			{
 				if (state.IsDashing())
+				{
 					state.Airborne = true;
-				else
-					Topple(state, actions, dashed);
-				return;
+					return;
+				}
+				if (!dashed || !Rescue(level, transform.Position))
+				{
+					if (!Carried(level, state, transform.Position))
+						Topple(state, actions, false);
+					return;
+				}
 			}
 			const float height = level.Map.GetHeight(transform.Position);
-			if (state.Airborne && std::abs(height - state.Footing) > FootingStep)
+			if (state.Airborne && !dashed && std::abs(height - state.Footing) > FootingStep)
 			{
 				Topple(state, actions, true);
 				return;
@@ -263,8 +409,7 @@ namespace Game
 			state.ShadeGrace = 0.0f;
 			if (state.Fall < FallSeconds || (level.Skyborne && arena.Deadly))
 			{
-				const Vec2 drifted = transform.Position + state.Push * dt;
-				transform.Position = { std::clamp(drifted.x, 0.5f, float(level.Map.GetWidth()) - 0.5f), std::clamp(drifted.y, 0.5f, float(level.Map.GetHeight()) - 0.5f) };
+				transform.Position = FallDrift(level, transform.Position, state.Push, dt);
 				state.Push *= std::exp(-FallDrag * dt);
 				return;
 			}
@@ -375,6 +520,17 @@ namespace Game
 			state.Cooldowns[slot] = traits.Skills[slot].Cooldown;
 		}
 
+		float RecastWindow(AbilityId ability, const PlayerTraits& traits)
+		{
+			if (ability == AbilityId::Warp && HasCard(traits.Cards, CardId::ShadowRecall))
+				return traits.ShadeTime + ShadeGrace + RecallWindow;
+			if (ability == AbilityId::PurpleFireball && HasCard(traits.Cards, CardId::Detonate))
+				return DetonateWindow;
+			if (ability == AbilityId::ObsidianBlades && HasCard(traits.Cards, CardId::BladeRecall))
+				return BladeRecallSeconds + (HasCard(traits.Cards, CardId::GlassHalo) ? GlassHaloSeconds : 0.0f);
+			return 0.0f;
+		}
+
 		void Release(const Level& level, Vec2 origin, PlayerState& state, PlayerActions& actions, const PlayerTraits& traits, uint32_t slot, Vec2 aim, float aimDistance)
 		{
 			const SkillTraits& skill = traits.Skills[slot];
@@ -383,9 +539,15 @@ namespace Game
 			if (skill.IsEmpty() || !skill.Usable)
 				return;
 			const bool overloaded = IsOverloaded(state, traits, slot);
-			const float cost = overloaded ? 0.0f : SpellCost(state, traits, slot);
-			if (state.Mana + ReadyEpsilon < cost && traits.BloodRate <= 0.0f)
+			const float price = OvercastPrice(state, traits, slot);
+			const float cost = (overloaded ? 0.0f : SpellCost(state, traits, slot)) + price;
+			if ((state.Mana + ReadyEpsilon < cost && traits.BloodRate <= 0.0f) || state.Mana + ReadyEpsilon < price)
 				return;
+			if (price > 0.0f)
+			{
+				state.Debt = std::min(state.Debt + 1.0f, BorrowedDebtCap);
+				actions.Overcast |= uint8_t(1u << slot);
+			}
 			actions.ManaBefore = state.Mana;
 			if (state.Mana + ReadyEpsilon < cost)
 				actions.BloodCost += (cost - state.Mana) * traits.BloodRate;
@@ -394,6 +556,13 @@ namespace Game
 				state.Overload = overloaded ? 0 : uint8_t(state.Overload + 1);
 			if (overloaded)
 				actions.Overloaded |= uint8_t(1u << slot);
+			if (state.Resolve > 0.0f && GetAbility(skill.Ability).BrawlDamage > 0)
+			{
+				actions.Resolved |= uint8_t(1u << slot);
+				actions.Resolve = state.Resolve;
+				state.Resolve = 0.0f;
+				state.ResolveHold = 0.0f;
+			}
 			state.Cooldowns[slot] = skill.Cooldown;
 			if (traits.WeaveStacks > 0)
 			{
@@ -410,6 +579,11 @@ namespace Game
 				state.Tempo = TempoSeconds;
 			}
 			actions.Released |= uint8_t(1u << slot);
+			if (state.Ambush > 0.0f && skill.Ability != AbilityId::Warp)
+			{
+				actions.Ambushed |= uint8_t(1u << slot);
+				state.Ambush = 0.0f;
+			}
 			if (AimsFromPoint(skill.Ability))
 			{
 				actions.CastPoint = state.CastPoint;
@@ -420,9 +594,19 @@ namespace Game
 			{
 				state.ComboSlot = int8_t(slot);
 				state.ComboAge = 0.0f;
-				state.ComboCharges = ComboFollowUps;
+				state.ComboCharges = uint8_t(ComboFollowUps + ComboBolts(skill.Ability, traits.Cards));
 				state.ComboQueued = false;
 				OpenCombo(state, skill, *combo);
+			}
+			else if (const float window = RecastWindow(skill.Ability, traits); window > 0.0f)
+			{
+				state.RecastSlot = int8_t(slot);
+				state.RecastAbility = uint8_t(skill.Ability);
+				state.RecastAge = 0.0f;
+				state.RecastOrigin = origin;
+				state.RecastAim = aim;
+				state.RecastReach = 0.0f;
+				state.RecastTimer = window;
 			}
 			else if (skill.Ability == AbilityId::GlacialNova)
 			{
@@ -452,7 +636,7 @@ namespace Game
 			{
 				if (!CaughtByStars(level, origin, skill.Ability, aim, aimDistance))
 				{
-					StartDash(state, ability, aim, ability.Range > 0.0f ? std::clamp(aimDistance, 1.0f, ability.Range) : ability.DashDistance);
+					StartDash(state, ability, aim, SafeDash(level, origin, aim, ability.Range > 0.0f ? std::clamp(aimDistance, 1.0f, ability.Range) : ability.DashDistance));
 					state.Push = {};
 				}
 			}
@@ -519,6 +703,7 @@ namespace Game
 					state.GuardLost = 0.0f;
 				return;
 			}
+			state.GuardAge = up ? state.GuardAge + dt : 0.0f;
 			if (up)
 			{
 				state.GuardIdle = 0.0f;
@@ -550,7 +735,29 @@ namespace Game
 	bool CanCast(const PlayerState& state, const PlayerTraits& traits, uint32_t slot)
 	{
 		const SkillTraits& skill = traits.Skills[slot];
-		return !skill.IsEmpty() && skill.Usable && state.Cooldowns[slot] <= ReadyEpsilon && (state.Mana + ReadyEpsilon >= SpellCost(state, traits, slot) || traits.BloodRate > 0.0f || IsOverloaded(state, traits, slot));
+		if (skill.IsEmpty() || !skill.Usable || state.Hush > 0.0f)
+			return false;
+		if (state.Cooldowns[slot] > ReadyEpsilon)
+		{
+			if (state.Cooldowns[slot] <= BorrowedGrace || !CanOvercast(state, traits, slot))
+				return false;
+			const float price = OvercastPrice(state, traits, slot);
+			return state.Mana + ReadyEpsilon >= SpellCost(state, traits, slot) + price || ((traits.BloodRate > 0.0f || IsOverloaded(state, traits, slot)) && state.Mana + ReadyEpsilon >= price);
+		}
+		return state.Mana + ReadyEpsilon >= SpellCost(state, traits, slot) || traits.BloodRate > 0.0f || IsOverloaded(state, traits, slot);
+	}
+
+	bool CanOvercast(const PlayerState& state, const PlayerTraits& traits, uint32_t slot)
+	{
+		if (slot >= AbilitySlots || !HasCard(traits.Cards, CardId::BorrowedTime))
+			return false;
+		const SkillTraits& skill = traits.Skills[slot];
+		return !skill.IsEmpty() && !IsGuard(skill) && skill.Ability != AbilityId::Chronobreak && !HoldsCooldown(state, slot);
+	}
+
+	float OvercastPrice(const PlayerState& state, const PlayerTraits& traits, uint32_t slot)
+	{
+		return state.Cooldowns[slot] > BorrowedGrace && CanOvercast(state, traits, slot) ? BorrowedPrice(state.Debt, state.Cooldowns[slot]) : 0.0f;
 	}
 
 	float SpellCost(const PlayerState& state, const PlayerTraits& traits, uint32_t slot)
@@ -801,7 +1008,12 @@ namespace Game
 			state.Cooldowns[size_t(slot)] = std::max(state.Cooldowns[size_t(slot)], traits.Skills[size_t(slot)].Cooldown * DiamondWardBreakCooldown);
 	}
 
-	bool GuardContact(Vec2 from, Vec2 to, Vec2 center, float facing, float radius, float& parameter)
+	float GuardArc(const PlayerTraits& traits)
+	{
+		return HasCard(traits.Cards, CardId::HexDome) ? Pi : GetAbility(AbilityId::HexShield).HalfArc;
+	}
+
+	bool GuardContact(Vec2 from, Vec2 to, Vec2 center, float facing, float radius, float& parameter, float halfArc)
 	{
 		const AbilityDef& shield = GetAbility(AbilityId::HexShield);
 		const Vec2 travel = to - from;
@@ -822,7 +1034,7 @@ namespace Game
 		}
 		else if (along >= 0.0f)
 			return false;
-		if (std::abs(AngleBetween(facing, AngleOf(Lerp(from, to, t) - center))) > shield.HalfArc)
+		if (std::abs(AngleBetween(facing, AngleOf(Lerp(from, to, t) - center))) > (halfArc >= 0.0f ? halfArc : shield.HalfArc))
 			return false;
 		parameter = t;
 		return true;
@@ -852,9 +1064,16 @@ namespace Game
 		Cool(state.WardShatter, dt);
 		Cool(state.Static, dt);
 		Cool(state.Quake, dt);
-		Cool(state.ManaStall, dt);
+		Cool(state.ResolveHold, dt);
+		if (state.ResolveHold <= 0.0f)
+			state.Resolve = std::max(state.Resolve - MindOverMatterFade * dt, 0.0f);
+		state.Debt = std::max(state.Debt - BorrowedDebtFade * dt, 0.0f);
 		Cool(state.Snap, dt);
 		Cool(state.Breath, dt);
+		Cool(state.Hush, dt);
+		Cool(state.Ambush, dt);
+		Cool(state.Blind, dt);
+		Cool(state.GuardHit, dt);
 		Cool(state.Tempo, dt);
 		if (state.Tempo <= 0.0f)
 			state.TempoStacks = 0;
@@ -921,7 +1140,7 @@ namespace Game
 			Plunge(level, arena, transform, state, actions, dt);
 			return actions;
 		}
-		state.Mana = std::min(traits.MaxMana, state.Mana + traits.ManaRegen * (state.ManaStall > 0.0f ? traits.StallRegen : 1.0f) * dt);
+		state.Mana = std::min(traits.MaxMana, state.Mana + traits.ManaRegen * (IsWarded(state) && HasCard(traits.Cards, CardId::StillMind) ? StillMindRegen : 1.0f) * dt);
 
 		ArenaState next = arena;
 		next.Clock += dt;
@@ -935,7 +1154,7 @@ namespace Game
 			state.CastSlot = -1;
 			state.CastTimer = 0.0f;
 			if (state.IsShaded())
-				StepShade(level, next, transform, state, traits, move, dt);
+				StepShade(level, next, transform, state, actions, traits, move, dt);
 			else if (state.DashDistance > 0.0f)
 			{
 				const float step = state.DashSpeed > 0.0f ? std::min(state.DashDistance, state.DashSpeed * dt) : state.DashDistance;
@@ -971,7 +1190,8 @@ namespace Game
 			state.CastSlot = -1;
 			state.CastTimer = 0.0f;
 			const float shielded = state.Invulnerable;
-			StartDash(state, roll, LengthSquared(move) > 0.01f ? Normalize(move) : aim, roll.DashDistance);
+			const Vec2 heading = LengthSquared(move) > 0.01f ? Normalize(move) : aim;
+			StartDash(state, roll, heading, SafeDash(level, transform.Position, heading, roll.DashDistance));
 			if (traits.Dodge.Durability > 0.0f)
 				state.Invulnerable = std::max(shielded, traits.Dodge.Durability);
 			state.DodgeCooldown = traits.DodgeCharges > 1 ? std::max(state.DodgeCooldown, 0.0f) + traits.Dodge.Cooldown : traits.Dodge.Cooldown;
@@ -1024,6 +1244,17 @@ namespace Game
 			state.RecastTimer = 0.0f;
 			state.RecastSlot = -1;
 			state.RecastAbility = UINT8_MAX;
+			state.Pending = uint8_t(state.Pending & ~uint8_t(SlotButton(slot)));
+			if (actions.RecastAbility == AbilityId::Warp && !ShadeOverHazard(level, next, actions.RecastPoint))
+			{
+				actions.RecallFrom = transform.Position;
+				actions.Recalled = true;
+				transform.Position = actions.RecastPoint;
+				state.Push = {};
+				state.CastSlot = -1;
+				state.CastTimer = 0.0f;
+				state.Ledge = actions.RecastPoint;
+			}
 		}
 
 		if (state.BroodSlot >= 0 && CommandsBrood(state, uint32_t(state.BroodSlot)) && (pressed & uint8_t(SlotButton(uint32_t(state.BroodSlot)))) != 0)
@@ -1034,6 +1265,12 @@ namespace Game
 			state.Pending = uint8_t(state.Pending & ~uint8_t(SlotButton(slot)));
 		}
 
+		if (state.Hush > 0.0f && state.CastSlot >= 0 && !IsGuard(traits.Skills[size_t(state.CastSlot)]))
+		{
+			state.CastSlot = -1;
+			state.CastTimer = 0.0f;
+			state.Overheat = 0.0f;
+		}
 		int32_t castingSlot = -1;
 		Vec2 lunge;
 		if (!state.IsDashing())
@@ -1049,17 +1286,38 @@ namespace Game
 				{
 					if (!input.IsDown(SlotButton(uint32_t(castingSlot))))
 					{
+						actions.Bashed = state.GuardHit > 0.0f && HasCard(traits.Cards, CardId::ShieldBash);
+						state.GuardHit = 0.0f;
 						LowerGuard(state, traits);
 						castingSlot = -1;
 					}
 				}
 				else if (IsCharged(skill))
 				{
+					const bool breath = skill.Ability == AbilityId::FrostSpear && HasCard(traits.Cards, CardId::HeldBreath);
+					const bool overheat = skill.Ability == AbilityId::PurpleFireball && HasCard(traits.Cards, CardId::Overheat);
+					const float cap = skill.ChargeTime + (overheat ? OverheatSeconds : ChargeHoldSeconds);
 					state.CastTimer = std::max(state.CastTimer - dt, 0.0f);
-					state.Charge = std::min(state.Charge + dt * CastPace(state, traits), skill.ChargeTime + ChargeHoldSeconds);
-					const bool held = state.Charge >= skill.ChargeTime + ChargeHoldSeconds - ReadyEpsilon;
+					state.Charge = std::min(state.Charge + dt * CastPace(state, traits), cap);
+					bool held = state.Charge >= cap - ReadyEpsilon;
+					if (breath && state.Charge >= skill.ChargeTime - ReadyEpsilon)
+					{
+						const float keep = std::min(SpellCost(state, traits, uint32_t(castingSlot)), state.Mana);
+						state.Mana = std::max(state.Mana - HeldBreathDrain * dt, keep);
+						held = state.Mana <= keep + ReadyEpsilon;
+					}
+					if (overheat && state.Charge > skill.ChargeTime)
+					{
+						state.Overheat += OverheatBurn * dt;
+						const float burn = std::floor(state.Overheat);
+						actions.BloodCost += burn;
+						state.Overheat -= burn;
+					}
 					if (held || (state.CastTimer <= ReadyEpsilon && !input.IsDown(SlotButton(uint32_t(castingSlot)))))
 					{
+						if (overheat)
+							actions.Overheat = std::clamp((state.Charge - skill.ChargeTime) / OverheatSeconds, 0.0f, 1.0f);
+						state.Overheat = 0.0f;
 						actions.Charge = ChargePower(state, skill);
 						Release(level, transform.Position, state, actions, traits, uint32_t(castingSlot), aim, input.AimDistance);
 					}
@@ -1131,7 +1389,7 @@ namespace Game
 		const bool dashing = state.IsDashing();
 		if (state.IsShaded())
 		{
-			StepShade(level, next, transform, state, traits, move, dt);
+			StepShade(level, next, transform, state, actions, traits, move, dt);
 		}
 		else if (dashing)
 		{

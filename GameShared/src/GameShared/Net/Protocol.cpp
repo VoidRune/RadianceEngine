@@ -8,14 +8,16 @@ namespace Game
 	{
 		void WriteCards(ByteWriter& writer, const CardMask& cards)
 		{
-			writer.Write(cards.Low);
-			writer.Write(cards.High);
+			for (const uint64_t word : cards.Bits)
+				writer.Write(word);
 		}
 
 		CardMask ReadCards(ByteReader& reader)
 		{
-			const uint64_t low = reader.Read<uint64_t>();
-			return { low, reader.Read<uint64_t>() };
+			CardMask cards;
+			for (uint64_t& word : cards.Bits)
+				word = reader.Read<uint64_t>();
+			return cards;
 		}
 
 		template<typename T, size_t Size>
@@ -101,9 +103,9 @@ namespace Game
 			writer.Write(traits.SnapWindow);
 			writer.Write(traits.BreathTime);
 			writer.Write(traits.WeaveStacks);
-			writer.Write(traits.StallRegen);
 			writer.Write(traits.ShadeTime);
 			writer.Write(uint8_t(traits.ShadeUnseen ? 1 : 0));
+			WriteCards(writer, traits.Cards);
 		}
 
 		bool ReadTraits(ByteReader& reader, PlayerTraits& traits)
@@ -134,9 +136,9 @@ namespace Game
 			traits.SnapWindow = reader.Read<float>();
 			traits.BreathTime = reader.Read<float>();
 			traits.WeaveStacks = reader.Read<uint8_t>();
-			traits.StallRegen = reader.Read<float>();
 			traits.ShadeTime = reader.Read<float>();
 			traits.ShadeUnseen = reader.Read<uint8_t>() != 0;
+			traits.Cards = ReadCards(reader);
 			return !reader.Failed();
 		}
 
@@ -384,7 +386,8 @@ namespace Game
 			writer.Write(state.ComboTimer);
 			writer.Write(state.ComboAge);
 			writer.Write(state.ComboReach);
-			writer.Write(state.ManaStall);
+			writer.Write(state.Resolve);
+			writer.Write(state.ResolveHold);
 			writer.Write(state.Weave);
 			writer.Write(state.WeaveSpell);
 			writer.Write(state.WeaveFade);
@@ -397,6 +400,13 @@ namespace Game
 			writer.Write(state.GuardIdle);
 			writer.Write(state.BroodSlot);
 			writer.Write(state.Brood);
+			writer.Write(state.Hush);
+			writer.Write(state.Ambush);
+			writer.Write(state.Blind);
+			writer.Write(state.GuardAge);
+			writer.Write(state.GuardHit);
+			writer.Write(state.Overheat);
+			writer.Write(state.Debt);
 			writer.Write(uint8_t((state.Alive ? 1 : 0) | (state.Airborne ? 2 : 0) | (state.GuardUp ? 4 : 0) | (state.ComboQueued ? 8 : 0)));
 		}
 
@@ -454,7 +464,8 @@ namespace Game
 			state.ComboTimer = reader.Read<float>();
 			state.ComboAge = reader.Read<float>();
 			state.ComboReach = reader.Read<float>();
-			state.ManaStall = reader.Read<float>();
+			state.Resolve = reader.Read<float>();
+			state.ResolveHold = reader.Read<float>();
 			state.Weave = reader.Read<uint8_t>();
 			state.WeaveSpell = reader.Read<uint8_t>();
 			state.WeaveFade = reader.Read<float>();
@@ -467,6 +478,13 @@ namespace Game
 			state.GuardIdle = reader.Read<float>();
 			state.BroodSlot = reader.Read<int8_t>();
 			state.Brood = reader.Read<uint8_t>();
+			state.Hush = reader.Read<float>();
+			state.Ambush = reader.Read<float>();
+			state.Blind = reader.Read<float>();
+			state.GuardAge = reader.Read<float>();
+			state.GuardHit = reader.Read<float>();
+			state.Overheat = reader.Read<float>();
+			state.Debt = reader.Read<float>();
 			const uint8_t life = reader.Read<uint8_t>();
 			state.Alive = (life & 1u) != 0;
 			state.Airborne = (life & 2u) != 0;
@@ -1084,7 +1102,7 @@ namespace Game
 			run.Waves = reader.Read<uint8_t>();
 			run.Lull = reader.Read<float>();
 			run.Room = reader.Read<uint8_t>();
-			run.Route = reader.Read<uint32_t>();
+			run.Route = reader.Read<uint64_t>();
 			run.Cleared = reader.Read<uint8_t>() != 0;
 			run.RoomClock = reader.Read<float>();
 			run.Par = reader.Read<float>();

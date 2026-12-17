@@ -60,6 +60,8 @@ namespace Game
 		void PlaySpearCrumble(Vec2 position);
 		void PlayLeviathan(Vec2 position);
 		void PlayNovaRipe(Vec2 position, bool own);
+		void PlayOvercast(Vec2 position, bool own, float debt);
+		void PlayHorizonEnter();
 		void PlayLightning(Vec2 position, float distance);
 		void PlayEruption(Vec2 position, float distance, bool geyser);
 		void PlayHeartbeat(Vec2 position, float strength);

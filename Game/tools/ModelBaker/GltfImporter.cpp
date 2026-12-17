@@ -1212,6 +1212,8 @@ namespace Game
 			.Repeat = true,
 		};
 		PbrBakeOutput output = BakePbrTextures(input);
+		if (std::string line = DescribeSize(input.Name, output); !line.empty())
+			m_Reports.push_back(std::move(line));
 		if (albedo || alpha)
 			result.Texture = StoreTexture(std::move(output.Albedo));
 		result.Normal = StoreTexture(std::move(output.Normal));
@@ -1399,6 +1401,8 @@ namespace Game
 			.Repeat = true,
 		};
 		PbrBakeOutput output = BakePbrTextures(input);
+		if (std::string line = DescribeSize(input.Name, output); !line.empty())
+			m_Reports.push_back(std::move(line));
 		ModelMaterial material;
 		material.Name = name;
 		material.Albedo = StoreTexture(std::move(output.Albedo));

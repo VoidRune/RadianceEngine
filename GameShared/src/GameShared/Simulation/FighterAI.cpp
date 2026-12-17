@@ -250,10 +250,23 @@ namespace Game
 			enemy.AimDirection = FromAngle(current + std::clamp(AngleBetween(current, AngleOf(desired)), -rate * dt, rate * dt));
 		}
 
+		void Support(World& world, Entity self, const Transform& transform, Enemy& enemy, const FighterMove& move);
+
 		void Release(World& world, Entity entity, Transform& transform, Enemy& enemy, const FighterKit& kit, const FighterTarget* target)
 		{
 			const int8_t index = enemy.Move;
 			const FighterMove& move = kit.Moves[size_t(index)];
+			if (move.Support != FighterSupport::None)
+			{
+				Support(world, entity, transform, enemy, move);
+				enemy.MoveCooldowns[size_t(index)] = move.Cooldown * enemy.CooldownScale;
+				enemy.Move = -1;
+				enemy.Windup = 0.0f;
+				enemy.Recovery = move.Recovery;
+				enemy.AttackCooldown = kit.Pause * enemy.CooldownScale;
+				enemy.Ally = {};
+				return;
+			}
 			AbilityContext context;
 			context.Origin = transform.Position;
 			context.Direction = LengthSquared(enemy.AimDirection) > 0.0f ? enemy.AimDirection : FromAngle(transform.Facing);
@@ -366,6 +379,108 @@ namespace Game
 			return Normalize(goal - position);
 		}
 
+		std::optional<Vec2> FlankSpot(const FighterScene& scene, Entity self, const FighterTarget& target, float range, float strafe)
+		{
+			Vec2 sum;
+			uint32_t count = 0;
+			for (const FighterAlly& ally : scene.Fighters)
+				if (ally.Handle != self && ally.Kind != EntityKind::FrostHound && LengthSquared(ally.Position - target.Position) < FlankReach * FlankReach)
+				{
+					sum += ally.Position;
+					count++;
+				}
+			if (count == 0)
+				return std::nullopt;
+			const Vec2 away = target.Position - sum / float(count);
+			const Vec2 side = LengthSquared(away) > 1e-4f ? Normalize(away) : Vec2(1.0f, 0.0f);
+			return target.Position + FromAngle(AngleOf(side) + 0.55f * strafe) * range;
+		}
+
+		std::optional<Vec2> EscortCenter(const FighterScene& scene, Entity self)
+		{
+			Vec2 sum;
+			uint32_t count = 0;
+			for (const FighterAlly& ally : scene.Fighters)
+				if (ally.Handle != self && !ally.Escort)
+				{
+					sum += ally.Position;
+					count++;
+				}
+			return count > 0 ? std::optional<Vec2>(sum / float(count)) : std::nullopt;
+		}
+
+		const FighterAlly* FindAlly(const FighterScene& scene, Entity self)
+		{
+			const auto it = std::find_if(scene.Fighters.begin(), scene.Fighters.end(), [&](const FighterAlly& ally) { return ally.Handle == self; });
+			return it != scene.Fighters.end() ? &*it : nullptr;
+		}
+
+		const FighterAlly* SupportTarget(const FighterScene& scene, Entity self, Vec2 position, FighterSupport support)
+		{
+			if (support == FighterSupport::Mend)
+			{
+				const FighterAlly* best = nullptr;
+				for (const FighterAlly& ally : scene.Fighters)
+					if (ally.Handle != self && ally.Health < MendBelow && LengthSquared(ally.Position - position) < MendReach * MendReach && (!best || ally.Health < best->Health))
+						best = &ally;
+				return best;
+			}
+			uint32_t count = 0;
+			for (const FighterAlly& ally : scene.Fighters)
+				count += ally.Handle != self && !ally.Rallied && LengthSquared(ally.Position - position) < RallyReach * RallyReach ? 1u : 0u;
+			return count >= RallyAllies ? FindAlly(scene, self) : nullptr;
+		}
+
+		bool ChooseSupport(Transform& transform, Enemy& enemy, const FighterKit& kit, Entity self, const FighterScene& scene)
+		{
+			if (enemy.AttackCooldown > 0.0f || IsMirrored(enemy))
+				return false;
+			for (uint32_t i = 0; i < kit.MoveCount; i++)
+			{
+				const FighterMove& move = kit.Moves[i];
+				if (move.Support == FighterSupport::None || move.Rank > enemy.Rank || enemy.MoveCooldowns[i] > 0.0f)
+					continue;
+				const FighterAlly* ally = SupportTarget(scene, self, transform.Position, move.Support);
+				if (!ally)
+					continue;
+				enemy.Move = int8_t(i);
+				enemy.Windup = move.Windup;
+				enemy.GuardUp = false;
+				enemy.Ally = ally->Handle;
+				enemy.AimPoint = move.AtSelf ? transform.Position : ally->Position;
+				if (!move.AtSelf && LengthSquared(ally->Position - transform.Position) > 1e-4f)
+					enemy.AimDirection = Normalize(ally->Position - transform.Position);
+				return true;
+			}
+			return false;
+		}
+
+		void Support(World& world, Entity self, const Transform& transform, Enemy& enemy, const FighterMove& move)
+		{
+			EntityRegistry& entities = world.GetEntities();
+			if (move.Support == FighterSupport::Mend)
+			{
+				Health* health = entities.TryGet<Health>(enemy.Ally);
+				const Transform* place = entities.TryGet<Transform>(enemy.Ally);
+				if (!health || health->IsDead() || !place || LengthSquared(place->Position - transform.Position) > (MendReach + 2.0f) * (MendReach + 2.0f))
+					return;
+				const Health* own = entities.TryGet<Health>(self);
+				const float cap = own ? float(own->Max) * MendCap : float(health->Max);
+				health->Current = std::min(health->Max, health->Current + std::max(1, int32_t(std::lround(std::min(float(health->Max) * MendShare, cap)))));
+				return;
+			}
+			entities.Each<Enemy>([&](Entity entity, Enemy& ally)
+			{
+				const Health* health = entities.TryGet<Health>(entity);
+				const Transform* place = entities.TryGet<Transform>(entity);
+				if (!health || health->IsDead() || !place || !IsFighterKind(ally.Type) || ally.Sprout > 0.0f || LengthSquared(place->Position - transform.Position) > RallyReach * RallyReach)
+					return;
+				ally.RallyMax = float(health->Max) * RallyShare;
+				ally.Rally = ally.RallyMax;
+				ally.RallyTime = RallySeconds;
+			});
+		}
+
 		bool ChooseMove(World& world, Transform& transform, Enemy& enemy, const FighterKit& kit, const FighterTarget& target, float distance, FighterScene& scene)
 		{
 			if (enemy.AttackCooldown > 0.0f || scene.Attackers >= scene.MaxAttackers || IsMirrored(enemy))
@@ -376,7 +491,7 @@ namespace Game
 			for (uint32_t i = 0; i < kit.MoveCount; i++)
 			{
 				const FighterMove& move = kit.Moves[i];
-				if (!move.Opener || move.Rank > enemy.Rank || enemy.MoveCooldowns[i] > 0.0f || distance < move.MinRange || distance > move.MaxRange + target.Radius)
+				if (!move.Opener || move.Support != FighterSupport::None || move.Rank > enemy.Rank || enemy.MoveCooldowns[i] > 0.0f || distance < move.MinRange || distance > move.MaxRange + target.Radius)
 					continue;
 				if (random.Below(++options) == 0)
 					chosen = int8_t(i);
@@ -431,11 +546,13 @@ namespace Game
 		scene.Fighters.clear();
 		entities.Each<Enemy>([&](Entity entity, Enemy& enemy)
 		{
-			if (!IsFighterKind(enemy.Type))
+			const FighterKit* kit = FindFighterKit(enemy.Type);
+			const Health* health = entities.TryGet<Health>(entity);
+			if (!kit || !health || health->IsDead())
 				return;
-			scene.Attackers += enemy.Move >= 0 ? 1u : 0u;
+			scene.Attackers += enemy.Move >= 0 && kit->Moves[size_t(enemy.Move)].Support == FighterSupport::None ? 1u : 0u;
 			if (const Transform* transform = entities.TryGet<Transform>(entity))
-				scene.Fighters.push_back(transform->Position);
+				scene.Fighters.push_back({ entity, transform->Position, float(health->Current) / float(std::max(health->Max, 1)), enemy.Type, enemy.Rally > 0.0f, kit->Escort });
 		});
 	}
 
@@ -532,7 +649,20 @@ namespace Game
 		if (enemy.Move >= 0)
 		{
 			const FighterMove& move = kit.Moves[size_t(enemy.Move)];
-			if (move.Lead <= 0.0f && enemy.Windup > move.Lock)
+			if (move.Support == FighterSupport::Mend)
+			{
+				const Transform* ally = world.GetEntities().TryGet<Transform>(enemy.Ally);
+				const Health* health = world.GetEntities().TryGet<Health>(enemy.Ally);
+				if (!ally || !health || health->IsDead())
+				{
+					CancelMove(enemy);
+					enemy.Recovery = 0.2f;
+					return;
+				}
+				Turn(enemy, ally->Position - transform.Position, move.Turn, dt);
+				enemy.AimPoint = ally->Position;
+			}
+			else 			if (move.Lead <= 0.0f && enemy.Windup > move.Lock)
 			{
 				Turn(enemy, toTarget, move.Turn, dt);
 				if (!move.AtSelf)
@@ -584,7 +714,16 @@ namespace Game
 			Dodge(world, transform, enemy, kit, radius, Normalize(away + Perpendicular(away) * (enemy.Strafe * 0.5f)));
 			return;
 		}
-		if (visible && !wading && ChooseMove(world, transform, enemy, kit, *target, distance, scene))
+		if (!wading && ChooseSupport(transform, enemy, kit, entity, scene))
+		{
+			transform.Facing = AngleOf(enemy.AimDirection);
+			return;
+		}
+		std::optional<Vec2> flank = kit.Flank ? FlankSpot(scene, entity, *target, kit.Range, enemy.Strafe) : std::nullopt;
+		if (flank && (Wet(level, *flank, radius) || !level.Map.IsWalkable(int32_t(std::floor(flank->x)), int32_t(std::floor(flank->y)))))
+			flank.reset();
+		const bool placed = !flank || LengthSquared(*flank - transform.Position) < FlankSlack * FlankSlack;
+		if (visible && !wading && placed && ChooseMove(world, transform, enemy, kit, *target, distance, scene))
 		{
 			transform.Facing = AngleOf(enemy.AimDirection);
 			return;
@@ -616,9 +755,9 @@ namespace Game
 			else if (distance < kit.Range - kit.RangeSlack)
 				radial = -1.0f;
 			Vec2 spacing;
-			for (const Vec2 other : scene.Fighters)
+			for (const FighterAlly& other : scene.Fighters)
 			{
-				const Vec2 gap = transform.Position - other;
+				const Vec2 gap = transform.Position - other.Position;
 				const float span = LengthSquared(gap);
 				if (span > 1e-4f && span < FighterSpacing * FighterSpacing)
 				{
@@ -627,6 +766,16 @@ namespace Game
 				}
 			}
 			desired = toward * radial + Perpendicular(toward) * (enemy.Strafe * StrafeWeight) + spacing * SpacingWeight;
+			if (flank && LengthSquared(*flank - transform.Position) > 1.0f)
+			{
+				const Vec2 from = transform.Position - target->Position;
+				const float turn = AngleBetween(AngleOf(from), AngleOf(*flank - target->Position));
+				const Vec2 orbit = std::abs(turn) > 0.5f ? Perpendicular(Normalize(from)) * (turn > 0.0f ? 1.0f : -1.0f) + Normalize(from) * std::clamp((kit.Range - Length(from)) * 0.5f, -1.0f, 1.0f) : *flank - transform.Position;
+				desired = Normalize(orbit) * FlankWeight + spacing * SpacingWeight;
+			}
+			if (kit.Escort)
+				if (const std::optional<Vec2> center = EscortCenter(scene, entity); center && LengthSquared(*center - transform.Position) > EscortReach * EscortReach)
+					desired += Normalize(*center - transform.Position) * EscortWeight;
 			if (radial > 0.0f && !IsPathClear(level, transform.Position, target->Position, radius))
 				desired = PathTo(world, transform.Position, radius, target->Position);
 			desired = Normalize(desired);
@@ -717,7 +866,8 @@ namespace Game
 		if (!kit || !health || health->IsDead())
 			return;
 		const bool control = hit.Stun > 0.0f || hit.Chill > 0.0f;
-		if (control && enemy.Move >= 0 && enemy.Windup > 0.0f && kit->Moves[size_t(enemy.Move)].Channel)
+		const bool supporting = enemy.Move >= 0 && kit->Moves[size_t(enemy.Move)].Support != FighterSupport::None;
+		if ((control || (supporting && float(damage) >= SupportInterrupt)) && enemy.Move >= 0 && enemy.Windup > 0.0f && kit->Moves[size_t(enemy.Move)].Channel)
 		{
 			CancelMove(enemy);
 			enemy.Recovery = FighterInterruptRecovery;
@@ -738,6 +888,12 @@ namespace Game
 	{
 		Cool(enemy.Empowered, dt);
 		Cool(enemy.Cracked, dt);
+		if (enemy.RallyTime > 0.0f && (enemy.RallyTime -= dt) <= 0.0f)
+		{
+			enemy.RallyTime = 0.0f;
+			enemy.Rally = 0.0f;
+			enemy.RallyMax = 0.0f;
+		}
 		if (enemy.WardMax > 0.0f && (enemy.WardIdle += dt) >= WardedIdle)
 			enemy.Ward = std::min(enemy.WardMax, enemy.Ward + enemy.WardMax * WardedRefill * dt);
 		const FighterKit* kit = FindFighterKit(enemy.Type);
@@ -778,6 +934,7 @@ namespace Game
 			Entity Handle;
 			Vec2 Position;
 			float Radius = 0.0f;
+			bool Mends = true;
 		};
 		EntityRegistry& entities = world.GetEntities();
 		thread_local std::vector<Source> sources;
@@ -788,7 +945,7 @@ namespace Game
 			const Health* health = entities.TryGet<Health>(entity);
 			const Transform* transform = entities.TryGet<Transform>(entity);
 			if (kit && kit->Aura > 0.0f && enemy.Sprout <= 0.0f && enemy.Stun <= 0.0f && enemy.Stagger <= 0.0f && health && !health->IsDead() && transform)
-				sources.push_back({ entity, transform->Position, kit->Aura });
+				sources.push_back({ entity, transform->Position, kit->Aura, kit->AuraMends });
 		});
 		if (sources.empty())
 			return;
@@ -803,7 +960,7 @@ namespace Game
 				if (source.Handle == entity || LengthSquared(transform->Position - source.Position) > source.Radius * source.Radius)
 					continue;
 				enemy.Empowered = EmpowerLinger;
-				if (health->Current < health->Max)
+				if (source.Mends && health->Current < health->Max)
 				{
 					enemy.Mend += float(health->Max) * EmpowerHeal * dt;
 					const int32_t heal = int32_t(enemy.Mend);
@@ -831,6 +988,17 @@ namespace Game
 			enemy.Shatter = 0.5f;
 			BreakFighter(enemy, HeartBreak);
 			return amount - int32_t(std::lround(absorbed));
+		}
+		if (enemy.Rally > 0.0f)
+		{
+			const float absorbed = std::min(enemy.Rally, float(amount));
+			enemy.Rally -= absorbed;
+			if (const Transform* transform = world.GetEntities().TryGet<Transform>(entity))
+				if (const Replicated* replicated = world.GetEntities().TryGet<Replicated>(entity))
+					world.RecordHit({ .Target = replicated->NetId, .Position = transform->Position, .Damage = uint16_t(std::lround(absorbed)), .Damages = damages, .Attacker = attacker, .Guarded = true, .Ability = ability });
+			amount -= int32_t(std::lround(absorbed));
+			if (amount <= 0)
+				return 0;
 		}
 		if (const FighterKit* kit = FindFighterKit(enemy.Type); kit && kit->Shell > 0.0f && enemy.Cracked <= 0.0f)
 		{

@@ -86,6 +86,8 @@ project "ModelBaker"
 		"dependencies/bc7enc/ert.cpp",
 		"dependencies/mikktspace/mikktspace.h",
 		"dependencies/mikktspace/mikktspace.c",
+		"dependencies/meshoptimizer/*.h",
+		"dependencies/meshoptimizer/*.cpp",
 		"../Dependencies/zstd/zstd.h",
 		"../Dependencies/zstd/common/*.c",
 		"../Dependencies/zstd/compress/*.c",
@@ -110,7 +112,7 @@ project "ModelBaker"
 	editandcontinue "Off"
 	runtimechecks "Off"
 
-	filter "files:dependencies/**.c or files:dependencies/bc7enc/**.cpp"
+	filter "files:dependencies/**.c or files:dependencies/bc7enc/**.cpp or files:dependencies/meshoptimizer/**.cpp"
 		warnings "Off"
 
 	filter "files:../Dependencies/zstd/**.c"

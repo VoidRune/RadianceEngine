@@ -31,6 +31,7 @@ namespace Game
 		const Rdn::GpuImage* Cells = nullptr;
 		float Scale = 1.0f;
 		float Joint = 0.33f;
+		float LodBias = 0.0f;
 	};
 
 	struct GrassField

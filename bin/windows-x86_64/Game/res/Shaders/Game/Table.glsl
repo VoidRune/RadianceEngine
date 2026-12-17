@@ -94,6 +94,7 @@ layout(std430, set = 0, binding = 0) readonly buffer TableFrameBuffer { TableFra
 #define uGrainCount uint(F.Grains.y)
 #define uSmapPx F.Grains.z
 #define uGrainR F.Grains2.x
+#define uLite F.Grains2.y
 #define uDt F.Sim0.x
 #define uEnergy F.Sim0.y
 #define uLevitate F.Sim0.z
@@ -186,6 +187,17 @@ vec3 pileAlbedo()
 	vec3 gold = vec3(0.46, 0.29, 0.10);
 	int p = uPalette;
 	return p >= 1 && p <= 3 ? mix(gold, GemCol[p - 1] * 0.55, 0.45) : gold;
+}
+int grainMaterial(float h, float h2, bool fine, out vec3 alb, out float metal, out float rough)
+{
+	float ty = fract(h * 19.7);
+	if (ty < 0.7) { alb = mix(vec3(0.62, 0.38, 0.12), vec3(0.98, 0.76, 0.38), h2) * (0.75 + 0.35 * fract(h * 13.7)); metal = 0.75; rough = mix(0.2, 0.45, fract(h * 7.3)); }
+	else if (ty < 0.88) { alb = vec3(0.34, 0.2, 0.08) * (0.8 + 0.4 * fract(h * 3.1)); metal = 0.6; rough = 0.4; }
+	else if (ty < 0.98) { alb = vec3(1.0, 0.86, 0.6); metal = 0.7; rough = 0.25; }
+	else { alb = vec3(0.86, 0.83, 0.78); metal = 0.0; rough = 0.1; }
+	int gem = gemOf(h, fine);
+	if (gem > 0) { alb = GemCol[gem - 1] * (0.75 + 0.5 * fract(h * 5.9)); metal = 0.0; rough = mix(0.06, 0.18, fract(h * 3.7)); }
+	return gem;
 }
 
 float sgDot(float c, float s1, float s2)

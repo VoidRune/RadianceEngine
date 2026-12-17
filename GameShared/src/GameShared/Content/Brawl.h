@@ -1092,8 +1092,6 @@ namespace Game
 				skill.Cooldown /= ApexMagicSpeed;
 				skill.ManaCost *= ApexMagicCost;
 			}
-			if (HasCard(cards, CardId::ManaSingularity))
-				skill.ManaCost = 0.0f;
 			if (HasCard(cards, CardId::Refraction) && Refracts(skill.Ability))
 				skill.Cooldown *= RefractionCooldown;
 		}
@@ -1107,9 +1105,7 @@ namespace Game
 		}
 		if (HasCard(cards, CardId::Archmage))
 			traits.WeaveStacks = ArchmageStacks;
-		if (HasCard(cards, CardId::MindOverMatter))
-			traits.StallRegen = MindOverMatterRegen;
-		traits.ShadeTime = ShadeSeconds + (HasCard(cards, CardId::LongShadow) ? LongShadowSeconds : 0.0f);
+		traits.ShadeTime = ShadeSeconds;
 		traits.ShadeUnseen = HasCard(cards, CardId::Unseen);
 	}
 
@@ -1179,6 +1175,44 @@ namespace Game
 			}
 	}
 
+	inline void ApplySpellCards(PlayerTraits& traits, CardMask cards)
+	{
+		for (SkillTraits& skill : traits.Skills)
+		{
+			switch (skill.Ability)
+			{
+			case AbilityId::FrostSpear:
+				if (HasCard(cards, CardId::HeldBreath))
+				{
+					skill.CastTime /= HeldBreathCharge;
+					skill.ChargeTime /= HeldBreathCharge;
+				}
+				break;
+			case AbilityId::HexShield:
+				if (HasCard(cards, CardId::HexDome))
+					skill.Durability *= HexDomeDurability;
+				break;
+			case AbilityId::GravityWell:
+				if (HasCard(cards, CardId::RavenousGaze))
+				{
+					skill.AreaScale *= HorizonArea;
+					skill.PushScale *= HorizonPull;
+				}
+				break;
+			case AbilityId::Comet:
+				if (HasCard(cards, CardId::FallingStar))
+					skill.AreaScale *= FallingStarArea;
+				break;
+			case AbilityId::DarkBolt:
+				if (HasCard(cards, CardId::LingeringVoid))
+					skill.AreaScale *= LingeringVoidRing;
+				break;
+			default:
+				break;
+			}
+		}
+	}
+
 	inline PlayerTraits MakeBrawlTraits(const BrawlLoadout& loadout, const MatchRules& rules)
 	{
 		PlayerTraits traits;
@@ -1212,9 +1246,11 @@ namespace Game
 		}
 		traits.Dodge = MakeBrawlSkill(AbilityId::Roll, 1.0f);
 		traits.Dodge.Cooldown = BrawlDodgeCooldown;
+		ApplySpellCards(traits, loadout.Cards);
 		ApplyCasting(traits, loadout.Cards);
 		ApplyAspects(traits, loadout.Cards);
 		ApplyApex(traits, loadout.Cards);
+		traits.Cards = loadout.Cards;
 		if (const AbilityId forbidden = ForbiddenSpell(HeldForbidden(loadout.Cards)); forbidden != AbilityId::Count)
 			traits.Skills[BrawlSlots + 1] = MakeBrawlSkill(forbidden, 1.0f);
 		return traits;

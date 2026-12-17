@@ -27,11 +27,21 @@ namespace Game
 		bool Area = false;
 	};
 
+	struct FighterAlly
+	{
+		Entity Handle;
+		Vec2 Position;
+		float Health = 1.0f;
+		EntityKind Kind = EntityKind::Count;
+		bool Rallied = false;
+		bool Escort = false;
+	};
+
 	struct FighterScene
 	{
 		std::vector<FighterTarget> Targets;
 		std::vector<FighterThreat> Threats;
-		std::vector<Vec2> Fighters;
+		std::vector<FighterAlly> Fighters;
 		uint32_t Attackers = 0;
 		uint32_t MaxAttackers = FighterAttackers;
 	};

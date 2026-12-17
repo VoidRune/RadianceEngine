@@ -171,7 +171,7 @@ vec2 FieldCoord(vec2 p)
 
 float PavingHeight(vec2 p, float lod)
 {
-	return textureLod(PavingTexture, p * Frame.Paving.x, lod).a;
+	return textureLod(PavingTexture, p * Frame.Paving.x, max(lod - Frame.Paving.w, 0.0)).a;
 }
 
 uint SpikeSpecies(vec2 p, uint h, float wet)

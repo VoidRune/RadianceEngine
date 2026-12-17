@@ -664,7 +664,7 @@ namespace Game
 			else if (id == AbilityId::FrostRift)
 			{
 				const float scale = run ? run->DamageScale : 1.0f;
-				pair("Reach", Format("%.0f, opening to %.1f wide", double(RiftReach), double(2.0f * RiftWide)));
+				pair("Reach", Format("%.1f, opening to %.1f wide", double(RiftReach), double(2.0f * RiftWide)));
 				pair("Slows", Format("by %.0f%% for %.1f s", double((1.0f - RimeMoveScale) * 100.0f), double(RiftRime)));
 				pair("Standing spikes", Format("last %.1f s. Your next rift shatters them for %d", double(RiftStand), int(std::lround(float(GetAbility(AbilityId::RiftShatter).BrawlDamage) * scale))));
 			}
@@ -3700,7 +3700,7 @@ namespace Game
 	{
 		Ui& ui = m_App.GetUi();
 		UiDrawList& draw = ui.Draw();
-		for (uint32_t slot = 0; slot < AbilitySlots && area.W >= size; slot++)
+		for (uint32_t slot = 0; slot < RunSpellSlots + 1 && area.W >= size; slot++)
 		{
 			const AbilityId spell = slot == 0 ? loadout.Basic : loadout.Spells[slot - 1];
 			const UiRect tile = UiRect::Centered({ area.X + size * 0.5f, area.Center().y }, { size, size });
@@ -4107,7 +4107,7 @@ namespace Game
 		const RunStatus& run = m_Client.GetStatus().Run;
 		if (level->Doors.size() == DoorSlots && phase == RunPhase::Act && run.Room != NoRoom)
 		{
-			const ActMap map = MakeActMap(m_Client.GetSession().Run.Seed, run.Act);
+			const ActMap map = MakeActMap(m_Client.GetSession().Run.Seed, run.Act, m_Client.GetSession().Run.Master);
 			const int32_t nearGate = NearGate();
 			unsigned living = 0;
 			for (const EntityState& entity : m_Client.GetEntities())
@@ -4227,7 +4227,7 @@ namespace Game
 		const RunStatus& run = m_Client.GetStatus().Run;
 		if (!level || m_Client.GetSession().Mode != GameMode::Shardfall || level->Doors.size() != DoorSlots || !run.Cleared || run.Phase != RunPhase::Act || run.Room == NoRoom || !(level->DoorMask & (1u << slot)))
 			return false;
-		return DoorTarget(MakeActMap(m_Client.GetSession().Run.Seed, run.Act), run.Room, slot) != NoRoom;
+		return DoorTarget(MakeActMap(m_Client.GetSession().Run.Seed, run.Act, m_Client.GetSession().Run.Master), run.Room, slot) != NoRoom;
 	}
 
 	int32_t SessionState::NearGate() const
@@ -4469,10 +4469,10 @@ namespace Game
 		Ui& ui = m_App.GetUi();
 		UiDrawList& draw = ui.Draw();
 		const glm::vec2 size = ui.GetSize();
-		const ActMap map = MakeActMap(session.Run.Seed, run.Act);
+		const ActMap map = MakeActMap(session.Run.Seed, run.Act, session.Run.Master);
 		constexpr float Width = 232.0f;
-		constexpr float Step = 50.0f;
-		const float height = Step * float(MapLayers - 1) + 96.0f;
+		const float Step = std::min(50.0f, (size.y - 260.0f) / float(std::max(map.Guardian(), uint8_t(1))));
+		const float height = Step * float(map.Guardian()) + 96.0f;
 		const UiRect panel{ size.x - Width - 24.0f, std::max(110.0f, size.y * 0.5f - height * 0.5f), Width, height };
 		draw.Rect(panel.Translate({ 0.0f, 5.0f }).Expand(3.0f), { .Fill = Rgba(0.0f, 0.0f, 0.02f, 0.5f), .Softness = 14.0f, .Chamfer = 14.0f });
 		draw.Rect(panel, { .Fill = Hex(0x120E22, 0.88f), .FillBottom = Hex(0x07060E, 0.92f), .Border = WithAlpha(Theme::Astral, 0.45f), .BorderWidth = 1.2f, .Chamfer = 12.0f });
@@ -4486,12 +4486,12 @@ namespace Game
 		{
 			const uint8_t layer = RoomLayer(room);
 			const float width = float(std::max<uint8_t>(map.Width[layer], 1));
-			return glm::vec2(panel.X + 24.0f + (panel.W - 48.0f) * (float(RoomColumn(room)) + 0.5f) / width, bottom - (bottom - top) * float(layer) / float(MapLayers - 1));
+			return glm::vec2(panel.X + 24.0f + (panel.W - 48.0f) * (float(RoomColumn(room)) + 0.5f) / width, bottom - (bottom - top) * float(layer) / float(std::max(map.Guardian(), uint8_t(1))));
 		};
 		const auto visited = [&](uint8_t room) { return (run.Route & RoomBit(room)) != 0; };
 		for (uint8_t room = 0; room < MapRooms; room++)
 		{
-			if (!map.At(room).Exists() || RoomLayer(room) >= GuardianLayer)
+			if (!map.At(room).Exists() || RoomLayer(room) >= map.Guardian())
 				continue;
 			for (uint8_t slot = 0; slot < DoorSlots; slot++)
 			{
@@ -4526,7 +4526,7 @@ namespace Game
 			draw.TextAligned(UiRect::Centered(point, { 24.0f, 18.0f }), glyph, Theme::Floating(11.5f, past || here ? Theme::Text : WithAlpha(Lighten(tone, 0.4f), alpha), UiFont::Bold), { 0.5f, 0.5f });
 		}
 		draw.TextFit({ panel.X + 8.0f, panel.Bottom() - 30.0f, panel.W - 16.0f, 14.0f }, "o rune  S spell  R rank  C card  * cache", Theme::Body(11.0f, Theme::Faint), { 0.5f, 0.5f });
-		draw.TextAligned({ panel.X, panel.Bottom() - 16.0f, panel.W, 14.0f }, m_ActMapOpen ? "E champion  + rest  $ shop  ^ shrine   M close" : "E champion  + rest  $ shop  ^ shrine   M keep", Theme::Body(11.0f, Theme::Faint), { 0.5f, 0.5f });
+		draw.TextAligned({ panel.X, panel.Bottom() - 16.0f, panel.W, 14.0f }, session.Run.Master != MasterId::None ? (m_ActMapOpen ? "E champion  $ forge   M close" : "E champion  $ forge   M keep") : m_ActMapOpen ? "E champion  + rest  $ shop  ^ shrine   M close" : "E champion  + rest  $ shop  ^ shrine   M keep", Theme::Body(11.0f, Theme::Faint), { 0.5f, 0.5f });
 	}
 
 	RoomKind SessionState::CurrentRoomKind() const
@@ -4535,7 +4535,7 @@ namespace Game
 		const RunStatus& run = m_Client.GetStatus().Run;
 		if (session.Mode != GameMode::Shardfall || !UsesRooms(session.Run) || run.Room == NoRoom)
 			return RoomKind::None;
-		return MakeActMap(session.Run.Seed, run.Act).At(run.Room).Kind;
+		return MakeActMap(session.Run.Seed, run.Act, session.Run.Master).At(run.Room).Kind;
 	}
 
 	void SessionState::DrawMerchant()
@@ -4559,7 +4559,8 @@ namespace Game
 		Ui& ui = m_App.GetUi();
 		UiDrawList& draw = ui.Draw();
 		const RunLoadout& loadout = local.Run;
-		const char* noun = kind == RoomKind::Shop ? "the merchant" : "the shrine";
+		const bool forge = m_Client.GetSession().Run.Master != MasterId::None;
+		const char* noun = kind == RoomKind::Shop ? (forge ? "the forge" : "the merchant") : "the shrine";
 		if (!m_MerchantOpen)
 		{
 			draw.TextAligned({ 0.0f, ui.GetSize().y - 230.0f, ui.GetSize().x, 22.0f }, std::string("E  open ") + noun, Theme::Floating(15.0f, Theme::GoldLight, UiFont::Bold), { 0.5f, 0.5f });
@@ -4569,7 +4570,7 @@ namespace Game
 		const float height = kind == RoomKind::Shop ? 520.0f : 400.0f;
 		const UiRect home{ 24.0f, 110.0f, Width, height };
 		bool open = true;
-		UiRect content = ui.Window(Ui::MakeId("merchant"), kind == RoomKind::Shop ? "Crystal Merchant" : "Old Shrine", home, &open);
+		UiRect content = ui.Window(Ui::MakeId("merchant"), kind == RoomKind::Shop ? (forge ? "The Forge" : "Crystal Merchant") : "Old Shrine", home, &open);
 		if (!open)
 		{
 			m_MerchantOpen = false;
@@ -4771,7 +4772,7 @@ namespace Game
 		const uint32_t looseCount = uint32_t(std::popcount(loose));
 		const uint32_t perRow = uint32_t((Width - 44.0f) / Cell);
 		const float pouchHeight = Cell * float(std::max((looseCount + perRow - 1u) / perRow, 1u)) + 8.0f;
-		const UiRect home{ 24.0f, 110.0f, Width, 150.0f + RowHeight * float(AbilitySlots) + pouchHeight };
+		const UiRect home{ 24.0f, 110.0f, Width, 150.0f + RowHeight * float(RunSpellSlots + 1) + pouchHeight };
 		bool open = true;
 		UiRect content = ui.Window(Ui::MakeId("grimoire"), "Grimoire", home, &open);
 		if (!open)
@@ -4814,7 +4815,7 @@ namespace Game
 			m_App.GetGameAudio().PlayUi(Cue::UiClick, 0.7f);
 			m_SelectedRune.reset();
 		};
-		for (uint32_t slot = 0; slot < AbilitySlots; slot++)
+		for (uint32_t slot = 0; slot < RunSpellSlots + 1; slot++)
 		{
 			const UiRect row = content.CutTop(RowHeight).Shrink(0.0f, 3.0f);
 			const AbilityId spell = SlotSpell(run, slot);

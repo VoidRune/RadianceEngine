@@ -169,6 +169,12 @@ namespace Game
 				return { 0.8f, 0.94f, 1.0f };
 			case EntityKind::RimeArcher:
 				return { 0.58f, 0.78f, 1.0f };
+			case EntityKind::FrostHound:
+				return { 0.7f, 0.86f, 1.0f };
+			case EntityKind::RimeMender:
+				return { 0.6f, 1.0f, 0.88f };
+			case EntityKind::FrostHerald:
+				return { 0.75f, 0.7f, 1.0f };
 			case EntityKind::Veyra:
 				return { 1.0f, 1.0f, 1.0f };
 			case EntityKind::Apprentice:
@@ -188,8 +194,12 @@ namespace Game
 		constexpr float FlierHover = 0.4f;
 		constexpr float ObeliskHeight = 2.0f;
 		constexpr float PortalHoverRadius = 1.9f;
-		constexpr float ProjectileSink = 3.0f;
-		constexpr float ProjectileClimb = 8.0f;
+		constexpr float ProjectileSink = 1.8f;
+		constexpr float ProjectileSettle = 4.0f;
+		constexpr float ProjectileClimb = 9.0f;
+		constexpr float FlightLookAhead = 1.4f;
+		constexpr int32_t FlightLookSamples = 7;
+		constexpr float FlightClearance = 0.2f;
 		constexpr glm::vec3 SpearIce{ 0.32f, 0.72f, 1.3f };
 		constexpr float SpearLaneSize = 1.5f;
 		constexpr float SpearLead = 0.5f;
@@ -205,6 +215,7 @@ namespace Game
 		constexpr float SpearLaneSeconds = 2.8f;
 		constexpr float SpearLaneStep = 0.55f;
 		constexpr float SpikeRiftSeconds = 3.5f;
+		constexpr uint32_t HexDomePanels = 3;
 		constexpr float SpikeRuinSeconds = 0.7f;
 		constexpr float SpikeKick = 3.2f;
 		constexpr float SpikeKickReach = 12.0f;
@@ -723,8 +734,8 @@ namespace Game
 			m_BannerText = "Spellbrawl, " + std::to_string(session.Rules.Rounds) + " rounds. Pick three spells, then " + "outlast everyone";
 		else if (session.Mode == GameMode::Shardfall && UsesRooms(session.Run))
 		{
-			const RoomPlace place = FindRoom(session.Run.Seed, session.MapSeed);
-			const MapRoom room = place.Act > 0 ? MakeActMap(session.Run.Seed, place.Act).At(place.Room) : MapRoom{};
+			const RoomPlace place = FindRoom(session.Run.Seed, session.MapSeed, session.Run.Master);
+			const MapRoom room = place.Act > 0 ? MakeActMap(session.Run.Seed, place.Act, session.Run.Master).At(place.Room) : MapRoom{};
 			const char* act = place.Act == 1 ? "I" : place.Act == 2 ? "II" : "III";
 			m_BannerTitle = room.Kind == RoomKind::Guardian ? std::string(GetMapDef(session.Map).Name) : std::string(RoomKindNames[size_t(room.Kind)]);
 			if (place.Act == 1 && place.Room == 0)
@@ -881,6 +892,7 @@ namespace Game
 		m_BannerTime = std::max(m_BannerTime - dt, 0.0f);
 		m_WishCooldown = std::max(m_WishCooldown - dt, 0.0f);
 		UpdateChrono(dt);
+		UpdateApexFx(dt);
 		UpdateCamera(dt);
 		m_AimPoint = MouseAimPoint();
 		UpdateInteractions();
@@ -1743,6 +1755,8 @@ namespace Game
 		const auto self = m_Fx.find(m_Client.GetPlayerNetId());
 		const bool shaded = self != m_Fx.end() && self->second.Last.Has(EntityFlags::Shade) && !self->second.Last.Has(EntityFlags::Dead);
 		m_ShadeView = shaded ? std::min(m_ShadeView + dt / ShadeViewIn, 1.0f) : std::max(m_ShadeView - dt / ShadeViewOut, 0.0f);
+		const bool blind = m_Client.GetPredictedState().Alive && m_Client.GetPredictedState().Blind > 0.0f;
+		m_BlindView = blind ? std::min(m_BlindView + dt / 0.15f, 1.0f) : std::max(m_BlindView - dt / 0.4f, 0.0f);
 		m_ShadePunch = std::max(m_ShadePunch - dt / ShadePunchSeconds, 0.0f);
 		m_ShadeRelease = std::max(m_ShadeRelease - dt / ShadeReleaseSeconds, 0.0f);
 		if (m_ShadeWas && !shaded && self != m_Fx.end() && !self->second.Last.Has(EntityFlags::Dead))
@@ -1770,6 +1784,12 @@ namespace Game
 			{
 				ShieldStruck(hit);
 				continue;
+			}
+			if (hit.Absorbed > 0)
+			{
+				const float strength = std::clamp(float(hit.Absorbed) / 8.0f, 0.35f, 1.0f);
+				m_Effects->Burst(Fx::ShieldImpact, Ground(hit.Position, 1.0f), glm::vec3(0.0f, 1.0f, 0.0f), 0.45f + 0.35f * strength, glm::vec3(0.42f, 0.6f, 1.0f));
+				m_Effects->Burst(Fx::ArcaneBurst, Ground(hit.Position, 1.1f), glm::vec3(0.0f, 1.0f, 0.0f), 0.3f + 0.25f * strength, glm::vec3(0.55f, 0.7f, 1.0f));
 			}
 			FeelHit(hit);
 			const bool sword = hit.Ability < uint8_t(AbilityId::Count) && CreditOf(AbilityId(hit.Ability)) == AbilityId::CrystalSword;
@@ -1840,7 +1860,7 @@ namespace Game
 					point = fall->Tip;
 				if (ability == AbilityId::DarkBolt)
 					m_OrbFades.push_back(DarkOrb(fx.Last, point, fx.Age));
-				if (ability == AbilityId::ArcLightning)
+				if (ability == AbilityId::ArcLightning && fx.Last.Charge != BallMark)
 				{
 					m_ArcFades.push_back(EndArc(it->first, fx.Last));
 					m_Arcs.erase(it->first);
@@ -1933,13 +1953,23 @@ namespace Game
 				flight.Height = SpearDescent(entity).value_or(SpearFall{}).Tip.y;
 				continue;
 			}
-			if (inserted || IsOpenAir(entity.Position))
+			if (inserted)
 				continue;
-			const float target = GroundHeight(entity.Position) + FlightLift(AbilityOf(entity));
-			if (exact)
-				flight.Height = target;
+			const Vec2 heading = FromAngle(entity.Facing);
+			float ridge = -1e9f;
+			for (int32_t i = 0; i <= FlightLookSamples; i++)
+				if (const Vec2 point = entity.Position + heading * (FlightLookAhead * float(i) / float(FlightLookSamples)); !IsOpenAir(point))
+					ridge = std::max(ridge, GroundHeight(point));
+			if (ridge <= -1e8f)
+				continue;
+			const float target = ridge + FlightLift(AbilityOf(entity));
+			const float step = ChronoStep(entity, dt);
+			if (target > flight.Height)
+				flight.Height += (target - flight.Height) * (1.0f - std::exp(-ProjectileClimb * step));
 			else
-				flight.Height = target >= flight.Height ? std::min(target, flight.Height + ProjectileClimb * ChronoStep(entity, dt)) : std::max(target, flight.Height - ProjectileSink * ChronoStep(entity, dt));
+				flight.Height -= std::min(ProjectileSink * step, (flight.Height - target) * (1.0f - std::exp(-ProjectileSettle * step)));
+			if (!IsOpenAir(entity.Position))
+				flight.Height = std::max(flight.Height, GroundHeight(entity.Position) + FlightClearance);
 		}
 		std::erase_if(m_ProjectileHeights, [](const auto& item) { return !item.second.Seen; });
 		std::erase_if(m_SpearPaths, [this](const auto& item) { return !m_Fx.contains(item.first); });
@@ -2043,6 +2073,8 @@ namespace Game
 				continue;
 			const float drift = std::fmod(float(m_HitCounter++) * 0.618034f, 1.0f) - 0.5f;
 			m_DamageNumbers.push_back({ .Position = hit.Position, .Drift = drift * 0.9f, .Damage = hit.Damage, .Critical = hit.Critical, .OnPlayer = hurtsUs && !hit.Guarded && !hit.Warded, .Damages = hit.Damages, .Guarded = hit.Guarded, .Warded = hit.Warded });
+			if (hit.Absorbed > 0)
+				m_DamageNumbers.push_back({ .Position = hit.Position, .Drift = drift * 0.9f + (drift < 0.0f ? 0.45f : -0.45f), .Damage = hit.Absorbed, .Mind = true });
 		}
 		if (m_DamageNumbers.size() > MaxDamageNumbers)
 			m_DamageNumbers.erase(m_DamageNumbers.begin(), m_DamageNumbers.end() - MaxDamageNumbers);
@@ -2317,6 +2349,17 @@ namespace Game
 		}
 	}
 
+	CardMask SessionState::CardsOf(uint32_t owner) const
+	{
+		const PlayerInfo* info = m_Client.FindPlayer(owner);
+		return info ? info->Cards : CardMask{};
+	}
+
+	RiftShape SessionState::RiftOf(const EntityState& entity) const
+	{
+		return CardRift(entity.Position, FromAngle(entity.Facing), entity.GetScale(), CardsOf(entity.Owner));
+	}
+
 	const EntityState* SessionState::FindBody(uint32_t owner) const
 	{
 		if (owner == NoPlayer)
@@ -2443,6 +2486,11 @@ namespace Game
 
 	void SessionState::DrawArc(WorldRenderer& renderer, const EntityState& entity, const glm::vec3& head) const
 	{
+		if (entity.Charge == BallMark)
+		{
+			DrawBall(renderer, entity, head);
+			return;
+		}
 		const auto channel = m_Arcs.find(entity.NetId);
 		const glm::vec3 from = channel != m_Arcs.end() ? ArcOrigin(channel->second) : head - Heading(entity.Facing) * 0.6f;
 		const uint32_t seed = entity.NetId * 2654435761u;
@@ -2454,6 +2502,28 @@ namespace Game
 		if (entity.Owner != NoPlayer)
 			DrawGlow(renderer, head, 0.12f, glm::mix(glm::pow(ColorOf(entity.Owner), glm::vec3(2.2f)), glm::vec3(1.0f), 0.3f) * 1.7f);
 		renderer.DrawLight({ .Position = head, .Radius = 2.8f, .Color = ArcLight * (SpellLightGain * 0.7f) });
+	}
+
+	void SessionState::DrawBall(WorldRenderer& renderer, const EntityState& entity, const glm::vec3& head) const
+	{
+		const uint32_t seed = entity.NetId * 2654435761u;
+		const uint32_t frame = uint32_t(m_Time * 30.0f);
+		const glm::vec3 core = head + glm::vec3(0.0f, 0.35f, 0.0f);
+		DrawProjectileVisual(renderer, AbilityId::ArcLightning, core, entity.Facing, ArcGlow, m_Time, entity.NetId, core);
+		DrawGlow(renderer, core, 0.75f, ArcGlow * 0.8f);
+		DrawArcSparks(renderer, core, seed + frame * 40503u, 0.6f, 1.0f, 4);
+		for (const EntityState& other : m_Client.GetEntities())
+		{
+			if ((other.Kind != EntityKind::Player && other.Kind != EntityKind::Dummy) || other.Has(EntityFlags::Dead) || (other.Kind == EntityKind::Player && (other.Owner == entity.Owner || (m_Client.GetSession().Rules.Teams >= 2 && m_Client.GetTeam(other.Owner) == m_Client.GetTeam(entity.Owner)))))
+				continue;
+			if (LengthSquared(other.Position - entity.Position) > BallField * BallField)
+				continue;
+			const uint32_t flicker = (seed ^ (other.NetId * 0x9E3779B9u)) + uint32_t(m_Time * 12.0f) * 2246822519u;
+			if (((flicker >> 13) & 3u) == 0u)
+				continue;
+			DrawArcChannel(renderer, core, Ground(other.Position, 0.9f), flicker, m_Time, 0.55f);
+		}
+		renderer.DrawLight({ .Position = core, .Radius = 4.0f, .Color = ArcLight * (SpellLightGain * 0.9f) });
 	}
 
 	void SessionState::DrawArcFades(WorldRenderer& renderer) const
@@ -3404,7 +3474,7 @@ namespace Game
 			LingerAppeared(entity);
 			return;
 		}
-		if (entity.Kind == EntityKind::Projectile && AbilityOf(entity) == AbilityId::ArcLightning)
+		if (entity.Kind == EntityKind::Projectile && AbilityOf(entity) == AbilityId::ArcLightning && entity.Charge != BallMark)
 			m_Arcs[entity.NetId] = ArcStart(entity);
 		if (const float recoil = entity.Kind == EntityKind::Projectile && entity.Owner != NoPlayer && entity.Owner == m_Client.GetPlayerId() ? BasicRecoil(AbilityOf(entity)) : 0.0f; recoil != 0.0f)
 			m_KickSpeed += glm::vec2(std::cos(entity.Facing), std::sin(entity.Facing)) * recoil;
@@ -3429,6 +3499,11 @@ namespace Game
 			m_Effects->Burst(Fx::BombBurst, Ground(entity.Position, 0.45f), glm::vec3(0.0f, 1.0f, 0.0f), 0.8f);
 			m_FireballBursts.push_back({ .Ground = Ground(entity.Position), .Radius = radius, .Seed = entity.NetId, .Comet = true });
 			Rumble(Ground(entity.Position), 0.18f, entity.Owner);
+			return;
+		}
+		if (entity.Kind == EntityKind::Effect && AbilityOf(entity) == AbilityId::IcePrison)
+		{
+			m_Effects->Impact(AbilityId::IcePrison, Ground(entity.Position), entity.Facing, entity.GetScale(), EffectColor(entity), entity.NetId, [this](const glm::vec2& point) { return GroundHeight(Vec2(point.x, point.y)); });
 			return;
 		}
 		if (entity.Kind == EntityKind::Effect && CreditOf(AbilityOf(entity)) == AbilityId::GlacialNova)
@@ -4192,7 +4267,7 @@ namespace Game
 		}
 		PostProcess& post = renderer.GetPost();
 		const float beat = std::pow(std::max(std::cos(2.0f * Pi * m_Heartbeat), 0.0f), 6.0f);
-		post.Vignette = m_Danger * DangerVignette * (0.5f + 0.5f * m_DangerLevel) * (0.6f + 0.4f * beat);
+		post.Vignette = m_BlindView > 0.0f ? -m_BlindView : m_Danger * DangerVignette * (0.5f + 0.5f * m_DangerLevel) * (0.6f + 0.4f * beat);
 		post.Desaturation = m_Danger * DangerDesaturation * (0.4f + 0.6f * m_DangerLevel);
 		const float shadeHold = m_ShadeView * (2.0f - m_ShadeView);
 		post.Shade = shadeHold + ShadePunch * m_ShadePunch * m_ShadePunch;
@@ -4276,6 +4351,7 @@ namespace Game
 		DrawVoidWells(renderer);
 		DrawShields(renderer);
 		DrawWards(renderer);
+		DrawApexFx(renderer);
 		if (m_Chrono.Active)
 			DrawChrono(renderer);
 		for (const EntityState& entity : m_Client.GetEntities())
@@ -4391,7 +4467,7 @@ namespace Game
 
 	void SessionState::RiftMoments(EntityFx& fx, const EntityState& entity, uint8_t broken)
 	{
-		const RiftShape shape{ entity.Position, FromAngle(entity.Facing), entity.GetScale() };
+		const RiftShape shape = RiftOf(entity);
 		fx.RiftRisen |= entity.Charge;
 		for (; fx.RiftRow < RiftRows && shape.GetRow(fx.RiftRow) <= fx.Age * RiftSpeed; fx.RiftRow++)
 		{
@@ -4708,6 +4784,9 @@ namespace Game
 		case EntityKind::MirrorMoth:
 		case EntityKind::LensWisp:
 		case EntityKind::IceDuelist:
+		case EntityKind::FrostHound:
+		case EntityKind::RimeMender:
+		case EntityKind::FrostHerald:
 		case EntityKind::RimeArcher:
 		case EntityKind::Veyra:
 		case EntityKind::Apprentice:
@@ -6186,6 +6265,9 @@ namespace Game
 		std::array<NovaSpike, MaxNovaSpikes> spikes;
 		for (NovaField& field : m_NovaFields)
 		{
+			if (const PlayerInfo* info = field.Erupt < 0.0f ? m_Client.FindPlayer(field.Owner) : nullptr; info && HasCard(info->Cards, CardId::MobileBloom))
+				if (const EntityState* body = FindBody(field.Owner))
+					field.Position = body->Position;
 			field.Age += dt;
 			if (field.Erupt >= 0.0f)
 				field.Erupt += dt;
@@ -6539,6 +6621,16 @@ namespace Game
 			if (view.Look.Raise <= 0.01f)
 				continue;
 			DrawHexShield(renderer, view.Look, m_Time);
+			if (const EntityState* body = m_Client.FindEntity(netId); body && HasCard(CardsOf(body->Owner), CardId::HexDome))
+				for (uint32_t side = 1; side < HexDomePanels; side++)
+				{
+					HexShieldLook around = view.Look;
+					around.Facing += 2.0f * Pi * float(side) / float(HexDomePanels);
+					around.ImpactHead = 0;
+					around.Impacts = {};
+					around.ScarCount = 0;
+					DrawHexShield(renderer, around, m_Time);
+				}
 			const Vec2 front = Vec2(view.Look.Base.x, view.Look.Base.z) + FromAngle(view.Look.Facing) * 0.7f;
 			DrawGroundGlow(renderer, Ground(front), 1.0f, HexShieldColor * (0.12f * view.Look.Raise + 0.1f * view.Look.Flash), 1.0f);
 		}
@@ -6692,6 +6784,7 @@ namespace Game
 			case AbilityId::DuelistCleave:
 				DrawSectorTelegraph(renderer, base, entity.Facing, (ability.Reach + lunge) * area, ability.HalfArc, EnemyDanger, heat, progress);
 				break;
+			case AbilityId::Pounce:
 			case AbilityId::DuelistThrust:
 			case AbilityId::DuelistLunge:
 				DrawLaneTelegraph(renderer, base, entity.Facing, (ability.Reach + lunge) * area, ability.Width * area, EnemyDanger, heat, progress);
@@ -6769,6 +6862,20 @@ namespace Game
 				DrawSectorTelegraph(renderer, base, entity.Facing, ability.Reach * area, Pi, hue, heat, progress);
 				DrawGlow(renderer, tip, 0.3f + 0.3f * progress, hue * 2.5f);
 				break;
+			case AbilityId::Ascension:
+			{
+				const glm::vec3 mend(0.45f, 1.0f, 0.8f);
+				const glm::vec3 to = Ground(entity.CastPoint, 0.05f);
+				const Vec2 gap = entity.CastPoint - entity.Position;
+				DrawLaneTelegraph(renderer, base, AngleOf(gap), Length(gap), 0.1f, mend, heat * 0.45f, progress);
+				DrawGlow(renderer, to + glm::vec3(0.0f, 0.6f, 0.0f), 0.35f + 0.35f * progress, mend * (0.6f + 0.8f * progress));
+				DrawGlow(renderer, tip, 0.25f + 0.35f * progress, mend * 2.0f);
+				break;
+			}
+			case AbilityId::DiamondWard:
+				DrawGlow(renderer, base + glm::vec3(0.0f, 0.2f, 0.0f), 0.6f + 1.4f * progress, glm::vec3(0.35f, 0.55f, 1.0f) * (0.4f + 0.5f * progress));
+				DrawGlow(renderer, tip, 0.3f + 0.35f * progress, glm::vec3(1.1f, 1.6f, 3.0f));
+				break;
 			case AbilityId::ObeliskPulse:
 				if (entity.Has(EntityFlags::Champion))
 				{
@@ -6830,14 +6937,19 @@ namespace Game
 		}
 		if (entity.Has(EntityFlags::Shell))
 			DrawGroundRing(renderer, Ground(entity.Position), radius + 0.18f, { 1.0f, 0.62f, 0.25f }, 0.7f + 0.3f * pulse, 0.05f, 6.0f, 0.06f);
-		if (entity.Has(EntityFlags::Warded) && entity.Kind != EntityKind::Veyra)
+		if (entity.Has(EntityFlags::Warded) && IsMasterMinion(entity.Kind))
+			DrawGlow(renderer, chest, (radius + 0.3f) * (0.95f + 0.08f * pulse), glm::vec3(0.35f, 0.55f, 0.9f) * 0.55f);
+		else if (entity.Has(EntityFlags::Warded) && entity.Kind != EntityKind::Veyra)
 		{
 			const glm::vec3 ward(0.55f, 0.8f, 1.6f);
 			DrawFloatingRing(renderer, chest, radius + 0.5f, ward * (0.9f + 0.4f * pulse), 0.03f);
 			DrawFloatingRing(renderer, chest + glm::vec3(0.0f, 0.35f, 0.0f), radius + 0.35f, ward * 0.6f, 0.025f);
 		}
+		const bool frost = IsMasterMinion(entity.Kind);
 		if (entity.Has(EntityFlags::Empowered))
-			DrawGlow(renderer, Ground(entity.Position, 0.15f), 0.55f * size, FighterHue(EntityKind::ShardObelisk) * (0.9f + 0.5f * pulse));
+			DrawGlow(renderer, Ground(entity.Position, 0.15f), 0.55f * size, frost ? FighterHue(EntityKind::FrostHerald) * (0.45f + 0.15f * pulse) : FighterHue(EntityKind::ShardObelisk) * (0.9f + 0.5f * pulse));
+		if (entity.Kind == EntityKind::FrostHerald && !entity.Has(EntityFlags::Stunned) && !entity.Has(EntityFlags::Pending) && !entity.Has(EntityFlags::Dead))
+			DrawGlow(renderer, body + glm::vec3(0.0f, (BarHeight(entity) - (body.y - Ground(entity.Position).y)) * 0.85f, 0.0f), 0.28f + 0.04f * pulse, FighterHue(EntityKind::FrostHerald) * 1.6f);
 	}
 
 	void SessionState::DrawObelisk(WorldRenderer& renderer, const EntityState& entity) const
@@ -7132,7 +7244,9 @@ namespace Game
 	DarkOrbLook SessionState::DarkOrb(const EntityState& entity, const glm::vec3& center, float age) const
 	{
 		const float scale = entity.GetScale();
-		const float field = GetAbility(AbilityId::DarkField).ImpactRadius * scale;
+		const CardMask cards = CardsOf(entity.Owner);
+		const float ring = (IsAreaSpell(AbilityId::DarkBolt) ? SigilArea(cards, 1.0f) : 1.0f) * (HasCard(cards, CardId::LingeringVoid) ? LingeringVoidRing : 1.0f);
+		const float field = GetAbility(AbilityId::DarkField).ImpactRadius * scale * ring;
 		const Vec2 at(center.x, center.z);
 		const glm::vec3 heading = Heading(entity.Facing);
 		const float middle = GroundHeight(at);
@@ -7190,7 +7304,7 @@ namespace Game
 		if (ability == AbilityId::FrostRift)
 		{
 			const auto fx = m_Fx.find(entity.NetId);
-			DrawRift(renderer, m_SpellMeshes, { .Shape = { entity.Position, FromAngle(entity.Facing), scale }, .Rows = entity.Charge, .Risen = fx != m_Fx.end() ? fx->second.RiftRisen : entity.Charge, .Age = age, .Seed = entity.NetId }, [this](Vec2 point) { return GroundHeight(point); }, SpellLightGain);
+			DrawRift(renderer, m_SpellMeshes, { .Shape = RiftOf(entity), .Stand = RiftStand + RiftStandExtra(CardsOf(entity.Owner)), .Rows = entity.Charge, .Risen = fx != m_Fx.end() ? fx->second.RiftRisen : entity.Charge, .Age = age, .Seed = entity.NetId }, [this](Vec2 point) { return GroundHeight(point); }, SpellLightGain);
 			return true;
 		}
 		return false;
@@ -7693,6 +7807,14 @@ namespace Game
 				if (mana > 0.0f)
 					draw.Rect({ well.X, well.Y, well.W * mana, well.H }, { .Fill = Hex(0x8DB4FF), .FillBottom = Hex(0x3D5BD6) });
 			}
+			else if (const PlayerInfo* mind = body && !mine && !entity.Has(EntityFlags::Dead) ? m_Client.FindPlayer(entity.Owner) : nullptr; mind && HasCard(mind->Cards, CardId::MindOverMatter))
+			{
+				const UiRect well{ bar.X, bar.Bottom() + 2.5f, bar.W, 3.0f };
+				draw.Rect(well.Expand(1.0f), { .Fill = Rgba(0.02f, 0.015f, 0.04f, 0.92f) });
+				draw.Rect(well, { .Fill = Hex(0x10163A, 0.95f) });
+				if (entity.Poise > 0)
+					draw.Rect({ well.X, well.Y, well.W * entity.GetPoise(), well.H }, { .Fill = Hex(0x8DB4FF), .FillBottom = Hex(0x3D5BD6) });
+			}
 			if (elite)
 				draw.Icon(UiIcon::Crown, { bar.X - 19.0f, bar.Center().y - 8.0f, 16.0f, 16.0f }, { .Color = WithAlpha(EliteGold), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.8f) });
 			if (enemy && elite && entity.Tag != 0)
@@ -7801,9 +7923,9 @@ namespace Game
 			if (!point || !onScreen(*point))
 				continue;
 			const float pop = number.Critical ? 1.0f + 0.7f * std::max(0.0f, 1.0f - number.Age / 0.16f) : 1.0f + 0.25f * std::max(0.0f, 1.0f - number.Age / 0.1f);
-			const float fontSize = (number.Critical ? 27.0f : number.OnPlayer ? 21.0f : number.Guarded || number.Warded ? 16.0f : 18.0f) * pop;
+			const float fontSize = (number.Critical ? 27.0f : number.OnPlayer ? 21.0f : number.Guarded || number.Warded || number.Mind ? 16.0f : 18.0f) * pop;
 			const float alpha = std::clamp((1.0f - t) / 0.35f, 0.0f, 1.0f);
-			UiColor color = number.Warded ? Hex(0xFFE3A6) : number.Guarded ? Hex(0x9FE6FF) : number.OnPlayer ? Hex(0xFF5A4E) : number.Critical ? Hex(0xFFE27A) : number.Damages != Element::Physical ? Lighten(WithAlpha(ElementColor(number.Damages)), 0.2f) : Hex(0xF4F1EA);
+			UiColor color = number.Mind ? Hex(0x8DB4FF) : number.Warded ? Hex(0xFFE3A6) : number.Guarded ? Hex(0x9FE6FF) : number.OnPlayer ? Hex(0xFF5A4E) : number.Critical ? Hex(0xFFE27A) : number.Damages != Element::Physical ? Lighten(WithAlpha(ElementColor(number.Damages)), 0.2f) : Hex(0xF4F1EA);
 			TextStyle style = Theme::Floating(fontSize, WithAlpha(color, alpha));
 			style.OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.9f * alpha);
 			style.ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.5f * alpha);
@@ -8208,9 +8330,9 @@ namespace Game
 		};
 		if (rooms && run.Phase == RunPhase::Act)
 		{
-			const MapRoom room = MakeActMap(m_Client.GetSession().Run.Seed, run.Act).At(run.Room);
+			const MapRoom room = MakeActMap(m_Client.GetSession().Run.Seed, run.Act, m_Client.GetSession().Run.Master).At(run.Room);
 			title = RoomKindNames[size_t(room.Kind)];
-			const std::string where = Format("Act %s, room %u of %u.  ", act, unsigned(RoomLayer(run.Room) + 1), unsigned(MapLayers));
+			const std::string where = Format("Act %s, room %u of %u.  ", act, unsigned(RoomLayer(run.Room) + 1), unsigned(room.Exists() ? MakeActMap(m_Client.GetSession().Run.Seed, run.Act, m_Client.GetSession().Run.Master).Layers : MapLayers));
 			unsigned voters = 0;
 			for (const uint8_t votes : run.Votes)
 				voters = std::max<unsigned>(voters, votes);
@@ -8370,7 +8492,7 @@ namespace Game
 		constexpr float SlotSize = 62.0f;
 		constexpr float SlotGap = 9.0f;
 		constexpr float OrbRadius = 58.0f;
-		const uint32_t shown = m_Client.GetSession().Mode == GameMode::Shardfall ? AbilitySlots : BrawlSlots + (m_Client.GetTraits().Skills[BrawlSlots + 1].IsEmpty() ? 1u : 2u);
+		const uint32_t shown = m_Client.GetSession().Mode == GameMode::Shardfall ? RunSpellSlots + 1 : BrawlSlots + (m_Client.GetTraits().Skills[BrawlSlots + 1].IsEmpty() ? 1u : 2u);
 		const float barWidth = float(shown + 1) * SlotSize + float(shown) * SlotGap;
 		const UiRect slots{ center - barWidth * 0.5f, size.y - 22.0f - SlotSize, barWidth, SlotSize };
 		const UiRect plate = slots.Expand(12.0f);
@@ -8445,18 +8567,26 @@ namespace Game
 		}
 		char label[48] = "";
 		UiColor tone = Theme::Text;
-		if (apex == CardId::ManaSingularity)
+		if (apex == CardId::BorrowedTime)
 		{
-			std::snprintf(label, sizeof(label), "+%d%% damage", int(ManaSingularityDamage * 100.0f * state.Mana));
-			tone = Hex(0xFFD978);
+			if (state.Debt >= 0.05f)
+				std::snprintf(label, sizeof(label), "Debt %.1f: skips cost +%d%%", double(state.Debt), int(std::lround(BorrowedDebtStep * state.Debt * 100.0f)));
+			else
+				std::snprintf(label, sizeof(label), "Skip cooldowns with mana");
+			tone = state.Debt >= 0.05f ? Hex(0x8DB4FF) : Theme::Muted;
+		}
+		else if (apex == CardId::EventHorizon)
+		{
+			std::snprintf(label, sizeof(label), "Horizon %.1f m", double(UnpackHorizon(PackHorizon(state.Mana))));
+			tone = Hex(0xAFC0FF);
 		}
 		else if (apex == CardId::MindOverMatter)
 		{
-			if (state.ManaStall > 0.0f)
-				std::snprintf(label, sizeof(label), "Mana slowed for %.1f s", double(state.ManaStall));
+			if (state.Resolve >= 1.0f)
+				std::snprintf(label, sizeof(label), "Resolve: next spell +%d%%", int(std::lround(MindOverMatterDamage * state.Resolve * 100.0f)));
 			else
 				std::snprintf(label, sizeof(label), "Your mana shields you");
-			tone = Hex(0x9DBBFF);
+			tone = state.Resolve >= MindOverMatterCap ? Hex(0xD6E4FF) : Hex(0x9DBBFF);
 		}
 		else if (apex == CardId::Archmage)
 		{
@@ -8614,7 +8744,7 @@ namespace Game
 		const PlayerState& state = m_Client.GetPredictedState();
 		const PlayerTraits& traits = m_Client.GetTraits();
 		const float slotSize = area.H;
-		const uint32_t shown = m_Client.GetSession().Mode == GameMode::Shardfall ? AbilitySlots : BrawlSlots + (m_Client.GetTraits().Skills[BrawlSlots + 1].IsEmpty() ? 1u : 2u);
+		const uint32_t shown = m_Client.GetSession().Mode == GameMode::Shardfall ? RunSpellSlots + 1 : BrawlSlots + (m_Client.GetTraits().Skills[BrawlSlots + 1].IsEmpty() ? 1u : 2u);
 		const float gap = (area.W - slotSize * float(shown + 1)) / float(shown);
 		const bool editing = CanEditSpells();
 		const UiPayload* drag = ui.GetDrag();
@@ -8640,7 +8770,7 @@ namespace Game
 				if ((dragging || m_SelectedSpell) && basicHeld == (slot == 0))
 					draw.Shadow(rect, 10.0f, 14.0f, WithAlpha(Theme::Astral, (rect.Contains(ui.GetMouse()) ? 0.85f : 0.4f) * beckon), { 0.0f, 0.0f });
 			}
-			if (shardfall && slot >= 1 && slot < AbilitySlots)
+			if (shardfall && slot >= 1 && slot <= RunSpellSlots)
 			{
 				if (!skill.IsEmpty())
 					ui.OfferDrag(abilityId, RunSlotPayload, int(slot));
@@ -8682,14 +8812,24 @@ namespace Game
 				if (!draw.Art(skill.Ability, rect.Shrink(2.5f), { .Chamfer = 8.5f, .Saturation = active ? 1.0f : 0.2f, .Brightness = active ? 1.0f : 0.5f, .Hover = interaction.Hovered ? 0.5f : 0.0f }))
 					draw.Icon(IconFor(skill.Ability), rect.Shrink(10.0f), { .Color = top, .ColorBottom = bottom, .Outline = 0.9f, .OutlineColor = Rgba(0.0f, 0.0f, 0.0f, 0.75f), .ShadowColor = Rgba(0.0f, 0.0f, 0.0f, 0.6f) });
 			}
+			const float overcast = dodge || empty ? 0.0f : OvercastPrice(state, traits, slot);
 			if (ready < 1.0f)
 			{
-				draw.Rect(rect.Shrink(1.5f), { .Fill = Rgba(0.02f, 0.015f, 0.05f, 0.74f), .Sweep = ready, .Chamfer = 9.0f });
+				draw.Rect(rect.Shrink(1.5f), { .Fill = overcast > 0.0f ? Rgba(0.02f, 0.035f, 0.11f, 0.66f) : Rgba(0.02f, 0.015f, 0.05f, 0.74f), .Sweep = ready, .Chamfer = 9.0f });
 				if (cooldown > 0.25f)
 				{
 					char text[16];
 					std::snprintf(text, sizeof(text), cooldown < 3.0f ? "%.1f" : "%.0f", double(cooldown));
-					draw.TextAligned(rect, text, Theme::Floating(19.0f, Hex(0xF4F0FF)), { 0.5f, 0.5f });
+					if (overcast > 0.0f)
+					{
+						const bool payable = CanCast(state, traits, slot);
+						char price[16];
+						std::snprintf(price, sizeof(price), "%.0f", double(std::ceil(SpellCost(state, traits, slot) + overcast)));
+						draw.TextAligned(rect, text, Theme::Floating(13.0f, Hex(0xB8B4CC)), { 0.5f, 0.18f });
+						draw.TextAligned(rect, price, Theme::Floating(19.0f, payable ? Hex(0x9CC2FF) : Hex(0x56648A)), { 0.5f, 0.6f });
+					}
+					else
+						draw.TextAligned(rect, text, Theme::Floating(19.0f, Hex(0xF4F0FF)), { 0.5f, 0.5f });
 				}
 			}
 			if (recasting)

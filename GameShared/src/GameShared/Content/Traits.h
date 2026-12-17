@@ -1,4 +1,5 @@
 #pragma once
+#include "GameShared/Content/Cards.h"
 #include "GameShared/Content/Definitions.h"
 #include <array>
 #include <cstdint>
@@ -54,10 +55,10 @@ namespace Game
 		float SnapWindow = 0.0f;
 		float BreathTime = 0.0f;
 		uint8_t WeaveStacks = 0;
-		float StallRegen = 0.0f;
 		uint8_t DodgeCharges = 1;
 		float ShadeTime = ShadeSeconds;
 		bool ShadeUnseen = false;
+		CardMask Cards = 0;
 
 		bool operator==(const PlayerTraits&) const = default;
 	};

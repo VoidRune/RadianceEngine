@@ -796,6 +796,20 @@ namespace Game
 		PlayAt(Cue::IceImpact, position, 0.22f * loud, 1.35f, 0.02f);
 	}
 
+	void GameAudio::PlayOvercast(Vec2 position, bool own, float debt)
+	{
+		const float loud = own ? 1.0f : 0.7f;
+		const float deeper = 0.03f * std::min(debt, 6.0f);
+		PlayAt(Cue::ManaStart, position, 0.45f * loud, 0.62f - deeper);
+		PlayAt(Cue::TeleportIn, position, 0.28f * loud, 0.6f - deeper, 0.03f);
+	}
+
+	void GameAudio::PlayHorizonEnter()
+	{
+		PlayUi(Cue::ShadeEnter, 0.2f, 0.6f);
+		Plunge(0.78f, 0.12f, 0.25f, 0.7f);
+	}
+
 	void GameAudio::OnAppear(const EntityState& entity, Tracked& tracked, const GameClient& client)
 	{
 		switch (entity.Kind)
@@ -832,7 +846,8 @@ namespace Game
 		const float moved = Length(entity.Position - before.Position);
 		if (entity.Kind == EntityKind::Effect && AbilityOf(entity) == AbilityId::FrostRift)
 		{
-			const RiftShape shape{ entity.Position, FromAngle(entity.Facing), entity.GetScale() };
+			const PlayerInfo* caster = m_Client ? m_Client->FindPlayer(entity.Owner) : nullptr;
+			const RiftShape shape = CardRift(entity.Position, FromAngle(entity.Facing), entity.GetScale(), caster ? caster->Cards : CardMask{});
 			const uint8_t broken = uint8_t(before.Charge & ~entity.Charge);
 			for (uint32_t row = 0; row < RiftRows; row++)
 			{
@@ -1336,7 +1351,8 @@ namespace Game
 		}
 		case AbilityId::FrostRift:
 		{
-			const RiftShape shape{ entity.Position, FromAngle(entity.Facing), entity.GetScale() };
+			const PlayerInfo* caster = m_Client ? m_Client->FindPlayer(entity.Owner) : nullptr;
+			const RiftShape shape = CardRift(entity.Position, FromAngle(entity.Facing), entity.GetScale(), caster ? caster->Cards : CardMask{});
 			PlayAt(Cue::HeavySwing, at, 0.3f, 0.75f);
 			for (uint32_t row = 0; row < RiftRows; row++)
 			{
@@ -2096,6 +2112,14 @@ namespace Game
 			const auto it = m_Tracked.find(hit.Target);
 			const EntityKind kind = it != m_Tracked.end() ? it->second.Last.Kind : hit.OnPlayer ? EntityKind::Player : EntityKind::Chaser;
 			const Vec2 at = hit.Position;
+			if (hit.Absorbed > 0)
+			{
+				const float strength = std::clamp(float(hit.Absorbed) / 8.0f, 0.3f, 1.0f);
+				const float loud = hit.Target == m_Self ? 1.0f : 0.75f;
+				PlayAt(Cue::Glass, at, (0.25f + 0.3f * strength) * loud, 0.72f - 0.1f * strength + 0.05f * m_Random.Float());
+				PlayAt(Cue::Shield, at, (0.2f + 0.2f * strength) * loud, 0.7f - 0.08f * strength, 0.01f);
+				PlayAt(Cue::ManaEnd, at, 0.22f * strength * loud, 0.85f, 0.02f);
+			}
 			if (const auto eclipse = m_Eclipses.find(hit.Attacker); hit.Ability == uint8_t(AbilityId::Eclipse) && eclipse != m_Eclipses.end() && m_Time - eclipse->second.Time < 1.0f && Length(at - eclipse->second.At) <= eclipse->second.Core + PlayerRadius + 0.15f)
 				PlayAt(Cue::EclipseCore, at);
 			if (hit.Ability == uint8_t(AbilityId::EarthSpike))

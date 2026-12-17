@@ -33,13 +33,32 @@ namespace Game
 		bool Repeat = false;
 	};
 
+	struct DetailError
+	{
+		float Rms = 0.0f;
+		float Peak = 0.0f;
+	};
+
+	struct MipDetail
+	{
+		DetailError Albedo;
+		DetailError Normal;
+		DetailError Surface;
+	};
+
 	struct PbrBakeOutput
 	{
 		ModelTexture Albedo;
 		ModelTexture Normal;
 		ModelTexture Surface;
+		uint32_t FullWidth = 0;
+		uint32_t FullHeight = 0;
+		uint32_t Dropped = 0;
+		std::vector<MipDetail> Detail;
 	};
 
 	void InitTextureEncoders(float entropyLambda);
+	void SetAutoSize(bool enabled, bool report);
+	std::string DescribeSize(const std::string& name, const PbrBakeOutput& output);
 	PbrBakeOutput BakePbrTextures(const PbrBakeInput& input);
 }

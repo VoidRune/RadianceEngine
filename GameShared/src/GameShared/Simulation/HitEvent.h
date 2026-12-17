@@ -18,5 +18,6 @@ namespace Game
 		bool Warded = false;
 		uint8_t Ability = UINT8_MAX;
 		bool Killed = false;
+		uint16_t Absorbed = 0;
 	};
 }

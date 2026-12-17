@@ -20,9 +20,12 @@ namespace Game
 {
 	inline constexpr uint32_t ShardfallMaxPlayers = 4;
 	inline constexpr uint32_t ShardfallEnemyCap = 96;
+	inline constexpr size_t MasterEnemyCap = 64;
 	inline constexpr float ActSeconds = 420.0f;
 	inline constexpr float ScalingActSeconds = 270.0f;
 	inline constexpr float RunDamagePerMinute = 0.012f;
+	inline constexpr float MasterDamagePerMinute = 0.03f;
+	inline constexpr float NextWaveLeft = 0.6f;
 	inline constexpr uint8_t RunActs = 3;
 	inline constexpr float RespiteSeconds = 45.0f;
 	inline constexpr float GateRadius = 2.6f;
@@ -74,6 +77,7 @@ namespace Game
 	inline constexpr float BossHeal = 0.3f;
 	inline constexpr uint8_t MaxSpellRank = 5;
 	inline constexpr uint32_t RunStartSpells = 2;
+	inline constexpr uint32_t RunSpellSlots = BrawlSlots;
 	inline constexpr float RankDamage = 0.25f;
 	inline constexpr float RunMana = 100.0f;
 	inline constexpr float RunManaRegen = 10.0f;
@@ -136,7 +140,7 @@ namespace Game
 		uint8_t Waves = 0;
 		float Lull = 0.0f;
 		uint8_t Room = NoRoom;
-		uint32_t Route = 0;
+		uint64_t Route = 0;
 		bool Cleared = false;
 		float RoomClock = 0.0f;
 		float Par = 0.0f;
@@ -217,17 +221,25 @@ namespace Game
 	};
 
 	inline constexpr EncounterDef VeyraEncounters[] = {
-		{ "Two rime archers on the ice", 1, { { { EntityKind::RimeArcher, 2 } } } },
+		{ "Frost hounds on the shore", 1, { { { EntityKind::FrostHound, 3 } } } },
 		{ "A sworn duelist and its archer", 1, { { { EntityKind::IceDuelist, 1 }, { EntityKind::RimeArcher, 1 } } } },
-		{ "Twin ice duelists and a bow", 2, { { { EntityKind::IceDuelist, 2 }, { EntityKind::RimeArcher, 1 } } } },
-		{ "Blades and bows", 2, { { { EntityKind::IceDuelist, 2 }, { EntityKind::RimeArcher, 2 } } } },
-		{ "The rime line", 3, { { { EntityKind::RimeArcher, 3 }, { EntityKind::IceDuelist, 2 } } } },
-		{ "Veyra's vanguard", 3, { { { EntityKind::IceDuelist, 2 }, { EntityKind::RimeArcher, 2 } } } },
-		{ "The glacier guard", 4, { { { EntityKind::IceDuelist, 3 }, { EntityKind::RimeArcher, 2 } } } },
-		{ "A frozen phalanx", 4, { { { EntityKind::IceDuelist, 3 }, { EntityKind::RimeArcher, 2 } } } },
+		{ "Two rime archers and a hound", 1, { { { EntityKind::RimeArcher, 2 }, { EntityKind::FrostHound, 1 } } } },
+		{ "A mender and her blade", 1, { { { EntityKind::IceDuelist, 1 }, { EntityKind::RimeMender, 1 } } } },
+		{ "The hunting pack", 2, { { { EntityKind::FrostHound, 3 }, { EntityKind::RimeArcher, 1 } } } },
+		{ "Blades and bows", 2, { { { EntityKind::IceDuelist, 2 }, { EntityKind::RimeArcher, 1 } } } },
+		{ "A mended line", 2, { { { EntityKind::IceDuelist, 1 }, { EntityKind::RimeArcher, 1 }, { EntityKind::RimeMender, 1 } } } },
+		{ "A herald's vanguard", 2, { { { EntityKind::FrostHerald, 1 }, { EntityKind::IceDuelist, 1 }, { EntityKind::FrostHound, 2 } } } },
+		{ "The rime line", 3, { { { EntityKind::RimeArcher, 3 }, { EntityKind::IceDuelist, 1 }, { EntityKind::RimeMender, 1 } } } },
+		{ "Herald and hounds", 3, { { { EntityKind::FrostHerald, 1 }, { EntityKind::FrostHound, 4 }, { EntityKind::RimeArcher, 1 } } } },
+		{ "Veyra's vanguard", 3, { { { EntityKind::IceDuelist, 2 }, { EntityKind::RimeArcher, 2 }, { EntityKind::RimeMender, 1 } } } },
+		{ "A frozen choir", 3, { { { EntityKind::FrostHerald, 1 }, { EntityKind::RimeMender, 1 }, { EntityKind::IceDuelist, 2 } } } },
+		{ "The glacier guard", 4, { { { EntityKind::IceDuelist, 3 }, { EntityKind::RimeArcher, 2 }, { EntityKind::FrostHerald, 1 } } } },
+		{ "The white hunt", 4, { { { EntityKind::FrostHound, 5 }, { EntityKind::FrostHerald, 1 }, { EntityKind::RimeArcher, 1 } } } },
+		{ "A frozen phalanx", 4, { { { EntityKind::IceDuelist, 2 }, { EntityKind::RimeArcher, 2 }, { EntityKind::RimeMender, 1 }, { EntityKind::FrostHerald, 1 } } } },
+		{ "Winter's court", 4, { { { EntityKind::IceDuelist, 2 }, { EntityKind::RimeMender, 2 }, { EntityKind::RimeArcher, 2 } } } },
 	};
 
-	inline constexpr EntityKind VeyraMinions[] = { EntityKind::IceDuelist, EntityKind::RimeArcher };
+	inline constexpr EntityKind VeyraMinions[] = { EntityKind::IceDuelist, EntityKind::RimeArcher, EntityKind::FrostHound, EntityKind::RimeMender, EntityKind::FrostHerald };
 
 	inline std::span<const EncounterDef> EncountersFor(MasterId master)
 	{
@@ -241,7 +253,7 @@ namespace Game
 
 	inline bool IsMasterMinion(EntityKind kind)
 	{
-		return kind == EntityKind::IceDuelist || kind == EntityKind::RimeArcher;
+		return std::find(std::begin(VeyraMinions), std::end(VeyraMinions), kind) != std::end(VeyraMinions);
 	}
 
 	inline constexpr MapKind ActArenas[] = { MapKind::ProvingHollow, MapKind::CrystalQuarry, MapKind::GlassTerrace };
@@ -280,7 +292,7 @@ namespace Game
 
 	inline constexpr EntityKind RunOnlyKinds[] = { EntityKind::QuartzCrawler, EntityKind::JadeCrawler, EntityKind::SapphireCrawler, EntityKind::RubyCrawler, EntityKind::AmethystCrawler, EntityKind::PrismaticCrawler, EntityKind::CrystalDuelist, EntityKind::ShardArcher, EntityKind::PrismMage, EntityKind::GeodeBrute, EntityKind::MirrorMoth, EntityKind::LensWisp, EntityKind::ShardObelisk };
 	inline constexpr uint8_t RandomAffix = 7;
-	inline constexpr uint8_t MaxStartMinute = 12;
+	inline constexpr uint8_t MaxStartMinute = 20;
 	inline constexpr uint8_t MaxStartLevel = 30;
 	inline constexpr uint16_t MaxSpawnRate = 300;
 	inline constexpr uint16_t MinShardRate = 25;
@@ -324,7 +336,7 @@ namespace Game
 		if (master != MasterId::None)
 		{
 			const MasterDef& def = GetMaster(master);
-			return kind == RoomKind::Guardian ? def.Sanctum : def.Zones[std::min<size_t>(RoomLayer(room) / MasterZoneLayers, def.Zones.size() - 1)];
+			return kind == RoomKind::Guardian ? def.Sanctum : def.Zones[MasterZone(RoomLayer(room), def.Rooms)];
 		}
 		return kind == RoomKind::Guardian ? ArenaForAct(act) : RoomMaps[std::clamp<uint8_t>(act, 1, RunActs) - 1];
 	}
@@ -340,11 +352,11 @@ namespace Game
 		uint8_t Room = NoRoom;
 	};
 
-	inline RoomPlace FindRoom(uint32_t runSeed, uint32_t mapSeed)
+	inline RoomPlace FindRoom(uint32_t runSeed, uint32_t mapSeed, MasterId master = MasterId::None)
 	{
-		for (uint8_t act = 1; act <= RunActs; act++)
+		for (uint8_t act = 1; act <= (master != MasterId::None ? 1 : RunActs); act++)
 		{
-			const ActMap map = MakeActMap(runSeed, act);
+			const ActMap map = MakeActMap(runSeed, act, master);
 			for (uint8_t room = 0; room < MapRooms; room++)
 				if (map.At(room).Exists() && RoomLevelSeed(runSeed, act, map, room) == mapSeed)
 					return { act, room };
@@ -358,7 +370,7 @@ namespace Game
 			run.Seed = mapSeed | 1u;
 		if (!UsesRooms(run))
 			return;
-		const ActMap first = MakeActMap(run.Seed, 1);
+		const ActMap first = MakeActMap(run.Seed, 1, run.Master);
 		map = RoomMapFor(run.Master, 1, 0, first.At(0).Kind);
 		mapSeed = RoomLevelSeed(run.Seed, 1, first, 0);
 	}
@@ -612,7 +624,7 @@ namespace Game
 		if (HasRune(runes, RuneId::Pierce))
 			skill.ExtraPierce = uint8_t(skill.ExtraPierce + RunePierce);
 		if (HasRune(runes, RuneId::Ricochet))
-			skill.ExtraChain = uint8_t(skill.ExtraChain + 1);
+			skill.ExtraChain = uint8_t(skill.ExtraChain + RicochetJumps);
 		if (HasRune(runes, RuneId::Enlarge))
 			skill.AreaScale *= EnlargeArea;
 		if (HasRune(runes, RuneId::Quickcast))
@@ -622,6 +634,8 @@ namespace Game
 		}
 		skill.ManaCost *= RuneManaScale(runes);
 	}
+
+	inline constexpr uint16_t RankPrice = 60;
 
 	inline uint16_t ItemPrice(const RunCard& card, uint8_t draughts = 0)
 	{
@@ -633,6 +647,8 @@ namespace Game
 			return uint16_t(GetService(ServiceId(card.Id)).Price + (ServiceId(card.Id) == ServiceId::Heal ? DraughtPriceStep * draughts : 0));
 		case RunCardKind::Rune:
 			return RunePrices[std::min<size_t>(size_t(GetRune(card.Rune()).Rarity), std::size(RunePrices) - 1)];
+		case RunCardKind::Rank:
+			return RankPrice;
 		default:
 			return 0;
 		}
@@ -691,7 +707,7 @@ namespace Game
 
 	inline uint32_t FreeRunSlots(const RunLoadout& loadout)
 	{
-		return uint32_t(std::count(loadout.Spells.begin(), loadout.Spells.end(), AbilityId::Count));
+		return uint32_t(std::count(loadout.Spells.begin(), loadout.Spells.begin() + RunSpellSlots, AbilityId::Count));
 	}
 
 	inline bool CanRank(AbilityId spell)
@@ -1004,8 +1020,6 @@ namespace Game
 			scale *= BrimmingScale;
 		if (HasCard(cards, CardId::LastStand) && healthFraction < LastStandHealth)
 			scale *= LastStandScale;
-		if (HasCard(cards, CardId::ManaSingularity))
-			scale *= 1.0f + ManaSingularityDamage * manaBefore;
 		if (HasCard(cards, CardId::BloodMagic))
 			scale *= BloodMagicDamage;
 		if (HasCard(cards, CardId::Archmage))

@@ -45,7 +45,10 @@ namespace Game
 		uint8_t Released = 0;
 		uint8_t Recast = 0;
 		uint8_t Overloaded = 0;
+		uint8_t Overcast = 0;
 		uint8_t Weave = 0;
+		uint8_t Resolved = 0;
+		float Resolve = 0.0f;
 		float BloodCost = 0.0f;
 		float ManaBefore = 0.0f;
 		float Charge = 0.0f;
@@ -64,6 +67,12 @@ namespace Game
 		Vec2 CastPoint;
 		Vec2 CastAim;
 		int32_t Portal = -1;
+		uint8_t Ambushed = 0;
+		float Overheat = 0.0f;
+		Vec2 RecallFrom;
+		bool Recalled = false;
+		bool Reformed = false;
+		bool Bashed = false;
 		bool Dodged = false;
 		bool Fell = false;
 		bool Landed = false;
@@ -80,6 +89,8 @@ namespace Game
 	bool IsInPortalRange(const Level& level, Vec2 position, uint32_t portal);
 	bool CanCast(const PlayerState& state, const PlayerTraits& traits, uint32_t slot);
 	float SpellCost(const PlayerState& state, const PlayerTraits& traits, uint32_t slot);
+	bool CanOvercast(const PlayerState& state, const PlayerTraits& traits, uint32_t slot);
+	float OvercastPrice(const PlayerState& state, const PlayerTraits& traits, uint32_t slot);
 	bool IsCrescendo(const PlayerState& state, const PlayerTraits& traits, uint32_t slot);
 	bool IsOverloaded(const PlayerState& state, const PlayerTraits& traits, uint32_t slot);
 	bool AwaitsNovaRecast(const PlayerState& state, uint32_t slot);
@@ -111,7 +122,8 @@ namespace Game
 	float GuardLeft(const PlayerState& state, const PlayerTraits& traits);
 	float GuardBreakCooldown(const SkillTraits& skill);
 	void BreakGuard(PlayerState& state, const PlayerTraits& traits);
-	bool GuardContact(Vec2 from, Vec2 to, Vec2 center, float facing, float radius, float& parameter);
+	bool GuardContact(Vec2 from, Vec2 to, Vec2 center, float facing, float radius, float& parameter, float halfArc = -1.0f);
+	float GuardArc(const PlayerTraits& traits);
 	int32_t WardSlot(const PlayerTraits& traits);
 	bool IsWarded(const PlayerState& state);
 	float WardDurability(const PlayerTraits& traits);

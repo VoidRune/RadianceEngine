@@ -56,6 +56,7 @@ namespace Game
 		uint32_t RenderScale = GraphicsPreset{}.RenderScale;
 		AntiAliasing Aa = GraphicsPreset{}.Aa;
 		GrassQuality Grass = GraphicsPreset{}.Grass;
+		TextureQuality Textures = TextureQuality::High;
 		float ScreenShake = 1.0f;
 		bool ShowControls = true;
 		uint32_t UiScale = 100;
@@ -83,6 +84,7 @@ namespace Game
 		bool GateStage = false;
 		uint8_t OpenPanel = 0;
 		bool ShadeStageUnseen = false;
+		bool ApexStage = false;
 		uint8_t AshlingStage = 0;
 		uint8_t ChronoStage = 0;
 		float StageTime = -1.0f;
@@ -152,6 +154,9 @@ namespace Game
 		Rdn::MemoryUsage GetMemoryUsage() const { return m_Allocator->GetDeviceLocalUsage(); }
 		GraphicsTier GetRecommendedGraphics() const { return m_RecommendedGraphics; }
 		const GpuRating& GetGpuRating() const { return m_GpuRating; }
+		TextureQuality GetLoadedTextures() const { return m_LoadedTextures; }
+		uint64_t GetTextureBytes(TextureQuality quality) const;
+		std::pair<uint64_t, uint64_t> GetTextureResidency() const;
 		GraphicsPreset GetRecommendedPreset();
 		uint64_t GetDisplayPixels();
 		void ApplyRecommendedGraphics();
@@ -165,7 +170,7 @@ namespace Game
 			std::string Error;
 		};
 
-		static LoadedWorld LoadWorld(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format format);
+		static LoadedWorld LoadWorld(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format format, TextureQuality textures, uint64_t textureBudget);
 		void AdoptWorld(LoadedWorld world);
 		void Frame(float dt, bool minimized);
 		void RenderFrame();
@@ -201,6 +206,9 @@ namespace Game
 		std::string m_GraphicsGpu;
 		std::optional<GraphicsTier> m_GraphicsTier;
 		std::optional<size_t> m_LegacyGraphicsTier;
+		bool m_TexturesStored = false;
+		TextureQuality m_RecommendedTextures = TextureQuality::High;
+		TextureQuality m_LoadedTextures = TextureQuality::High;
 		GpuRating m_GpuRating;
 		Rdn::Timer m_Clock;
 		Rdn::FrameLimiter m_Limiter;

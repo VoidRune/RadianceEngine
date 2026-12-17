@@ -16,6 +16,12 @@ namespace Game
 		bool Load(std::span<const ModelPack> packs, std::string& error);
 
 		const ModelLibraryData& GetData() const { return m_Data; }
+		void ReleaseTexturePixels()
+		{
+			for (ModelTexture& texture : m_Data.Textures)
+				if (!texture.Streamed())
+					std::vector<uint8_t>().swap(texture.Pixels);
+		}
 		uint32_t GetSkeletonCount() const { return uint32_t(m_Data.Skeletons.size()); }
 		uint32_t GetSharedSkeleton() const { return m_Shared; }
 		const ModelSkeleton& GetSkeleton(uint32_t skeleton) const { return m_Data.Skeletons[skeleton]; }

@@ -659,7 +659,7 @@ namespace Game
 				break;
 			CollectBodies(ahead, m_Bodies);
 			AddRivalBodies(state, m_Bodies);
-			if (const float chrono = GetChronoScale(GetPlayerId(), double(GetLatestTick()) + double(ahead)); chrono > 0.0f)
+			if (const float chrono = GetChronoScale(GetPlayerId(), double(GetLatestTick()) + double(ahead)) * HorizonScale(motion.Position); chrono > 0.0f)
 				SimulatePlayer(*m_Level, motion, state, traits, input, GetTickSeconds() * chrono, m_Bodies, ArenaFor(ahead));
 			ahead++;
 		}
@@ -730,7 +730,7 @@ namespace Game
 
 		const float dt = GetTickSeconds();
 		m_PreviousMotion = m_PredictedMotion;
-		const float chrono = GetChronoScale(GetPlayerId(), double(GetLatestTick()) + double(m_PendingInputs.size() - 1));
+		const float chrono = GetChronoScale(GetPlayerId(), double(GetLatestTick()) + double(m_PendingInputs.size() - 1)) * (m_HasPrediction ? HorizonScale(m_PredictedMotion.Position) : 1.0f);
 		if (m_HasPrediction && !frozen && chrono > 0.0f)
 		{
 			const PlayerTraits& traits = GetTraits();
@@ -798,6 +798,13 @@ namespace Game
 			m_PredictedEffects.insert(m_PredictedEffects.end(), eruptions.begin(), eruptions.end());
 			return;
 		}
+		if (ability == AbilityId::PurpleFireball)
+		{
+			for (const PredictedProjectile& ball : m_PredictedProjectiles)
+				if (ball.Ability == AbilityId::PurpleFireball && !ball.Reflected)
+					m_PredictedEffects.push_back({ .Tag = ball.Tag, .Index = ball.Index, .Ability = ball.Ability, .Position = ball.Position, .Facing = AngleOf(ball.Velocity), .Remaining = GetAbility(ball.Ability).EffectDuration, .Scale = ball.Blast, .Charge = ball.Charge });
+			std::erase_if(m_PredictedProjectiles, [](const PredictedProjectile& ball) { return ball.Ability == AbilityId::PurpleFireball; });
+		}
 	}
 
 	bool GameClient::HomesShots(uint32_t slot, AbilityId ability) const
@@ -818,12 +825,14 @@ namespace Game
 		{
 		case AbilityKind::Projectile:
 		{
-			if ((ability.Id == AbilityId::ObsidianBlades && HasCard(m_LocalPlayer.Brawl.Cards, CardId::SeekerBlades)) || HomesShots(slot, ability.Id))
+			const CardMask cards = m_LocalPlayer.Brawl.Cards;
+			if ((ability.Id == AbilityId::ObsidianBlades && (HasCard(cards, CardId::SeekerBlades) || HasCard(cards, CardId::GlassHalo) || HasCard(cards, CardId::BladeRecall))) || (ability.Id == AbilityId::ArcLightning && HasCard(cards, CardId::BallLightning)) || (ability.Id == AbilityId::FrostSpear && HasCard(cards, CardId::ShardVolley) && actions.Charge <= SpearVolleyTap) || HomesShots(slot, ability.Id))
 				return;
 			const float charge = IsCharged(skill) ? actions.Charge : 0.0f;
 			const ProjectilePattern pattern = ShotPattern(ability, GetProjectilePattern(ability, uint8_t(traits.ExtraProjectiles + skill.ExtraProjectiles), uint8_t(traits.ExtraPierce + skill.ExtraPierce), traits.ProjectileSpeedScale), charge, traits.ProjectileSpeedScale);
 			const ChargedShot shot = ChargedShotOf(ability, charge);
 			const float blast = (ability.ImpactRadius > 0.0f ? shot.Blast / ability.ImpactRadius : 1.0f) * traits.AreaScale * skill.AreaScale;
+			const float speed = ability.Id == AbilityId::DarkBolt && HasCard(cards, CardId::LingeringVoid) ? pattern.Speed * LingeringVoidSpeed : pattern.Speed;
 			for (uint32_t i = 0; i < pattern.Count && i < 16; i++)
 			{
 				const Vec2 heading = ProjectileDirection(pattern, actions.Direction, i);
@@ -836,8 +845,8 @@ namespace Game
 					.Ability = ability.Id,
 					.Position = start,
 					.Previous = start,
-					.Velocity = heading * pattern.Speed,
-					.Lifetime = (pattern.Speed > 0.0f ? ChargedRange(ability, charge) / pattern.Speed : 0.0f) * skill.RangeScale,
+					.Velocity = heading * speed,
+					.Lifetime = (speed > 0.0f ? ChargedRange(ability, charge) / speed : 0.0f) * skill.RangeScale,
 					.Radius = shot.Radius,
 					.Pierce = uint8_t(pattern.Pierce + CardPierce(ability.Id, m_LocalPlayer.Brawl.Cards)),
 					.Scale = uint8_t(std::clamp(std::lround(shot.Size * 16.0f), 1l, 255l)),
@@ -875,7 +884,8 @@ namespace Game
 			if (ability.Id == AbilityId::FrostRift)
 			{
 				const float area = float(scale) / 16.0f;
-				m_PredictedEffects.push_back({ .Tag = tag, .Ability = ability.Id, .Position = origin, .Facing = AngleOf(actions.Direction), .Remaining = RiftSeconds(area), .Scale = scale, .Charge = RiftFooting(*m_Level, ArenaFor(0), { origin, Normalize(actions.Direction), area }) });
+				const RiftShape shape = CardRift(origin, Normalize(actions.Direction), area, m_LocalPlayer.Brawl.Cards);
+				m_PredictedEffects.push_back({ .Tag = tag, .Ability = ability.Id, .Position = origin, .Facing = AngleOf(actions.Direction), .Remaining = RiftSeconds(shape, m_LocalPlayer.Brawl.Cards), .Scale = scale, .Charge = RiftFooting(*m_Level, ArenaFor(0), shape) });
 				break;
 			}
 			Vec2 target = GetGroundTarget(*m_Level, origin, actions.Direction, actions.AimDistance, ability.Range);
@@ -895,7 +905,10 @@ namespace Game
 				}
 				break;
 			}
-			m_PredictedEffects.push_back({ .Tag = tag, .Ability = ability.Id, .Position = target, .Facing = AngleOf(actions.Direction), .Remaining = ability.ImpactDelay, .Scale = scale, .Pending = true });
+			if (ability.Id == AbilityId::Comet && HasCard(m_LocalPlayer.Brawl.Cards, CardId::MeteorShower))
+				break;
+			const float landing = ability.ImpactDelay * StrikePace(ability.Id, m_LocalPlayer.Brawl.Cards);
+			m_PredictedEffects.push_back({ .Tag = tag, .Ability = ability.Id, .Position = target, .Facing = AngleOf(actions.Direction), .Remaining = landing, .Scale = scale, .Charge = PackLead(landing - ability.ImpactDelay), .Pending = true });
 			break;
 		}
 		case AbilityKind::Melee:
@@ -917,7 +930,7 @@ namespace Game
 		for (PredictedProjectile& projectile : m_PredictedProjectiles)
 		{
 			projectile.Previous = projectile.Position;
-			const float dt = tick * chrono.ShotScale(GetPlayerId());
+			const float dt = tick * chrono.ShotScale(GetPlayerId()) * HorizonShotScale(HorizonScale(projectile.Position));
 			if (dt <= 0.0f)
 				continue;
 			const Vec2 half = FromAngle(projectile.Turn * dt * 0.5f);
@@ -987,7 +1000,7 @@ namespace Game
 				m_PredictedEffects.push_back({ .Tag = projectile.Tag, .Index = projectile.Index, .Ability = projectile.Ability, .Position = projectile.Position, .Facing = AngleOf(projectile.Velocity), .Remaining = GetAbility(projectile.Ability).EffectDuration, .Scale = projectile.Blast, .Charge = projectile.Charge });
 		}
 		std::erase_if(m_PredictedProjectiles, [](const PredictedProjectile& projectile) { return projectile.Lifetime <= 0.0f; });
-		const auto shapeOf = [](const PredictedEffect& effect) { return RiftShape{ effect.Position, FromAngle(effect.Facing), float(effect.Scale) / 16.0f }; };
+		const auto shapeOf = [&](const PredictedEffect& effect) { return CardRift(effect.Position, FromAngle(effect.Facing), float(effect.Scale) / 16.0f, m_LocalPlayer.Brawl.Cards); };
 		for (PredictedEffect& wave : m_PredictedEffects)
 		{
 			if (wave.Ability != AbilityId::FrostRift)
@@ -1035,6 +1048,21 @@ namespace Game
 		return tag != 0 && std::find(m_PredictedTags.begin(), m_PredictedTags.begin() + count, tag) != m_PredictedTags.begin() + count;
 	}
 
+	float GameClient::HorizonScale(Vec2 point) const
+	{
+		float scale = 1.0f;
+		if (m_Snapshots.empty())
+			return scale;
+		for (const EntityState& entity : m_Snapshots.back().Entities)
+		{
+			if (entity.Kind != EntityKind::Player || entity.NetId == m_Welcome.PlayerNetId || entity.Poise == 0 || entity.Has(EntityFlags::Dead) || !IsHostile(entity))
+				continue;
+			if (const PlayerInfo* holder = FindPlayer(entity.Owner); holder && HasCard(holder->Cards, CardId::EventHorizon))
+				scale = std::min(scale, HorizonTimeScale(Length(point - entity.Position), UnpackHorizon(entity.Poise)));
+		}
+		return scale;
+	}
+
 	void GameClient::AddRivalBodies(const PlayerState& state, std::vector<BodyCircle>& bodies) const
 	{
 		if (m_Snapshots.empty() || !InSwordCombo(state, GetTraits()))
@@ -1069,6 +1097,16 @@ namespace Game
 		std::vector<BodyCircle> walls;
 		CollectWalls(walls);
 		bodies.insert(bodies.end(), walls.begin(), walls.end());
+		const uint8_t team = m_Session.Rules.Teams >= 2 ? GetTeam(m_Welcome.PlayerId) : NoTeam;
+		for (const EntityState& entity : latest.Entities)
+		{
+			if (entity.Kind != EntityKind::Effect || entity.Owner == m_Welcome.PlayerId || entity.Owner == NoPlayer || (team != NoTeam && team == GetTeam(entity.Owner)))
+				continue;
+			if (entity.Variant == uint8_t(AbilityId::IcePrison))
+				PrisonRing(entity.Position, GetAbility(AbilityId::GlacialEruption).Reach * entity.GetScale(), bodies);
+			else if (const PlayerInfo* owner = entity.Variant == uint8_t(AbilityId::FrostRift) ? FindPlayer(entity.Owner) : nullptr; owner && HasCard(owner->Cards, CardId::GlacialWall))
+				RiftWall(CardRift(entity.Position, FromAngle(entity.Facing), entity.GetScale(), owner->Cards), entity.Charge, 1e9f, bodies);
+		}
 	}
 
 	void GameClient::CollectWalls(std::vector<BodyCircle>& walls) const

@@ -13,6 +13,44 @@ layout(std430, set = 0, binding = 9) buffer OrientBuffer { vec4 Orient[]; };
 layout(std430, set = 0, binding = 10) writeonly buffer VisibleBuffer { uint Visible[]; };
 layout(std430, set = 0, binding = 11) buffer ArgsBuffer { uint Args[]; };
 
+vec4 liteShade(float h, float h2, float size, float glow, float sh, vec4 SN, float px)
+{
+	vec3 alb; float metal, rough;
+	int gem = grainMaterial(h, h2, size < 0.08, alb, metal, rough);
+	float sAA = smoothstep(1.5, 7.0, px);
+	rough = mix(max(rough, 0.42), rough, sAA);
+	vec3 V = -uCamFwd, L = uLightDir, H = normalize(L + V);
+	vec3 N = SN.w > 0.5 ? normalize(mix(V, SN.xyz, 0.45)) : normalize(vec3(0.0, 0.5, 0.0) + V);
+	float NoL = max(dot(N, L), 0.0), NoV = max(dot(N, V), 1e-3), VoH = max(dot(V, H), 0.05);
+	float a = rough * rough;
+	vec3 f0 = gem > 0 ? vec3(0.08) : mix(vec3(0.04), alb, metal);
+	vec2 ab = envBRDF(rough, NoV);
+	vec3 ec = envEnergy(f0, ab);
+	vec3 diff = alb * (1.0 - metal) / PI * (gem > 0 ? 0.35 : 1.0);
+	float occ = SN.w < 0.5 ? 1.0 - uPolish * SN.w * (1.0 / 0.49) : 1.0;
+	vec3 col = diff * uLightCol * NoL * sh;
+	col += (diff * PI * envDiffuse(N, sh, 1.0) + envSpecular(reflect(-V, N), a, sh, 1.0) * (f0 * ab.x + ab.y) * ec) * occ;
+	vec3 spec = F_Schlick(f0, VoH) * ec * uLightCol * sh;
+	vec3 glowCol = vec3(1.0, 0.5, 0.15);
+	if (gem > 0)
+	{
+		float back = pow(clamp(dot(-V, normalize(L + N * 0.35)), 0.0, 1.0), 3.0);
+		float fire = mix(0.9, 0.25 + 2.2 * pow(fract(h * 31.7 + h2), 4.0), sAA);
+		col += alb * alb * uLightCol * sh * (back * 1.6 + 0.1) * fire;
+		glowCol = GemCol[gem - 1] * 1.4 + 0.08;
+	}
+	if (SN.w < 0.5) col += SN.xyz * uLightCol * (mix(alb, pileAlbedo(), 0.8) * 0.55 + 0.02);
+	if (SN.w > 0.5) { float ao = mix(0.22, 1.0, clamp(SN.w - 1.0, 0.0, 1.0)); col *= ao; spec *= ao; }
+	if (glow < 0.0)
+	{
+		col = mix(col, mix(alb, vec3(1.0, 0.85, 0.6), 0.8) * uLightCol * sh * dustPhase(dot(-V, L)) * 4.0, -glow);
+		spec *= 1.0 + glow;
+	}
+	else col += glowCol * glow * uGlow * 0.8;
+	col /= 0.3 + 0.7 * NoL;
+	return uintBitsToFloat(uvec4(packHalf2x16(col.rg), packHalf2x16(vec2(col.b, spec.r)), packHalf2x16(spec.gb), packHalf2x16(vec2(a, 0.25 / (VoH * VoH)))));
+}
+
 void main()
 {
 	uint id = gl_GlobalInvocationID.x;
@@ -68,7 +106,7 @@ void main()
 		float cav = air ? 1.0 : clamp(1.0 - max(pile4(uv) - ph, 0.0) * 30.0, 0.3, 1.0);
 		SN = vec4(causticLight(P.xz), (1.0 - cav) * 0.49);
 	}
-	Draw[3u * id + 2u] = SN;
+	Draw[3u * id + 2u] = uLite > 0.5 ? liteShade(h, h2, size, glow, lit, SN, r * elong * uPxFocal / max(z, 1e-3)) : SN;
 	if (seen) Visible[atomicAdd(Args[1], 1u)] = id;
 	if (mirrored) Visible[uGrainCount + atomicAdd(Args[5], 1u)] = id;
 }

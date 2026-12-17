@@ -83,12 +83,12 @@ namespace Game
 		{ RuneId::Split, RuneKind::Modifier, CardRarity::Rare, FormBolt, "Split", "On impact, each projectile bursts into 3 shards that hunt the nearest enemy, even the one just hit, for 40% of its damage.", "Bolt spells", 1.3f },
 		{ RuneId::Homing, RuneKind::Modifier, CardRarity::Rare, FormShots, "Homing", "Projectiles curve toward the nearest enemy ahead of them.", "Projectile spells", 1.15f },
 		{ RuneId::Encore, RuneKind::Modifier, CardRarity::Rare, FormStrike, "Encore", "The spell lands again on the same spot 1 second later, at half strength and 25% wider.", "Ground spells", 1.4f },
-		{ RuneId::Ricochet, RuneKind::Modifier, CardRarity::Rare, FormShots, "Ricochet", "After a hit, the projectile jumps to 1 more enemy nearby.", "Projectile spells", 1.2f },
-		{ RuneId::Link, RuneKind::Trigger, CardRarity::Rare, FormAttacks, "Link", "When this spell hits, the next spell on your bar is cast from the hit point at 40% strength. Recharges in 2 seconds.", "Attack spells", 1.3f },
+		{ RuneId::Ricochet, RuneKind::Modifier, CardRarity::Rare, FormShots, "Ricochet", "After a hit, the projectile jumps to 2 more enemies nearby.", "Projectile spells", 1.2f },
+		{ RuneId::Link, RuneKind::Trigger, CardRarity::Rare, FormAttacks, "Link", "When this spell hits, the next spell on your bar is cast from the hit point at 50% strength, and that spell links on to the one after it. Each step recharges in 2 seconds.", "Attack spells", 1.3f },
 		{ RuneId::Echo, RuneKind::Trigger, CardRarity::Rare, FormBolt | FormChain | FormStrike, "Echo", "Every 3rd cast of this spell is cast twice.", "Projectile and ground spells", 1.4f },
 		{ RuneId::Combustion, RuneKind::Trigger, CardRarity::Rare, FormAttacks, "Combustion", "Enemies killed by this spell explode, hitting everything nearby for a quarter of their health. Enemies killed by the explosion explode too.", "Attack spells", 1.25f },
 		{ RuneId::Starfall, RuneKind::Modifier, CardRarity::Rare, FormStrike, "Starfall", "The spell lands 6 more times in a ring around the target, one after another, at 35% strength each.", "Comet, Storm Strike, Earth Spike, Eclipse", 1.8f },
-		{ RuneId::Cascade, RuneKind::Trigger, CardRarity::Rare, FormTriggered, "Cascade", "When this spell hits, it casts itself again at the nearest other enemy within 8 m, at 70% strength. Chains up to 3 times.", "Projectile, ground and nova spells", 1.5f },
+		{ RuneId::Cascade, RuneKind::Trigger, CardRarity::Rare, FormTriggered, "Cascade", "When this spell hits, it casts itself again at the nearest other enemy within 10 m, at 70% strength. Chains up to 3 times.", "Projectile, ground and nova spells", 1.5f },
 		{ RuneId::Reflex, RuneKind::Trigger, CardRarity::Rare, FormTriggered, "Reflex", "When you dodge, this spell is cast for free at the nearest enemy. Recharges in 3 seconds.", "Projectile, ground and nova spells", 1.0f },
 		{ RuneId::Autocast, RuneKind::Trigger, CardRarity::Rare, FormTriggered, "Autocast", "This spell casts itself at the nearest enemy within 10 m at 60% strength, every 2 s, or slower for spells with long casts and cooldowns. Autocasts cost no mana.", "Projectile, ground and nova spells", 1.0f },
 		{ RuneId::Volley, RuneKind::Modifier, CardRarity::Rare, FormShots, "Volley", "The spell fires 3 more times in a quick stream down the same line, at 70% strength each.", "Projectile spells", 1.4f },
@@ -97,6 +97,8 @@ namespace Game
 	static_assert(std::size(Runes) == size_t(RuneId::Count));
 
 	inline constexpr uint8_t RunePierce = 2;
+	inline constexpr uint8_t RicochetJumps = 2;
+	inline constexpr float SweepMana = 1.5f;
 	inline constexpr uint8_t RuneBounces = 2;
 	inline constexpr float EnlargeArea = 1.4f;
 	inline constexpr float QuickcastScale = 0.6f;
@@ -110,7 +112,7 @@ namespace Game
 	inline constexpr float EncoreDelay = 1.0f;
 	inline constexpr float EncoreShare = 0.5f;
 	inline constexpr float EncoreArea = 1.25f;
-	inline constexpr float LinkShare = 0.4f;
+	inline constexpr float LinkShare = 0.5f;
 	inline constexpr float LinkCooldown = 2.0f;
 	inline constexpr float LinkReach = 7.0f;
 	inline constexpr uint8_t EchoEvery = 3;
@@ -125,7 +127,7 @@ namespace Game
 	inline constexpr float StarfallDelay = 0.25f;
 	inline constexpr float StarfallStep = 0.12f;
 	inline constexpr float CascadeShare = 0.7f;
-	inline constexpr float CascadeReach = 8.0f;
+	inline constexpr float CascadeReach = 10.0f;
 	inline constexpr uint8_t CascadeJumps = 3;
 	inline constexpr float CascadeGap = 0.25f;
 	inline constexpr float CascadeMemory = 1.5f;
@@ -216,6 +218,11 @@ namespace Game
 		for (const RuneId rune : sockets)
 			mask |= RuneBit(rune);
 		return mask;
+	}
+
+	inline bool SweepsArea(AbilityId spell)
+	{
+		return spell < AbilityId::Count && (SpellForms(spell) & (FormStrike | FormNova | FormBlast)) != 0 && (SpellForms(spell) & FormBlade) == 0;
 	}
 
 	inline bool IsLinkTarget(AbilityId spell)

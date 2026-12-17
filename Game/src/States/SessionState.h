@@ -326,6 +326,7 @@ namespace Game
 			Element Damages = Element::Physical;
 			bool Guarded = false;
 			bool Warded = false;
+			bool Mind = false;
 		};
 
 		struct ShieldView
@@ -545,6 +546,8 @@ namespace Game
 		void DrawStunStars(WorldRenderer& renderer, const glm::vec3& center) const;
 		void UpdateAnimators(float dt);
 		void UpdateChrono(float dt);
+		void UpdateApexFx(float dt);
+		void DrawApexFx(WorldRenderer& renderer) const;
 		void BeginChrono(uint32_t caster);
 		void EndChrono();
 		float ChronoStep(const EntityState& entity, float flow) const;
@@ -575,6 +578,8 @@ namespace Game
 		void UpdateCometChunks(float dt);
 		void DrawCometChunks(WorldRenderer& renderer) const;
 		const EntityState* FindBody(uint32_t owner) const;
+		CardMask CardsOf(uint32_t owner) const;
+		RiftShape RiftOf(const EntityState& entity) const;
 		glm::vec3 HandOf(const EntityState& body) const;
 		EclipseCourse CourseOf(const EntityState& eclipse) const;
 		EnergyArc StreamArc(const EnergyStream& stream) const;
@@ -596,6 +601,7 @@ namespace Game
 		glm::vec3 ArcEnd(uint32_t target, const glm::vec3& fallback) const;
 		ArcFade EndArc(uint32_t netId, const EntityState& last) const;
 		void DrawArc(WorldRenderer& renderer, const EntityState& entity, const glm::vec3& head) const;
+		void DrawBall(WorldRenderer& renderer, const EntityState& entity, const glm::vec3& head) const;
 		void DrawArcFades(WorldRenderer& renderer) const;
 		void DrawSwordStrike(WorldRenderer& renderer, const EntityState& entity, float age) const;
 		void DrawFloatingSword(WorldRenderer& renderer, const EntityState& entity, const EntityFx& fx) const;
@@ -874,6 +880,27 @@ namespace Game
 		std::unordered_map<uint32_t, EntityFx> m_Fx;
 		std::vector<Corpse> m_Corpses;
 		ChronoMoment m_Chrono;
+		struct HorizonView
+		{
+			glm::vec3 Feet{ 0.0f };
+			float Radius = 0.0f;
+			float Power = 0.0f;
+			uint32_t Seed = 0;
+			bool Own = false;
+			bool Hostile = false;
+			bool Seen = false;
+		};
+		std::unordered_map<uint32_t, HorizonView> m_Horizons;
+		struct OvercastFlare
+		{
+			uint32_t NetId = 0;
+			glm::vec3 Chest{ 0.0f };
+			float Age = 0.0f;
+		};
+		std::vector<OvercastFlare> m_Overcasts;
+		std::unordered_map<uint32_t, float> m_SeenDebt;
+		bool m_InHorizon = false;
+		float m_HorizonCue = 0.0f;
 		float m_RealDt = 0.0f;
 		float m_ChronoStageClock = 0.0f;
 		std::unique_ptr<CharacterLibrary> m_Characters;
@@ -1031,6 +1058,7 @@ namespace Game
 		float m_Danger = 0.0f;
 		float m_DangerLevel = 0.0f;
 		float m_ShadeView = 0.0f;
+		float m_BlindView = 0.0f;
 		float m_ShadePunch = 0.0f;
 		float m_ShadeRelease = 0.0f;
 		bool m_ShadeWas = false;

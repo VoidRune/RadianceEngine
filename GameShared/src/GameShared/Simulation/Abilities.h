@@ -31,6 +31,7 @@ namespace Game
 		float PushScale = 1.0f;
 		float RangeScale = 1.0f;
 		float Charge = 0.0f;
+		float Overheat = 0.0f;
 		CardMask Cards = 0;
 		Vec2 Departure;
 		uint32_t Runes = 0;
@@ -38,5 +39,5 @@ namespace Game
 	};
 
 	void ExecuteAbility(World& world, AbilityId id, const AbilityContext& context);
-	void EruptFrostNova(World& world, Vec2 fallback, const AbilityContext& context);
+	void EruptFrostNova(World& world, Vec2 fallback, const AbilityContext& context, bool brittle);
 }

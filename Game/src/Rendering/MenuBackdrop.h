@@ -76,7 +76,7 @@ namespace Game
 	class MenuBackdrop
 	{
 	public:
-		MenuBackdrop(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format targetFormat, uint32_t grainWidth = 0);
+		MenuBackdrop(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format targetFormat, bool lite, uint32_t grainWidth = 0);
 		~MenuBackdrop();
 		MenuBackdrop(const MenuBackdrop&) = delete;
 		MenuBackdrop& operator=(const MenuBackdrop&) = delete;
@@ -269,6 +269,7 @@ namespace Game
 		float m_UnderTime = 0.0f;
 		int m_Tier = 2;
 		bool m_TierLocked = false;
+		bool m_Lite = false;
 		float m_GovernTime = 0.0f;
 		uint32_t m_GovernFrames = 0;
 		float m_GovernHold = 0.0f;

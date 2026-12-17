@@ -875,6 +875,12 @@ namespace Game
 					state.Flags |= uint16_t(EntityFlags::Barrier);
 				if (controller->Traits.WeaveStacks > 0 && controller->State.Weave >= controller->Traits.WeaveStacks)
 					state.Flags |= uint32_t(EntityFlags::Archmage);
+				if (HasCard(controller->Traits.Cards, CardId::MindOverMatter) && controller->Traits.MaxMana > 0.0f)
+					state.Poise = uint8_t(PackCharge(controller->State.Mana / controller->Traits.MaxMana) & 0xF8);
+				if (HasCard(controller->Traits.Cards, CardId::EventHorizon) && controller->State.Alive && !controller->State.IsFalling() && m_World->IsPvp() && m_World->GetMatch().IsFighting())
+					state.Poise = PackHorizon(controller->State.Mana);
+				if (HasCard(controller->Traits.Cards, CardId::BorrowedTime))
+					state.Poise = uint8_t(std::min(std::lround(controller->State.Debt * BorrowedPack), 255l));
 				if (LengthSquared(controller->State.Push) > FlungSpeed * FlungSpeed)
 					state.Flags |= uint16_t(EntityFlags::Flung);
 				if (controller->State.IsFalling())
@@ -958,7 +964,7 @@ namespace Game
 					state.Flags |= uint32_t(EntityFlags::Mirror);
 				if (enemy->Empowered > 0.0f)
 					state.Flags |= uint32_t(EntityFlags::Empowered);
-				if (enemy->Ward > 0.0f)
+				if (enemy->Ward > 0.0f || enemy->Rally > 0.0f)
 					state.Flags |= uint32_t(EntityFlags::Warded);
 				if (enemy->Champion)
 					state.Flags |= uint32_t(EntityFlags::Champion);

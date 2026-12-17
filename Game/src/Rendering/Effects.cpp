@@ -1122,7 +1122,14 @@ namespace Game
 		case AbilityId::DiamondWard:
 			return std::nullopt;
 		case AbilityId::Warp:
+		case AbilityId::WarpWake:
 			return Fx::Blink;
+		case AbilityId::WardBurst:
+			return Fx::CrystalBurst;
+		case AbilityId::DarkBolt:
+			return Fx::DarkStrike;
+		case AbilityId::HexBash:
+			return Fx::ArcaneBurst;
 		case AbilityId::RuneBlast:
 		case AbilityId::Firestrike:
 			return Fx::FireBurst;
@@ -1652,6 +1659,42 @@ namespace Game
 		};
 		switch (ability)
 		{
+		case AbilityId::IcePrison:
+		{
+			const float ring = GetAbility(AbilityId::GlacialEruption).Reach * scale;
+			frost(ground, ring * 1.08f, PrisonSeconds + 0.6f);
+			spikeRing(uint32_t(std::max(12.0f, ring * 6.5f)), ring - 0.08f, ring + 0.08f, 0.75f, 1.2f, PrisonSeconds, 0.02f, 0.22f);
+			spikeRing(uint32_t(std::max(8.0f, ring * 3.5f)), ring - 0.3f, ring + 0.3f, 0.3f, 0.6f, PrisonSeconds, 0.15f, 0.4f);
+			break;
+		}
+		case AbilityId::VioletFlame:
+		{
+			GroundDecal burn = decal(DecalShape::Glow, ground, glm::vec2(radius * 1.1f));
+			burn.Color = glm::vec4(0.42f, 0.1f, 0.85f, 1.0f);
+			Mark(burn, def.EffectDuration, 0.08f, 0.7f, 1.0f, 0.35f);
+			scorch(ground, radius * 0.8f, def.EffectDuration + 1.5f, 1.2f);
+			break;
+		}
+		case AbilityId::WarpWake:
+			dust(reach * 0.8f, 0.9f, glm::vec3(0.16f, 0.12f, 0.22f));
+			break;
+		case AbilityId::HexBash:
+			Shockwave(ground, reach * 1.02f, 0.28f, 0.1f, 0.22f, facing, def.HalfArc);
+			break;
+		case AbilityId::WardBurst:
+		{
+			GroundDecal split = decal(DecalShape::Cracks, ground, glm::vec2(reach * 0.9f));
+			split.Color = glm::vec4(color * 0.85f, 1.0f);
+			split.Tint = glm::vec4(0.03f, 0.05f, 0.05f, 0.7f);
+			split.Roughness = 0.45f;
+			split.Params = glm::vec4(0.75f, 1.0f, 0.0f, 0.0f);
+			Mark(split, 2.0f, 0.02f, 0.45f, 1.0f, 0.14f, 1.4f);
+			dust(reach * 0.7f, 0.6f, glm::vec3(0.8f, 0.9f, 1.0f));
+			break;
+		}
+		case AbilityId::DarkBolt:
+			dust(GetAbility(AbilityId::DarkField).ImpactRadius * scale, 1.0f, glm::vec3(0.18f, 0.1f, 0.25f));
+			break;
 		case AbilityId::Eclipse:
 			Mark(EclipseScarDecal(ground, radius, seed), 1.6f, 0.3f, 1.0f, 1.0f, 0.1f, 0.7f);
 			dust(radius * 0.7f, 0.6f, glm::vec3(0.5f, 0.44f, 0.56f));

@@ -11,19 +11,20 @@ layout(push_constant) uniform Pass
 layout(location = 0) in vec2 inUv;
 layout(location = 0) out vec4 outColor;
 
-float Hash12(vec2 p)
+float Hash12(ivec2 i)
 {
-	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-	p3 += dot(p3, p3.yzx + 33.33);
-	return fract((p3.x + p3.y) * p3.z);
+	uvec2 q = uvec2(i) * uvec2(1597334673u, 3812015801u);
+	uint n = (q.x ^ q.y) * 1597334673u;
+	return float(n) * (1.0 / 4294967295.0);
 }
 
 float Noise(vec2 p)
 {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
+	vec2 c = floor(p);
+	vec2 f = p - c;
+	ivec2 i = ivec2(c);
 	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(Hash12(i), Hash12(i + vec2(1.0, 0.0)), f.x), mix(Hash12(i + vec2(0.0, 1.0)), Hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+	return mix(mix(Hash12(i), Hash12(i + ivec2(1, 0)), f.x), mix(Hash12(i + ivec2(0, 1)), Hash12(i + ivec2(1, 1)), f.x), f.y);
 }
 
 float Fbm(vec2 p, int octaves)

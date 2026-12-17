@@ -21,6 +21,10 @@
 #include <RadianceEngine/Graphics/ResourceAllocator.h>
 #include <glm/glm.hpp>
 #include <array>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -133,7 +137,10 @@ namespace Game
 		WorldRenderer(const WorldRenderer&) = delete;
 		WorldRenderer& operator=(const WorldRenderer&) = delete;
 
-		bool LoadModels(std::span<const ModelPack> packs, std::string& error);
+		bool LoadModels(std::span<const ModelPack> packs, TextureQuality quality, uint64_t textureBudget, std::string& error);
+		uint64_t GetTextureBytes(TextureQuality quality) const { return m_TextureBytes[size_t(quality)]; }
+		uint64_t GetResidentTextureBytes() const { return m_StreamResident + m_TailBytes; }
+		uint64_t GetTextureBudget() const { return m_StreamBudget; }
 		const ModelLibrary& GetModels() const { return m_Models; }
 		uint32_t AddEffectMesh(std::string_view name, const std::vector<ModelVertex>& vertices, const std::vector<uint32_t>& indices, const EffectMaterial& material, uint32_t flags = 0);
 		uint32_t AddEffectMesh(std::string_view name, const std::vector<ModelVertex>& vertices, const std::vector<uint32_t>& indices, uint32_t material, uint32_t flags = 0);
@@ -192,6 +199,8 @@ namespace Game
 		bool GetTranslucency() const { return m_Translucency; }
 		void SetTranslucency(bool enabled) { m_Translucency = enabled; }
 		void SetPointLights(bool enabled) { m_PointLights = enabled; }
+		void SetCulling(bool enabled) { m_Culling = enabled; }
+		void SetLods(bool enabled) { m_Lods = enabled; }
 		void SetRenderScale(float scale) { m_RenderScale = std::clamp(scale, 0.5f, 1.0f); }
 		float GetRenderScale() const { return m_RenderScale; }
 		void SetAntiAliasing(AntiAliasing mode)
@@ -245,7 +254,16 @@ namespace Game
 			bool Glows = false;
 			bool AlphaTested = false;
 			uint32_t Glass = UINT32_MAX;
+			glm::vec3 Min{ 1.0f };
+			glm::vec3 Max{ -1.0f };
+			std::array<MeshLod, MaxMeshLods> Lods{};
+			uint32_t LodCount = 0;
 		};
+
+		static constexpr uint32_t LodLevels = MaxMeshLods + 1;
+		static constexpr uint32_t ShadowKey = 1;
+		static constexpr uint32_t ViewKey = ShadowKey + LodLevels;
+		using LodCounts = std::array<uint32_t, ViewKey + LodLevels>;
 
 		struct GlassSurface
 		{
@@ -302,6 +320,7 @@ namespace Game
 		void RenderCharacters(Rdn::RenderGraph& graph, const GBuffer& gbuffer, uint32_t modelCount, uint32_t paletteCount, uint32_t frameIndex);
 		void RenderXray(Rdn::RenderGraph& graph, Rdn::RGImage scene, const GBuffer& gbuffer, Rdn::Extent2D extent, const WorldCamera& camera, uint32_t modelCount, uint32_t paletteCount, uint32_t frameIndex);
 		void DrawModelRanges(Rdn::CommandBuffer& cmd, uint32_t modelCount, uint32_t paletteCount, uint32_t frameIndex, bool characters) const;
+		void DrawLods(Rdn::CommandBuffer& cmd, size_t mesh, uint32_t first, uint32_t key, uint32_t keys) const;
 		void CreateMeshes();
 		void EnsureCapacity(uint32_t instances);
 		void EnsureModelCapacity(uint32_t instances, uint32_t joints);
@@ -309,6 +328,13 @@ namespace Game
 		void UploadGeometry(const std::vector<ModelVertex>& levelVertices, const std::vector<uint32_t>& levelIndices);
 		void UploadMaterials();
 		void BindTextures();
+		Rdn::GpuImage* BoundTexture(uint32_t slot) const;
+		std::unique_ptr<Rdn::GpuImage> LoadFullTexture(uint32_t index) const;
+		void RequestTexture(uint32_t slot, double now);
+		void RequestMaterial(uint32_t material, double now);
+		void UpdateStreaming();
+		void StreamLoop();
+		void StopStreaming();
 		EnvironmentView GetEnvironmentView() const;
 
 		Rdn::Device& m_Device;
@@ -418,6 +444,11 @@ namespace Game
 		std::vector<std::pair<uint32_t, uint32_t>> m_ModelRanges;
 		std::vector<uint32_t> m_ModelCharacterCounts;
 		std::vector<uint8_t> m_ModelHeroMeshes;
+		std::vector<std::pair<uint32_t, uint32_t>> m_ModelViewRanges;
+		std::vector<std::pair<uint32_t, uint32_t>> m_ModelCasterRanges;
+		std::vector<uint8_t> m_CullClasses;
+		std::vector<LodCounts> m_ModelLodCounts;
+		bool m_Lods = true;
 		std::vector<std::pair<uint32_t, uint32_t>> m_ModelShadowRanges;
 		std::vector<std::pair<uint32_t, uint32_t>> m_ModelDissolveRanges;
 		std::vector<std::pair<uint32_t, uint32_t>> m_ModelGlassRanges;
@@ -426,6 +457,43 @@ namespace Game
 		std::vector<SpellLight> m_Lights;
 		bool m_Translucency = true;
 		bool m_PointLights = true;
+		bool m_Culling = true;
+		std::array<uint64_t, size_t(TextureQuality::Count)> m_TextureBytes{};
+		std::vector<uint8_t> m_DroppedMips;
+
+		struct StreamedTexture
+		{
+			std::unique_ptr<Rdn::GpuImage> Full;
+			uint64_t Bytes = 0;
+			double LastUse = -1.0;
+			bool Queued = false;
+			bool Pinned = false;
+			bool Failed = false;
+			bool Streams = false;
+		};
+
+		struct RetiredResources
+		{
+			uint64_t Frame = 0;
+			std::vector<std::unique_ptr<Rdn::GpuImage>> Images;
+			std::vector<std::unique_ptr<Rdn::DescriptorSet>> Sets;
+		};
+
+		std::vector<StreamedTexture> m_Streamed;
+		std::deque<RetiredResources> m_Retired;
+		TextureQuality m_TextureQuality = TextureQuality::High;
+		uint64_t m_StreamResident = 0;
+		uint64_t m_TailBytes = 0;
+		uint64_t m_StreamBudget = 0;
+		uint64_t m_StreamFrame = 0;
+		double m_EvictCheck = 0.0;
+		bool m_BindDirty = false;
+		std::thread m_StreamThread;
+		std::mutex m_StreamMutex;
+		std::condition_variable m_StreamWake;
+		std::deque<uint32_t> m_StreamQueue;
+		std::vector<std::pair<uint32_t, std::unique_ptr<Rdn::GpuImage>>> m_StreamReady;
+		bool m_StreamStop = false;
 		float m_RenderScale = 1.0f;
 		float m_Supersample = 1.0f;
 		std::unique_ptr<ParticleSystem> m_Particles;

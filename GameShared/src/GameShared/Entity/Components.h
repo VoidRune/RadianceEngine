@@ -49,6 +49,9 @@ namespace Game
 		RimeArcher,
 		Veyra,
 		Apprentice,
+		FrostHound,
+		RimeMender,
+		FrostHerald,
 		Count,
 	};
 
@@ -165,7 +168,8 @@ namespace Game
 		float ComboTimer = 0.0f;
 		float ComboAge = 0.0f;
 		float ComboReach = 0.0f;
-		float ManaStall = 0.0f;
+		float Resolve = 0.0f;
+		float ResolveHold = 0.0f;
 		uint8_t Weave = 0;
 		uint8_t WeaveSpell = UINT8_MAX;
 		float WeaveFade = 0.0f;
@@ -182,6 +186,13 @@ namespace Game
 		bool Airborne = false;
 		int8_t BroodSlot = -1;
 		uint8_t Brood = 0;
+		float Hush = 0.0f;
+		float Ambush = 0.0f;
+		float Blind = 0.0f;
+		float GuardAge = 0.0f;
+		float GuardHit = 0.0f;
+		float Overheat = 0.0f;
+		float Debt = 0.0f;
 
 		bool IsCasting() const { return CastSlot >= 0; }
 		bool IsStunned() const { return Stun > 0.0f; }
@@ -194,6 +205,7 @@ namespace Game
 	{
 		EntityKind Type = EntityKind::Chaser;
 		Entity Target;
+		Entity Ally;
 		float RetargetTimer = 0.0f;
 		float AttackCooldown = 0.0f;
 		float Windup = 0.0f;
@@ -270,6 +282,9 @@ namespace Game
 		float Heart = 0.0f;
 		float HeartMax = 0.0f;
 		float Shatter = 0.0f;
+		float Rally = 0.0f;
+		float RallyMax = 0.0f;
+		float RallyTime = 0.0f;
 		Vec2 Push;
 		uint32_t PushBy = NoPlayer;
 		float Crashed = 0.0f;
@@ -372,7 +387,7 @@ namespace Game
 		uint8_t Ability = 0;
 		Entity Source;
 		float Floor = NoFloor;
-		uint8_t Perks = 0;
+		uint32_t Perks = 0;
 		uint32_t Returned = NoPlayer;
 		uint8_t Reflections = 0;
 		uint32_t Runes = 0;
@@ -381,6 +396,10 @@ namespace Game
 		uint8_t Charge = 0;
 		float Arming = 0.0f;
 		bool Hunts = false;
+		uint8_t Hold = 0;
+		float HoldAngle = 0.0f;
+		float HoldTimer = 0.0f;
+		float TrailBank = 0.0f;
 	};
 
 	struct Effect
@@ -428,6 +447,7 @@ namespace Game
 		float Close = 0.0f;
 		uint32_t Runes = 0;
 		uint8_t Depth = 0;
+		Vec2 Anchor;
 		std::array<Entity, 2> Blades{};
 		std::array<Projectile, 2> Returning{};
 		bool Locked = false;

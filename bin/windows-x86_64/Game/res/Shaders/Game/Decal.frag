@@ -179,6 +179,8 @@ void main()
 		albedo = rune.Albedo;
 		glow = rune.Emission;
 	}
+	else if (shape == DecalHorizon)
+		result = HorizonShape(uv, extent.x, pixelWorld, params.x, params.y, seed, time);
 	else if (shape == DecalCaustic)
 	{
 		glow = CausticShape(uv, extent.x, pixel, params.x, params.y, params.z, seed, time);

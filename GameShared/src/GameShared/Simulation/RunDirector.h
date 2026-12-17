@@ -47,7 +47,7 @@ namespace Game
 		uint8_t Winds = 0;
 		RuneMask BannedRunes = 0;
 		std::array<uint16_t, AbilitySlots> SlotCasts{};
-		float LinkReady = -1e9f;
+		std::array<float, 4> LinkReady{ -1e9f, -1e9f, -1e9f, -1e9f };
 		std::array<float, 6> CascadeAt{ -1e9f, -1e9f, -1e9f, -1e9f, -1e9f, -1e9f };
 		std::array<float, AbilitySlots> ReflexReady{};
 		std::array<float, AbilitySlots> AutoAt{};
@@ -174,10 +174,10 @@ namespace Game
 		void UpdateChampion(World& world);
 		void FillShop(RunSeat& seat);
 		void GrantShards(uint32_t amount);
-		void CastFor(World& world, uint32_t playerId, AbilityId ability, Vec2 origin, Vec2 target, float share, float delay, uint8_t depth = 1, float charge = 0.0f);
-		void FireGem(World& world, uint32_t playerId, AbilityId ability, Vec2 origin, Vec2 target, float share, float delay, uint8_t depth = 1, float charge = 0.0f);
+		void CastFor(World& world, uint32_t playerId, AbilityId ability, Vec2 origin, Vec2 target, float share, float delay, uint8_t depth = 1, float charge = 0.0f, RuneMask carry = 0);
+		void FireGem(World& world, uint32_t playerId, AbilityId ability, Vec2 origin, Vec2 target, float share, float delay, uint8_t depth = 1, float charge = 0.0f, RuneMask carry = 0);
 		void UpdateRunes(World& world, float dt);
-		void TriggerLink(World& world, RunSeat& seat, uint32_t playerId, Entity target, uint8_t depth);
+		void TriggerLink(World& world, RunSeat& seat, uint32_t playerId, Entity target, AbilityId ability, uint8_t depth);
 		void TriggerCascade(World& world, RunSeat& seat, uint32_t playerId, Entity target, AbilityId ability, uint8_t depth);
 		void TriggerReflex(World& world, uint32_t playerId);
 		void UpdateAutocast(World& world, float dt);

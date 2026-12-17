@@ -42,14 +42,8 @@ void main()
 	float k = float(facet);
 	vec3 N = normalize(uCamRight * nl.x + uCamUp * nl.y - uCamFwd * nl.z);
 	float NoL, NoV, NoH, VoH;
-	float ty = fract(h * 19.7);
 	vec3 alb; float metal, rough;
-	if (ty < 0.7) { alb = mix(vec3(0.62, 0.38, 0.12), vec3(0.98, 0.76, 0.38), inMat.x) * (0.75 + 0.35 * fract(h * 13.7)); metal = 0.75; rough = mix(0.2, 0.45, fract(h * 7.3)); }
-	else if (ty < 0.88) { alb = vec3(0.34, 0.2, 0.08) * (0.8 + 0.4 * fract(h * 3.1)); metal = 0.6; rough = 0.4; }
-	else if (ty < 0.98) { alb = vec3(1.0, 0.86, 0.6); metal = 0.7; rough = 0.25; }
-	else { alb = vec3(0.86, 0.83, 0.78); metal = 0.0; rough = 0.1; }
-	int gem = gemOf(h, inMat.y < 0.08);
-	if (gem > 0) { alb = GemCol[gem - 1] * (0.75 + 0.5 * fract(h * 5.9)); metal = 0.0; rough = mix(0.06, 0.18, fract(h * 3.7)); }
+	int gem = grainMaterial(h, inMat.x, inMat.y < 0.08, alb, metal, rough);
 	float px = inInfo.y * uPxFocal / max(inInfo.x, 1e-3);
 	float sAA = smoothstep(1.5, 7.0, px);
 	rough = mix(max(rough, 0.42), rough, sAA);

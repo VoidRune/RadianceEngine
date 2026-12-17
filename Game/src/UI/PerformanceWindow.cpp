@@ -369,6 +369,8 @@ namespace Game
 		ImGui::Text("Driver %s, Vulkan %u.%u.%u", gpu.Driver.c_str(), (gpu.ApiVersion >> 22) & 0x7Fu, (gpu.ApiVersion >> 12) & 0x3FFu, gpu.ApiVersion & 0xFFFu);
 		ImGui::Text("Video memory %.2f GB used of a %.2f GB budget", Gigabytes(m_Memory.Used), Gigabytes(m_Memory.Budget));
 		ImGui::TextDisabled("%.2f GB of it allocated by the game", Gigabytes(m_Memory.Allocated));
+		if (const auto [resident, budget] = app.GetTextureResidency(); budget > 0)
+			ImGui::TextDisabled("Model textures %.2f GB resident, streaming budget %.2f GB", Gigabytes(resident), Gigabytes(budget));
 		const Rdn::Extent2D extent = app.GetExtent();
 		ImGui::Text("%u x %u %s, UI scale %.2f", extent.Width, extent.Height, app.GetSettings().Display.Mode == Rdn::DisplayMode::Fullscreen ? "fullscreen" : app.GetSettings().Display.Mode == Rdn::DisplayMode::Borderless ? "borderless" : "windowed", double(app.GetUi().GetScale()));
 		ImGui::Text("Presenting with %s", PresentModeName(app.GetPresentMode()));

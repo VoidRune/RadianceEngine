@@ -106,6 +106,11 @@ namespace Game
 		DarkBolt,
 		DarkField,
 		SpearPin,
+		BladeBleed,
+		IcePrison,
+		VioletFlame,
+		HexBash,
+		WardBurst,
 		Count,
 	};
 
@@ -199,7 +204,7 @@ namespace Game
 		{ .Id = AbilityId::HexShield, .Name = "Hex Shield", .Description = "Hold to raise a curved wall of glowing hexagons in front of you, turned toward your cursor. It soaks up the spells that strike it from the front, cracking as it weakens; a hit it can't hold shatters it, and the rest gets through. Let go to cast or run again. It mends while lowered, but once shattered it takes a long while to reform.", .Kind = AbilityKind::Shield, .Spell = true, .CastTime = 0.0f, .CastMove = 0.55f, .Cooldown = 0.6f, .Reach = 1.0f, .HalfArc = 1.0f, .EffectDuration = 0.3f, .BrawlDamage = 0, .BrawlMana = 10.0f },
 		{ .Id = AbilityId::GlacialEruption, .Name = "Frost Nova", .Kind = AbilityKind::Nova, .Damages = Element::Cold, .Reach = 3.4f, .EffectDuration = 0.9f, .Push = 14.0f, .Parent = AbilityId::GlacialNova, .BrawlDamage = 12 },
 		{ .Id = AbilityId::WellBurst, .Name = "Void Gaze", .Kind = AbilityKind::Nova, .Damages = Element::Lightning, .Reach = 3.3f, .EffectDuration = 0.35f, .Push = 13.5f, .Parent = AbilityId::GravityWell, .BrawlDamage = 11 },
-		{ .Id = AbilityId::WarpWake, .Name = "Shadow Step", .Kind = AbilityKind::Nova, .Damages = Element::Lightning, .Reach = 3.3f, .EffectDuration = 0.35f, .Push = 13.5f, .Parent = AbilityId::Warp, .BrawlDamage = 11 },
+		{ .Id = AbilityId::WarpWake, .Name = "Shadow Step", .Kind = AbilityKind::Nova, .Reach = 2.5f, .EffectDuration = 0.5f, .Push = 11.0f, .Parent = AbilityId::Warp, .BrawlDamage = 6 },
 		{ .Id = AbilityId::CrawlerBite, .Name = "Crystal Bite", .Kind = AbilityKind::Melee, .Cooldown = 1.3f, .Damage = 8, .Reach = 1.25f, .HalfArc = 0.8f, .EffectDuration = 0.12f },
 		{ .Id = AbilityId::Pounce, .Name = "Pounce", .Kind = AbilityKind::Melee, .Cooldown = 3.2f, .Damage = 12, .Reach = 3.0f, .EffectDuration = 0.2f, .Shape = StrikeShape::Line, .Width = 0.8f },
 		{ .Id = AbilityId::ShardSpit, .Name = "Shard Spit", .Cooldown = 3.0f, .Damage = 10, .ProjectileSpeed = 6.5f, .ProjectileRadius = 0.22f, .ProjectileRange = 8.0f, .ProjectileSpread = 0.32f, .SpawnOffset = 0.5f },
@@ -235,11 +240,16 @@ namespace Game
 		{ .Id = AbilityId::AshlingBlast, .Name = "Ashlings", .Kind = AbilityKind::Ground, .Damages = Element::Fire, .EffectDuration = 0.5f, .ImpactRadius = 1.6f, .Push = 9.5f, .Parent = AbilityId::Ashlings, .BrawlDamage = 6 },
 		{ .Id = AbilityId::Chronobreak, .Name = "Chronobreak", .Description = "Stops time. The world slows to a halt and you alone wake inside it. Spells in flight hang where they are; the spells you cast freeze as they leave you and all fly at once when time returns. Once per round.", .Kind = AbilityKind::Nova, .Spell = true, .CastTime = 0.12f, .CastMove = 0.0f, .Cooldown = 120.0f, .EffectDuration = 3.4f, .BrawlDamage = 0, .BrawlMana = 0.0f, .BrawlCooldown = 120.0f },
 		{ .Id = AbilityId::EmberFlare, .Name = "Ember Bolt", .Damages = Element::Fire, .CastTime = 0.3f, .ProjectileSpeed = 12.5f, .ProjectileRadius = 0.36f, .ProjectileRange = 7.0f, .SpawnOffset = 0.5f, .EffectDuration = 0.25f, .Push = 16.0f, .Parent = AbilityId::EmberBolt, .BrawlDamage = 7, .BrawlMana = 8.0f },
-		{ .Id = AbilityId::FrostRift, .Name = "Frost Rift", .Description = "Sends a wave of ice spikes racing away from you along the ground. It starts narrow and opens wide, and the tall spikes at the far end hit hardest. Everyone it catches is slowed by 20%. The spikes stand for a moment, and the next wave that runs through them shatters them.", .Kind = AbilityKind::Ground, .Damages = Element::Cold, .Spell = true, .CastTime = 0.2f, .CastMove = 0.6f, .Cooldown = 1.2f, .Reach = 6.0f, .EffectDuration = 2.0f, .Range = 6.0f, .Shape = StrikeShape::Line, .Width = 2.6f, .Push = 4.0f, .BrawlDamage = 4, .BrawlMana = 14.0f },
+		{ .Id = AbilityId::FrostRift, .Name = "Frost Rift", .Description = "Sends a wave of ice spikes racing away from you along the ground. It starts narrow and opens wide, and the tall spikes at the far end hit hardest. Everyone it catches is slowed by 20%. The spikes stand for a moment, and the next wave that runs through them shatters them.", .Kind = AbilityKind::Ground, .Damages = Element::Cold, .Spell = true, .CastTime = 0.2f, .CastMove = 0.6f, .Cooldown = 1.2f, .Reach = 5.5f, .EffectDuration = 2.0f, .Range = 5.5f, .Shape = StrikeShape::Line, .Width = 2.6f, .Push = 4.0f, .BrawlDamage = 4, .BrawlMana = 14.0f },
 		{ .Id = AbilityId::RiftShatter, .Name = "Frost Rift", .Kind = AbilityKind::Ground, .Damages = Element::Cold, .EffectDuration = 0.4f, .Push = 3.0f, .Parent = AbilityId::FrostRift, .BrawlDamage = 2 },
 		{ .Id = AbilityId::DarkBolt, .Name = "Dark Orb", .Description = "Sends an orb of void rolling forward. It never stops for anyone. The core hits hard, and everyone inside its ring is ground down and slowed as it passes.", .Spell = true, .CastTime = 0.3f, .CastMove = 0.55f, .Cooldown = 1.1f, .ProjectileSpeed = 7.0f, .ProjectileRadius = 0.4f, .ProjectileRange = 6.0f, .Pierce = 8, .SpawnOffset = 0.7f, .EffectDuration = 0.3f, .Push = 7.0f, .BrawlDamage = 8, .BrawlMana = 13.0f },
 		{ .Id = AbilityId::DarkField, .Name = "Dark Orb", .EffectDuration = 0.2f, .ImpactRadius = 1.25f, .Parent = AbilityId::DarkBolt, .BrawlDamage = 2 },
 		{ .Id = AbilityId::SpearPin, .Name = "Ice Spear", .Kind = AbilityKind::Ground, .Damages = Element::Cold, .EffectDuration = 0.65f, .Parent = AbilityId::FrostSpear },
+		{ .Id = AbilityId::BladeBleed, .Name = "Obsidian Blades", .EffectDuration = 0.2f, .Parent = AbilityId::ObsidianBlades },
+		{ .Id = AbilityId::IcePrison, .Name = "Frost Nova", .Kind = AbilityKind::Ground, .Damages = Element::Cold, .EffectDuration = 1.5f, .Parent = AbilityId::GlacialNova },
+		{ .Id = AbilityId::VioletFlame, .Name = "Purple Fireball", .Kind = AbilityKind::Ground, .Damages = Element::Fire, .EffectDuration = 1.5f, .ImpactRadius = 0.6f, .Parent = AbilityId::PurpleFireball, .BrawlDamage = 1 },
+		{ .Id = AbilityId::HexBash, .Name = "Hex Shield", .Kind = AbilityKind::Melee, .Reach = 2.2f, .HalfArc = 1.0f, .EffectDuration = 0.3f, .Push = 14.0f, .Parent = AbilityId::HexShield, .BrawlDamage = 3 },
+		{ .Id = AbilityId::WardBurst, .Name = "Diamond Ward", .Kind = AbilityKind::Nova, .Reach = 2.2f, .EffectDuration = 0.4f, .Push = 12.0f, .Parent = AbilityId::DiamondWard, .BrawlDamage = 6 },
 	};
 
 	constexpr bool AbilitiesMatchIds()
@@ -331,6 +341,9 @@ namespace Game
 		{ .Kind = EntityKind::RimeArcher, .Name = "Rime Archer", .Health = 125, .Radius = 0.36f, .Speed = 2.9f, .Attack = AbilityId::FrostSpear, .AttackRange = 12.0f, .Windup = 0.6f, .OrbChance = 0.25f, .Behavior = EnemyBehavior::Fighter, .Tier = 3, .Cost = 7, .Worth = 22 },
 		{ .Kind = EntityKind::Veyra, .Name = "Veyra", .Health = 300, .Radius = 0.38f, .Speed = 3.7f, .Attack = AbilityId::FrostSpear, .AttackRange = 12.0f, .Windup = 0.5f, .OrbChance = 0.0f, .Behavior = EnemyBehavior::Fighter, .Tier = 4, .Cost = 40, .Worth = 120 },
 		{ .Kind = EntityKind::Apprentice, .Name = "The Apprentice", .Health = 60, .Radius = 0.35f, .Speed = 2.6f, .Attack = AbilityId::EmberBolt, .AttackRange = 10.0f, .Windup = 0.7f, .OrbChance = 0.0f, .Behavior = EnemyBehavior::Fighter },
+		{ .Kind = EntityKind::FrostHound, .Name = "Frost Hound", .Health = 80, .Radius = 0.34f, .Speed = 4.3f, .Attack = AbilityId::Pounce, .AttackRange = 3.0f, .Windup = 0.5f, .OrbChance = 0.1f, .Behavior = EnemyBehavior::Fighter, .Tier = 2, .Cost = 4, .Worth = 10 },
+		{ .Kind = EntityKind::RimeMender, .Name = "Rime Mender", .Health = 140, .Radius = 0.36f, .Speed = 2.8f, .Attack = AbilityId::FrostSpear, .AttackRange = 10.0f, .Windup = 0.7f, .OrbChance = 0.25f, .Behavior = EnemyBehavior::Fighter, .Tier = 3, .Cost = 8, .Worth = 24 },
+		{ .Kind = EntityKind::FrostHerald, .Name = "Frost Herald", .Health = 230, .Radius = 0.42f, .Speed = 2.9f, .Attack = AbilityId::GlacialEruption, .AttackRange = 2.8f, .Windup = 0.8f, .OrbChance = 0.3f, .Behavior = EnemyBehavior::Fighter, .Tier = 4, .Cost = 9, .Worth = 26 },
 	};
 
 	inline const EnemyDef* FindEnemyDef(EntityKind kind)

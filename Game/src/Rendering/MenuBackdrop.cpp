@@ -81,21 +81,28 @@ namespace Game
 		}
 	}
 
-	MenuBackdrop::MenuBackdrop(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format targetFormat, uint32_t grainWidth)
-		: m_Device(device), m_Allocator(allocator), m_Format(targetFormat)
+	MenuBackdrop::MenuBackdrop(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format targetFormat, bool lite, uint32_t grainWidth)
+		: m_Device(device), m_Allocator(allocator), m_Format(targetFormat), m_Lite(lite)
 	{
+		if (lite)
+		{
+			m_Tier = 1;
+			grainWidth = grainWidth > 0 ? grainWidth : 512;
+		}
 		if (device.GetProperties().Integrated)
 		{
-			m_GrainWidth = 724;
+			if (!lite)
+				m_GrainWidth = 724;
 			m_Scale = 0.75f;
 			m_MaxScale = 0.75f;
-			m_Tier = 0;
+			m_Tier = lite ? 1 : 0;
 		}
 		if (grainWidth > 0)
 		{
 			m_GrainWidth = grainWidth;
 			m_GrainRadius = 1024.0f / float(grainWidth);
 		}
+		RDN_LOG("Menu backdrop uses {}x{} grains{}", m_GrainWidth, m_GrainWidth, lite ? " with light shading" : "");
 		m_Station = IdleStation;
 		m_LockRate = SimDt / 1.5f;
 		RollOpening();
@@ -119,7 +126,8 @@ namespace Game
 		m_StatueShadow = CreatePipeline("res/Shaders/Game/TableStatueShadow.vert", "res/Shaders/Game/TableStatueShadow.frag", {}, Rdn::BlendMode::Opaque, DepthFormat);
 		m_Plate = CreatePipeline(screen, "res/Shaders/Game/TablePlate.frag", { HdrFormat }, Rdn::BlendMode::Opaque, DepthFormat, Rdn::CompareOperation::Always);
 		m_StatueBack = CreatePipeline(screen, "res/Shaders/Game/TableStatueBack.frag", { HdrFormat }, Rdn::BlendMode::Opaque, DepthFormat);
-		m_Grain = CreatePipeline("res/Shaders/Game/TableGrain.vert", "res/Shaders/Game/TableGrain.frag", { HdrFormat }, Rdn::BlendMode::Opaque, DepthFormat);
+		m_Grain = lite ? CreatePipeline("res/Shaders/Game/TableGrainLite.vert", "res/Shaders/Game/TableGrainLite.frag", { HdrFormat }, Rdn::BlendMode::Opaque, DepthFormat)
+			: CreatePipeline("res/Shaders/Game/TableGrain.vert", "res/Shaders/Game/TableGrain.frag", { HdrFormat }, Rdn::BlendMode::Opaque, DepthFormat);
 		m_DofPrep = CreatePipeline(screen, "res/Shaders/Game/TableDofPrep.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
 		m_DofGather = CreatePipeline(screen, "res/Shaders/Game/TableDofGather.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
 		m_Taa = CreatePipeline(screen, "res/Shaders/Game/TableTaa.frag", { HdrFormat }, Rdn::BlendMode::Opaque);
@@ -876,14 +884,15 @@ namespace Game
 		frame.FillDir = glm::vec4(camera.Fill, Near);
 		frame.FillCol = glm::vec4(0.47f, 0.5f, 0.57f, Far);
 		frame.Pool = glm::vec4(camera.Pool, HMax, 0.175f * (1024.0f * 1024.0f) / float(grainCount));
-		frame.Lr = glm::vec4(lightRight, m_Tier >= 1 ? 1.0f : 0.0f);
+		const bool shadowOn = m_Tier >= 1 && (!m_Lite || statueVisible);
+		frame.Lr = glm::vec4(lightRight, shadowOn ? 1.0f : 0.0f);
 		frame.Lu = glm::vec4(lightUp, m_Tier >= 2 ? 0.5f : 0.0f);
 		frame.LExt = glm::vec4(lightExtent, 20.0f);
 		frame.Dof = glm::vec4(m_FocusZ, 26.0f * sc, 18.0f * sc, 0.1f);
 		frame.Post = glm::vec4(m_Flare, std::fmod(float(m_FrameCount) * 0.618034f, 1.0f), 1.0f, 0.9f);
 		frame.Dust = glm::vec4(camera.Pos + camera.Fwd * camera.Distance, 0.035f);
 		frame.Grains = glm::vec4(float(m_GrainWidth), float(grainCount), shadowPixels, float(m_Palette));
-		frame.Grains2 = glm::vec4(m_GrainRadius, 0.0f, 0.0f, 0.0f);
+		frame.Grains2 = glm::vec4(m_GrainRadius, m_Lite ? 1.0f : 0.0f, 0.0f, 0.0f);
 		frame.Sim0 = glm::vec4(std::min(dt, 1.0f / 30.0f), m_Energy * m_Beat, m_Levitate, m_Surge * (statueEvent ? 0.3f : 1.0f) * 0.7f);
 		frame.Sim1 = glm::vec4(0.5f, 0.75f, figureK, m_PullK);
 		frame.Sim2 = glm::vec4(2.0f, 0.6f, 0.0006f, 0.75f);
@@ -1157,7 +1166,7 @@ namespace Game
 
 		Rdn::RGImage shadow = height4;
 		bool nearestShadow = false;
-		if (m_Tier >= 1)
+		if (shadowOn)
 		{
 			shadow = graph.CreateImage("Table shadow", Rdn::RGImageDesc{ .Size = { ShadowSize.Width, ShadowSize.Height, 1 }, .Format = DepthFormat });
 			nearestShadow = true;
@@ -1174,9 +1183,12 @@ namespace Game
 					Rdn::DescriptorWrite writes;
 					writes.AddWrite(frameWrite).AddWrite(Storage(5, *m_Statue)).AddWrite(Storage(6, *m_Grains));
 					heightWrites(writes, context);
-					cmd.BindPipeline(m_Shadow->GetHandle());
-					cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Shadow->GetLayout(), 0, writes);
-					cmd.Draw(6, grainCount, 0, 0);
+					if (!m_Lite)
+					{
+						cmd.BindPipeline(m_Shadow->GetHandle());
+						cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_Shadow->GetLayout(), 0, writes);
+						cmd.Draw(6, grainCount, 0, 0);
+					}
 					if (statueVisible)
 					{
 						cmd.BindPipeline(m_StatueShadow->GetHandle());

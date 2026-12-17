@@ -5,6 +5,13 @@
 
 namespace Game
 {
+	enum class FighterSupport : uint8_t
+	{
+		None,
+		Mend,
+		Rally,
+	};
+
 	struct FighterMove
 	{
 		AbilityId Ability = AbilityId::Count;
@@ -37,6 +44,7 @@ namespace Game
 		float Area = 1.0f;
 		float Exposed = 0.0f;
 		uint8_t Rows = 0;
+		FighterSupport Support = FighterSupport::None;
 	};
 
 	inline constexpr uint8_t RoarRank = 9;
@@ -75,6 +83,9 @@ namespace Game
 		float Break = 3.0f;
 		float BlinkChance = 0.7f;
 		bool BlinkOnHit = true;
+		bool AuraMends = true;
+		bool Flank = false;
+		bool Escort = false;
 	};
 
 	inline constexpr FighterKit FighterKits[] = {
@@ -295,6 +306,69 @@ namespace Game
 			.BlinkOnHit = false,
 		},
 		{
+			.Kind = EntityKind::FrostHound,
+			.Moves = { {
+				{ .Ability = AbilityId::Pounce, .MinRange = 1.6f, .MaxRange = 4.6f, .Windup = 0.55f, .Recovery = 0.55f, .Cooldown = 3.2f, .Lunge = 3.6f, .LungeSpeed = 15.0f, .Damage = 9, .Turn = 3.2f, .Lock = 0.25f, .PushScale = 0.35f },
+				{ .Ability = AbilityId::DuelistSlash, .MaxRange = 1.7f, .Windup = 0.42f, .Recovery = 0.35f, .Cooldown = 1.8f, .Lunge = 0.4f, .Damage = 6, .Turn = 3.0f, .PushScale = 0.25f },
+				{ .Ability = AbilityId::Pounce, .MinRange = 1.6f, .MaxRange = 5.4f, .Windup = 0.5f, .Recovery = 0.45f, .Cooldown = 2.4f, .Lunge = 4.4f, .LungeSpeed = 16.0f, .Damage = 9, .Turn = 3.4f, .Lock = 0.25f, .PushScale = 0.35f, .Rank = 1 },
+			} },
+			.MoveCount = 3,
+			.Range = 3.4f,
+			.RangeSlack = 0.9f,
+			.Retreat = 1.3f,
+			.Reaction = 0.3f,
+			.DodgeChance = 0.15f,
+			.DodgeCooldown = 2.2f,
+			.DodgeDistance = 2.8f,
+			.Poise = 45.0f,
+			.Pause = 0.45f,
+			.Break = 2.0f,
+			.Flank = true,
+		},
+		{
+			.Kind = EntityKind::RimeMender,
+			.Moves = { {
+				{ .Ability = AbilityId::Ascension, .MaxRange = 99.0f, .Windup = 1.5f, .Recovery = 0.6f, .Cooldown = 6.5f, .Turn = 6.0f, .Lock = 0.0f, .Channel = true, .Support = FighterSupport::Mend },
+				{ .Ability = AbilityId::FrostSpear, .MinRange = 3.0f, .MaxRange = 11.0f, .Windup = 0.8f, .Recovery = 0.4f, .Cooldown = 3.0f, .Damage = 4, .Lead = 1.0f, .Turn = 3.0f, .Charge = 0.2f, .Reach = 2.2f, .ShotSpeed = 0.6f },
+				{ .Ability = AbilityId::GlacialEruption, .MaxRange = 2.5f, .Windup = 0.5f, .Recovery = 0.2f, .Cooldown = 8.0f, .Damage = 7, .Turn = 0.0f, .PushScale = 0.9f, .Channel = true, .AtSelf = true, .BlinkAfter = true },
+			} },
+			.MoveCount = 3,
+			.Range = 8.5f,
+			.RangeSlack = 1.5f,
+			.Retreat = 3.6f,
+			.Reaction = 0.28f,
+			.AimError = 0.06f,
+			.DodgeChance = 0.25f,
+			.DodgeCooldown = 3.5f,
+			.DodgeDistance = 3.2f,
+			.Poise = 55.0f,
+			.BlinkCooldown = 8.0f,
+			.Pause = 0.7f,
+			.BlinkChance = 0.5f,
+			.BlinkOnHit = false,
+			.Escort = true,
+		},
+		{
+			.Kind = EntityKind::FrostHerald,
+			.Moves = { {
+				{ .Ability = AbilityId::DiamondWard, .MaxRange = 99.0f, .Windup = 1.1f, .Recovery = 0.5f, .Cooldown = 11.0f, .Turn = 0.0f, .Channel = true, .AtSelf = true, .Support = FighterSupport::Rally },
+				{ .Ability = AbilityId::GlacialEruption, .MaxRange = 2.8f, .Windup = 0.75f, .Recovery = 0.6f, .Cooldown = 4.0f, .Damage = 10, .Turn = 0.0f, .PushScale = 1.0f, .Channel = true, .AtSelf = true },
+				{ .Ability = AbilityId::FrostSpear, .MinRange = 4.0f, .MaxRange = 10.0f, .Windup = 1.0f, .Recovery = 0.5f, .Cooldown = 6.0f, .Damage = 5, .Lead = 0.9f, .Turn = 2.6f, .Lock = 0.4f, .PushScale = 0.6f, .Channel = true, .Charge = 0.5f, .Reach = 1.9f, .ShotSpeed = 0.62f },
+			} },
+			.MoveCount = 3,
+			.Range = 4.5f,
+			.RangeSlack = 1.5f,
+			.Reaction = 0.3f,
+			.AimError = 0.05f,
+			.DodgeChance = 0.1f,
+			.DodgeCooldown = 4.0f,
+			.Poise = 140.0f,
+			.Pause = 0.7f,
+			.Aura = 6.0f,
+			.AuraMends = false,
+			.Escort = true,
+		},
+		{
 			.Kind = EntityKind::Apprentice,
 			.Moves = { {
 				{ .Ability = AbilityId::EmberBolt, .MaxRange = 11.0f, .Windup = 0.75f, .Recovery = 0.35f, .Cooldown = 1.6f, .Damage = 6, .Lead = 0.3f, .Turn = 3.0f, .Lock = 0.3f, .PushScale = 0.12f, .Reach = 1.8f, .ShotSpeed = 0.65f },
@@ -352,6 +426,20 @@ namespace Game
 	inline constexpr float VeteranCooldown = 0.85f;
 	inline constexpr float RoarGrace = 0.3f;
 	inline constexpr uint32_t RoarCrawlers = 3;
+	inline constexpr float MendShare = 0.3f;
+	inline constexpr float MendCap = 0.75f;
+	inline constexpr float MendReach = 10.0f;
+	inline constexpr float MendBelow = 0.75f;
+	inline constexpr float RallyShare = 0.25f;
+	inline constexpr float RallySeconds = 6.0f;
+	inline constexpr float RallyReach = 7.0f;
+	inline constexpr uint32_t RallyAllies = 2;
+	inline constexpr float EscortReach = 3.5f;
+	inline constexpr float EscortWeight = 1.2f;
+	inline constexpr float FlankWeight = 1.4f;
+	inline constexpr float FlankReach = 10.0f;
+	inline constexpr float FlankSlack = 2.2f;
+	inline constexpr float SupportInterrupt = 30.0f;
 	inline constexpr float VeyraProbeHealth = 4.0f;
 	inline constexpr float VeyraFinalHealth = 10.0f;
 
@@ -398,6 +486,12 @@ namespace Game
 		case EntityKind::Veyra:
 		case EntityKind::Apprentice:
 			return 1.5f;
+		case EntityKind::FrostHound:
+			return 0.9f;
+		case EntityKind::RimeMender:
+			return 1.1f;
+		case EntityKind::FrostHerald:
+			return 1.6f;
 		case EntityKind::PrismMage:
 			return 1.3f;
 		case EntityKind::GeodeBrute:
@@ -482,7 +576,7 @@ namespace Game
 	inline constexpr float FighterInterruptRecovery = 0.7f;
 	inline constexpr float FighterBlinkDelay = 0.15f;
 	inline constexpr float FighterThreatWindow = 0.6f;
-	inline constexpr uint32_t FighterAttackers = 2;
+	inline constexpr uint32_t FighterAttackers = 3;
 
 	inline const FighterKit* FindFighterKit(EntityKind kind)
 	{

@@ -1732,3 +1732,44 @@ float ParticleShape(uint shape, vec2 uv, uint seed, vec4 params, float pixel, fl
 		return PearlShape(uv, seed, time);
 	return exp(-4.0 * r2) * edge;
 }
+
+const uint DecalHorizon = 30u;
+
+vec2 HorizonShape(vec2 uv, float extent, float pixel, float edge, float power, uint seed, float time)
+{
+	vec2 p = uv * extent;
+	float radius = extent * edge;
+	float r = length(p);
+	float n = r / radius;
+	if (n > 1.2 || power <= 0.0)
+		return vec2(0.0);
+	vec2 offset = vec2(float(seed & 255u), float((seed >> 8) & 255u)) * 0.41;
+	vec2 heading = p / max(r, 1e-4);
+	float rim = 1.0 + 0.1 * (ValueNoise(heading * 2.3 + offset + vec2(0.05 * time, 0.0)) - 0.5) + 0.06 * (ValueNoise(heading * 5.1 - offset - vec2(0.0, 0.07 * time)) - 0.5);
+	float inside = 1.0 - smoothstep(rim - 0.24, rim + 0.03, n);
+	if (inside <= 0.0)
+		return vec2(0.0);
+	const float Period = 6.0;
+	float lanes = 0.0;
+	for (int k = 0; k < 2; k++)
+	{
+		float phase = fract(time / Period + 0.5 * float(k));
+		float weight = 1.0 - abs(2.0 * phase - 1.0);
+		vec2 q = Rotate(p, -0.6 * phase * Period * n) / radius;
+		lanes += weight * smoothstep(0.5, 0.8, Fbm(q * 3.4 + offset + float(k) * 7.3));
+	}
+	float veil = smoothstep(rim - 0.4, rim - 0.06, n) * inside * smoothstep(0.35, 0.75, ValueNoise(heading * 7.0 + offset + vec2(0.0, 0.12 * time)));
+	const float Cell = 0.7;
+	vec2 cell = floor(p / Cell);
+	vec2 local = (fract(p / Cell) - 0.5) * Cell;
+	uint h = Hash(uint(int(cell.x) + 4096) * 7919u + uint(int(cell.y) + 4096) * 104729u + seed);
+	vec2 spot = (vec2(float(h & 255u), float((h >> 8) & 255u)) / 255.0 - 0.5) * (0.7 * Cell);
+	float d = length(local - spot);
+	float twinkle = 0.5 + 0.5 * sin(time * (0.3 + 0.5 * HashUnit(h)) + float(h >> 20));
+	float glint = exp(-d * d / (0.0012 + 2.0 * pixel * pixel)) * twinkle * step(0.6, HashUnit(h ^ 0x9E37u)) * smoothstep(0.15, 0.5, n);
+	float depth = 1.0 - min(n, 1.0);
+	float stir = smoothstep(0.02, 0.2, n) * (0.2 + 0.8 * depth * depth);
+	float coverage = power * inside * (0.08 + 0.2 * depth * depth);
+	float glow = power * inside * (0.03 + 0.55 * lanes * stir + 0.14 * veil + 0.9 * glint);
+	return vec2(coverage, glow);
+}

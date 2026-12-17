@@ -1,12 +1,18 @@
 #include "WorldRenderer.h"
 #include "Rendering/Effects.h"
 #include <RadianceEngine/Core/Log.h>
+#include <RadianceEngine/Core/Timer.h>
 #include <RadianceEngine/Graphics/ShaderCompiler.h>
 #include <glm/gtc/packing.hpp>
 #include <algorithm>
+#include <atomic>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <limits>
+#include <numeric>
+#include <span>
 #include <tuple>
 #include <utility>
 
@@ -242,6 +248,101 @@ namespace Game
 				}
 			return texels;
 		}
+
+		constexpr float CullMargin = 0.6f;
+		constexpr float LodPixels = 1.0f;
+		constexpr float ShadowSkipEmission = 0.9f;
+
+		template <typename T>
+		void FitBounds(T& mesh, const std::vector<ModelVertex>& vertices, std::span<const uint32_t> indices)
+		{
+			glm::vec3 low(std::numeric_limits<float>::max());
+			glm::vec3 high(std::numeric_limits<float>::lowest());
+			for (const uint32_t index : indices)
+				if (index < vertices.size())
+				{
+					low = glm::min(low, vertices[index].Position);
+					high = glm::max(high, vertices[index].Position);
+				}
+			mesh.Min = low;
+			mesh.Max = high;
+		}
+
+		using Frustum = std::array<glm::vec4, 6>;
+
+		Frustum MakeFrustum(const glm::mat4& clip)
+		{
+			const auto row = [&](int i) { return glm::vec4(clip[0][i], clip[1][i], clip[2][i], clip[3][i]); };
+			return { row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1), row(2), row(3) - row(2) };
+		}
+
+		bool InFrustum(const Frustum& frustum, const ModelInstance& instance, const glm::vec3& min, const glm::vec3& max)
+		{
+			if (min.x > max.x)
+				return true;
+			const glm::vec3 centre = 0.5f * (min + max);
+			const glm::vec3 half = 0.5f * (max - min);
+			glm::vec3 worldCentre, worldHalf;
+			for (int k = 0; k < 3; k++)
+			{
+				const glm::vec3 axis(instance.Rows[k]);
+				worldCentre[k] = glm::dot(axis, centre) + instance.Rows[k].w;
+				worldHalf[k] = glm::dot(glm::abs(axis), half) + CullMargin;
+			}
+			for (const glm::vec4& plane : frustum)
+			{
+				if (glm::dot(glm::vec3(plane), worldCentre) + glm::dot(glm::abs(glm::vec3(plane)), worldHalf) + plane.w < 0.0f)
+					return false;
+			}
+			return true;
+		}
+
+		Rdn::Format ImageFormat(TextureFormat value)
+		{
+			switch (value)
+			{
+			case TextureFormat::Rgba8Srgb:
+				return Rdn::Format::R8G8B8A8_Srgb;
+			case TextureFormat::Bc7:
+				return Rdn::Format::BC7_Unorm;
+			case TextureFormat::Bc7Srgb:
+				return Rdn::Format::BC7_Srgb;
+			case TextureFormat::Bc5:
+				return Rdn::Format::BC5_Unorm;
+			default:
+				return Rdn::Format::R8G8B8A8_Unorm;
+			}
+		}
+
+		double StreamClock()
+		{
+			return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		}
+
+		constexpr uint64_t RetireFrames = 4;
+		constexpr double EvictGrace = 2.0;
+
+		template<typename T>
+		uint32_t PickLod(const T& mesh, const ModelInstance& instance, const glm::vec3& eye, float pixelsPerUnit)
+		{
+			if (mesh.LodCount == 0 || mesh.Min.x > mesh.Max.x)
+				return 0;
+			const glm::vec3 centre = 0.5f * (mesh.Min + mesh.Max);
+			const glm::vec3 half = 0.5f * (mesh.Max - mesh.Min);
+			glm::vec3 gap;
+			float scale = 0.0f;
+			for (int k = 0; k < 3; k++)
+			{
+				const glm::vec3 axis(instance.Rows[k]);
+				gap[k] = std::max(std::abs(glm::dot(axis, centre) + instance.Rows[k].w - eye[k]) - glm::dot(glm::abs(axis), half), 0.0f);
+				scale = std::max(scale, glm::dot(axis, axis));
+			}
+			const float pixels = std::sqrt(scale) * pixelsPerUnit / std::max(glm::length(gap), 0.05f);
+			uint32_t lod = 0;
+			while (lod < mesh.LodCount && mesh.Lods[lod].Error * pixels <= LodPixels)
+				lod++;
+			return lod;
+		}
 	}
 
 	WorldRenderer::WorldRenderer(Rdn::Device& device, Rdn::ResourceAllocator& allocator, Rdn::Format colorFormat)
@@ -343,6 +444,20 @@ namespace Game
 
 	void WorldRenderer::ReleaseModelData()
 	{
+		StopStreaming();
+		for (StreamedTexture& streamed : m_Streamed)
+			if (streamed.Full)
+				m_Allocator.ReleaseResource(streamed.Full.get());
+		m_Streamed.clear();
+		for (const RetiredResources& retired : m_Retired)
+		{
+			for (const std::unique_ptr<Rdn::GpuImage>& image : retired.Images)
+				m_Allocator.ReleaseResource(image.get());
+			for (const std::unique_ptr<Rdn::DescriptorSet>& set : retired.Sets)
+				m_Allocator.ReleaseResource(set.get());
+		}
+		m_Retired.clear();
+		m_BindDirty = false;
 		for (Rdn::GpuBuffer* buffer : { m_ModelVertices.get(), m_ModelIndices.get(), m_MaterialBuffer.get() })
 			if (buffer)
 				m_Allocator.ReleaseResource(buffer);
@@ -368,8 +483,9 @@ namespace Game
 		m_Materials.clear();
 	}
 
-	bool WorldRenderer::LoadModels(std::span<const ModelPack> packs, std::string& error)
+	bool WorldRenderer::LoadModels(std::span<const ModelPack> packs, TextureQuality quality, uint64_t textureBudget, std::string& error)
 	{
+		StopStreaming();
 		if (!m_Models.Load(packs, error))
 			return false;
 		const ModelLibraryData& data = m_Models.GetData();
@@ -387,22 +503,6 @@ namespace Game
 		m_Device.WaitIdle();
 		ReleaseModelData();
 
-		const auto format = [](TextureFormat value)
-		{
-			switch (value)
-			{
-			case TextureFormat::Rgba8Srgb:
-				return Rdn::Format::R8G8B8A8_Srgb;
-			case TextureFormat::Bc7:
-				return Rdn::Format::BC7_Unorm;
-			case TextureFormat::Bc7Srgb:
-				return Rdn::Format::BC7_Srgb;
-			case TextureFormat::Bc5:
-				return Rdn::Format::BC5_Unorm;
-			default:
-				return Rdn::Format::R8G8B8A8_Unorm;
-			}
-		};
 		const auto createTexture = [&](uint32_t width, uint32_t height, uint32_t mips, Rdn::Format imageFormat, const void* pixels, uint64_t size)
 		{
 			auto image = std::make_unique<Rdn::GpuImage>();
@@ -424,15 +524,77 @@ namespace Game
 			m_Allocator.ReleaseResource(m_PortalNoise.get());
 		m_PortalNoise = createTexture(VeinTextureSize, VeinTextureSize, uint32_t(std::bit_width(VeinTextureSize)), Rdn::Format::R16_Unorm, veins.data(), veins.size() * sizeof(uint16_t));
 		m_TextureSamplers.push_back(m_RepeatSampler.get());
-		for (const ModelTexture& texture : data.Textures)
+		const auto droppedMips = [](const ModelTexture& texture, TextureQuality level)
 		{
+			uint32_t skip = 0;
+			while (skip + 1 < texture.MipCount && (std::max(texture.Width, texture.Height) >> skip) > TextureQualitySizes[size_t(level)])
+				skip++;
+			return skip;
+		};
+		m_TextureBytes = {};
+		m_DroppedMips.clear();
+		m_TextureQuality = quality;
+		m_Streamed = std::vector<StreamedTexture>(data.Textures.size());
+		m_StreamResident = 0;
+		m_TailBytes = 0;
+		m_StreamBudget = textureBudget > 0 ? textureBudget : m_Device.GetProperties().DeviceLocalMemory * 3 / 10;
+		for (size_t i = 0; i < data.Textures.size(); i++)
+		{
+			const ModelTexture& texture = data.Textures[i];
+			const uint64_t full = TextureByteSize(texture.Format, texture.Width, texture.Height, texture.MipCount);
+			for (size_t level = 0; level < m_TextureBytes.size(); level++)
+				m_TextureBytes[level] += full - TextureByteSize(texture.Format, texture.Width, texture.Height, droppedMips(texture, TextureQuality(level)));
 			uint32_t mips = texture.MipCount;
 			if (mips == 1 && !texture.Nearest && (texture.Format == TextureFormat::Rgba8 || texture.Format == TextureFormat::Rgba8Srgb))
 				while ((std::max(texture.Width, texture.Height) >> mips) > 0)
 					mips++;
-			m_Textures.push_back(createTexture(texture.Width, texture.Height, mips, format(texture.Format), texture.Pixels.data(), texture.Pixels.size()));
+			const uint32_t skip = droppedMips(texture, quality);
+			m_DroppedMips.push_back(uint8_t(skip));
+			const uint32_t first = std::max(skip, texture.TailMip);
+			const uint64_t offset = TextureByteSize(texture.Format, texture.Width, texture.Height, first) - TextureByteSize(texture.Format, texture.Width, texture.Height, texture.TailMip);
+			m_Textures.push_back(createTexture(std::max(texture.Width >> first, 1u), std::max(texture.Height >> first, 1u), mips - first, ImageFormat(texture.Format), texture.Pixels.data() + offset, texture.Pixels.size() - offset));
 			m_TextureSamplers.push_back(texture.Nearest ? m_NearestSampler.get() : texture.Repeat ? m_RepeatSampler.get() : m_ModelSampler.get());
+			m_Streamed[i].Streams = texture.Streamed() && skip < texture.TailMip;
+			if (m_Streamed[i].Streams)
+			{
+				m_Streamed[i].Bytes = full - TextureByteSize(texture.Format, texture.Width, texture.Height, skip);
+				m_TailBytes += texture.Pixels.size() - offset;
+			}
+			else
+				m_TailBytes += full - TextureByteSize(texture.Format, texture.Width, texture.Height, skip);
 		}
+		const Rdn::Timer fill;
+		std::vector<uint32_t> fills;
+		uint64_t planned = m_TailBytes;
+		for (size_t i = 0; i < data.Textures.size(); i++)
+			if (m_Streamed[i].Streams && planned + m_Streamed[i].Bytes <= m_StreamBudget)
+			{
+				planned += m_Streamed[i].Bytes;
+				fills.push_back(uint32_t(i));
+			}
+		std::atomic<size_t> next = 0;
+		std::vector<std::thread> workers(std::clamp<size_t>(std::thread::hardware_concurrency(), 1, 8));
+		for (std::thread& worker : workers)
+			worker = std::thread([&]
+			{
+				for (size_t k = next++; k < fills.size(); k = next++)
+					m_Streamed[fills[k]].Full = LoadFullTexture(fills[k]);
+			});
+		for (std::thread& worker : workers)
+			worker.join();
+		uint32_t filled = 0;
+		for (const uint32_t i : fills)
+		{
+			StreamedTexture& streamed = m_Streamed[i];
+			streamed.Failed = !streamed.Full;
+			if (streamed.Full)
+			{
+				m_StreamResident += streamed.Bytes;
+				filled++;
+			}
+		}
+		RDN_LOG("Model textures use {} MB of GPU memory at {} texture quality ({} MB with every texture, {} MB at full size, {} MB budget), {} streamed textures loaded in {:.0f} ms",
+			(m_TailBytes + m_StreamResident) >> 20, TextureQualityNames[size_t(quality)], m_TextureBytes[size_t(quality)] >> 20, m_TextureBytes[size_t(TextureQuality::Ultra)] >> 20, m_StreamBudget >> 20, filled, fill.ElapsedMilliseconds());
 		const uint8_t unpaved = 0;
 		m_ReliefMaskSlot = uint32_t(m_Textures.size());
 		m_Textures.push_back(createTexture(1, 1, 1, Rdn::Format::R8_Unorm, &unpaved, sizeof(unpaved)));
@@ -461,6 +623,9 @@ namespace Game
 				m_GlassSurfaces.push_back({ .Absorb = glm::vec4(mesh.Absorption, mesh.Ior), .Look = glm::vec4(mesh.Transmission, mesh.Water ? 1.0f : GlassScatter, 0.0f, 0.0f), .Min = mesh.Min, .Max = mesh.Max, .Water = mesh.Water });
 			}
 			m_DrawMeshes.push_back({ .FirstIndex = mesh.FirstIndex, .IndexCount = mesh.IndexCount, .Material = uint32_t(m_Materials.size()), .Flags = mesh.Water ? MeshWater : 0u, .Skinned = mesh.Skinned, .Glows = glows, .AlphaTested = alphaTested, .Glass = glass });
+			FitBounds(m_DrawMeshes.back(), data.Vertices, std::span(data.Indices).subspan(mesh.FirstIndex, mesh.IndexCount));
+			m_DrawMeshes.back().Lods = mesh.Lods;
+			m_DrawMeshes.back().LodCount = mesh.Skinned ? 0 : mesh.LodCount;
 			m_Materials.push_back(material);
 		}
 		m_LibraryMeshes = uint32_t(m_DrawMeshes.size());
@@ -499,6 +664,10 @@ namespace Game
 		m_ModelDissolveDraws.assign(m_DrawMeshes.size(), {});
 		m_ModelGlassDraws.assign(m_DrawMeshes.size(), {});
 		m_ModelUnderDraws.assign(m_DrawMeshes.size(), {});
+		m_Models.ReleaseTexturePixels();
+		m_StreamStop = false;
+		if (std::any_of(m_Streamed.begin(), m_Streamed.end(), [](const StreamedTexture& streamed) { return streamed.Streams; }))
+			m_StreamThread = std::thread([this] { StreamLoop(); });
 		return true;
 	}
 
@@ -549,11 +718,167 @@ namespace Game
 		m_Allocator.SetDeviceLocalBufferData(m_MaterialBuffer.get(), m_Materials.data(), m_Materials.size() * sizeof(MaterialGpu));
 	}
 
+	Rdn::GpuImage* WorldRenderer::BoundTexture(uint32_t slot) const
+	{
+		if (slot >= 2 && slot - 2 < m_Streamed.size() && m_Streamed[slot - 2].Full)
+			return m_Streamed[slot - 2].Full.get();
+		return m_Textures[slot].get();
+	}
+
+	std::unique_ptr<Rdn::GpuImage> WorldRenderer::LoadFullTexture(uint32_t index) const
+	{
+		const ModelTexture& texture = m_Models.GetData().Textures[index];
+		std::vector<uint8_t> pixels;
+		if (!ReadTextureHead(texture, pixels))
+			return nullptr;
+		pixels.insert(pixels.end(), texture.Pixels.begin(), texture.Pixels.end());
+		const uint32_t skip = m_DroppedMips[index];
+		const uint64_t offset = TextureByteSize(texture.Format, texture.Width, texture.Height, skip);
+		auto image = std::make_unique<Rdn::GpuImage>();
+		m_Allocator.CreateGpuImage(image.get(), Rdn::GpuImageDesc{
+			.ImageSize = { std::max(texture.Width >> skip, 1u), std::max(texture.Height >> skip, 1u), 1 },
+			.Format = ImageFormat(texture.Format),
+			.UsageFlags = Rdn::ImageUsage::Sampled | Rdn::ImageUsage::TransferDst | Rdn::ImageUsage::TransferSrc,
+			.MipLevels = texture.MipCount - skip,
+		});
+		m_Allocator.SetImageData(image.get(), pixels.data() + offset, pixels.size() - offset, Rdn::ImageLayout::ShaderReadOnlyOptimal);
+		return image;
+	}
+
+	void WorldRenderer::StreamLoop()
+	{
+		for (;;)
+		{
+			uint32_t index = 0;
+			{
+				std::unique_lock lock(m_StreamMutex);
+				m_StreamWake.wait(lock, [this] { return m_StreamStop || !m_StreamQueue.empty(); });
+				if (m_StreamStop)
+					return;
+				index = m_StreamQueue.front();
+				m_StreamQueue.pop_front();
+			}
+			std::unique_ptr<Rdn::GpuImage> image = LoadFullTexture(index);
+			std::scoped_lock lock(m_StreamMutex);
+			m_StreamReady.emplace_back(index, std::move(image));
+		}
+	}
+
+	void WorldRenderer::StopStreaming()
+	{
+		if (m_StreamThread.joinable())
+		{
+			{
+				std::scoped_lock lock(m_StreamMutex);
+				m_StreamStop = true;
+			}
+			m_StreamWake.notify_all();
+			m_StreamThread.join();
+		}
+		m_StreamQueue.clear();
+		for (auto& [index, image] : m_StreamReady)
+			if (image)
+				m_Allocator.ReleaseResource(image.get());
+		m_StreamReady.clear();
+	}
+
+	void WorldRenderer::RequestTexture(uint32_t slot, double now)
+	{
+		if (slot < 2 || slot - 2 >= m_Streamed.size())
+			return;
+		StreamedTexture& streamed = m_Streamed[slot - 2];
+		streamed.LastUse = now;
+		if (streamed.Full || streamed.Queued || streamed.Failed || !streamed.Streams)
+			return;
+		streamed.Queued = true;
+		{
+			std::scoped_lock lock(m_StreamMutex);
+			m_StreamQueue.push_back(slot - 2);
+		}
+		m_StreamWake.notify_one();
+	}
+
+	void WorldRenderer::RequestMaterial(uint32_t material, double now)
+	{
+		if (material >= m_Materials.size())
+			return;
+		const MaterialGpu& source = m_Materials[material];
+		for (const uint32_t slot : { source.Albedo, source.Surface, source.Normal })
+			RequestTexture(slot, now);
+	}
+
+	void WorldRenderer::UpdateStreaming()
+	{
+		m_StreamFrame++;
+		while (!m_Retired.empty() && m_Retired.front().Frame + RetireFrames <= m_StreamFrame)
+		{
+			for (const std::unique_ptr<Rdn::GpuImage>& image : m_Retired.front().Images)
+				m_Allocator.ReleaseResource(image.get());
+			for (const std::unique_ptr<Rdn::DescriptorSet>& set : m_Retired.front().Sets)
+				m_Allocator.ReleaseResource(set.get());
+			m_Retired.pop_front();
+		}
+		if (m_Streamed.empty())
+			return;
+		RetiredResources retired{ .Frame = m_StreamFrame };
+		std::vector<std::pair<uint32_t, std::unique_ptr<Rdn::GpuImage>>> ready;
+		{
+			std::scoped_lock lock(m_StreamMutex);
+			ready.swap(m_StreamReady);
+		}
+		for (auto& [index, image] : ready)
+		{
+			StreamedTexture& streamed = m_Streamed[index];
+			streamed.Queued = false;
+			if (!image)
+			{
+				streamed.Failed = true;
+				RDN_LOG_WARNING("Can't stream the texture {}", m_Models.GetData().Textures[index].Name);
+				continue;
+			}
+			if (streamed.Full)
+			{
+				m_Allocator.ReleaseResource(image.get());
+				continue;
+			}
+			streamed.Full = std::move(image);
+			m_StreamResident += streamed.Bytes;
+			m_BindDirty = true;
+		}
+		const double now = StreamClock();
+		if (now >= m_EvictCheck)
+		{
+			m_EvictCheck = now + 0.5;
+			while (m_TailBytes + m_StreamResident > m_StreamBudget)
+			{
+				StreamedTexture* oldest = nullptr;
+				for (StreamedTexture& streamed : m_Streamed)
+					if (streamed.Full && !streamed.Pinned && now - streamed.LastUse > EvictGrace && (!oldest || streamed.LastUse < oldest->LastUse))
+						oldest = &streamed;
+				if (!oldest)
+					break;
+				retired.Images.push_back(std::move(oldest->Full));
+				m_StreamResident -= oldest->Bytes;
+				m_BindDirty = true;
+			}
+		}
+		if (m_BindDirty)
+		{
+			for (std::unique_ptr<Rdn::DescriptorSet>* set : { &m_TextureSet, &m_ShadowTextureSet, &m_BackTextureSet })
+				if (*set)
+					retired.Sets.push_back(std::move(*set));
+			BindTextures();
+			m_BindDirty = false;
+		}
+		if (!retired.Images.empty() || !retired.Sets.empty())
+			m_Retired.push_back(std::move(retired));
+	}
+
 	void WorldRenderer::BindTextures()
 	{
 		Rdn::DescriptorWrite write;
 		for (uint32_t i = 0; i < m_Textures.size(); i++)
-			write.AddWrite(Rdn::ImageWrite(0, Rdn::DescriptorType::CombinedImageSampler, m_Textures[i]->GetImageView(), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_TextureSamplers[i]->GetHandle(), i));
+			write.AddWrite(Rdn::ImageWrite(0, Rdn::DescriptorType::CombinedImageSampler, BoundTexture(i)->GetImageView(), Rdn::ImageLayout::ShaderReadOnlyOptimal, m_TextureSamplers[i]->GetHandle(), i));
 		const auto bind = [&](std::unique_ptr<Rdn::DescriptorSet>& set, Rdn::Pipeline* pipeline)
 		{
 			if (!pipeline)
@@ -605,6 +930,7 @@ namespace Game
 			m_EffectIndices.push_back(baseVertex + index);
 		const uint32_t mesh = uint32_t(m_DrawMeshes.size());
 		m_DrawMeshes.push_back({ .FirstIndex = firstIndex, .IndexCount = uint32_t(indices.size()), .Material = material, .Flags = flags });
+		FitBounds(m_DrawMeshes.back(), vertices, indices);
 		m_LibraryMeshes = uint32_t(m_DrawMeshes.size());
 		m_EffectMeshes.emplace_back(std::string(name), mesh);
 		m_GeometryDirty = true;
@@ -651,6 +977,7 @@ namespace Game
 			if ((desc.Flags & MeshSplat) != 0)
 			{
 				m_DrawMeshes.push_back({ .FirstIndex = firstIndex + desc.FirstIndex, .IndexCount = desc.IndexCount, .Material = desc.Material, .Layer = desc.Layer, .Flags = desc.Flags });
+				FitBounds(m_DrawMeshes.back(), vertices, std::span(indices).subspan(desc.FirstIndex, desc.IndexCount));
 				continue;
 			}
 			const uint32_t material = std::min<uint32_t>(desc.Material, uint32_t(m_Materials.size() - 1));
@@ -668,6 +995,7 @@ namespace Game
 			}
 			m_DrawMeshes.push_back({ .FirstIndex = firstIndex + desc.FirstIndex, .IndexCount = desc.IndexCount, .Material = material, .Layer = std::min<uint32_t>(desc.Layer, uint32_t(m_Materials.size() - 1)), .Flags = desc.Flags,
 				.AlphaTested = (m_Materials[material].Flags & 1u) != 0, .Glass = glass });
+			FitBounds(m_DrawMeshes.back(), vertices, std::span(indices).subspan(desc.FirstIndex, desc.IndexCount));
 		}
 		UploadGeometry(m_LevelVertices, m_LevelIndices);
 		m_ModelDraws.resize(m_DrawMeshes.size());
@@ -764,7 +1092,23 @@ namespace Game
 		{
 			const MaterialGpu& material = m_Materials[*field.PavingMaterial];
 			if (material.Albedo != 0 && material.Albedo < m_Textures.size() && material.Surface != 0 && material.Surface < m_Textures.size())
-				paving = { .Image = m_Textures[material.Albedo].get(), .Cells = m_Textures[material.Surface].get(), .Scale = material.Params.z, .Joint = field.PavingJoint };
+			{
+				for (const uint32_t slot : { material.Albedo, material.Surface })
+				{
+					if (slot < 2 || slot - 2 >= m_Streamed.size())
+						continue;
+					StreamedTexture& streamed = m_Streamed[slot - 2];
+					streamed.Pinned = true;
+					if (!streamed.Full && streamed.Streams && (streamed.Full = LoadFullTexture(slot - 2)))
+					{
+						m_StreamResident += streamed.Bytes;
+						m_BindDirty = true;
+					}
+				}
+				const size_t texture = material.Albedo - 2;
+				paving = { .Image = BoundTexture(material.Albedo), .Cells = BoundTexture(material.Surface), .Scale = material.Params.z, .Joint = field.PavingJoint,
+					.LodBias = material.Albedo >= 2 && texture < m_DroppedMips.size() ? float(m_DroppedMips[texture]) : 0.0f };
+			}
 		}
 		m_Grass->SetField(field, paving);
 	}
@@ -1215,15 +1559,35 @@ namespace Game
 			cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, pipeline->GetLayout(), 0, write);
 			cmd.BindDescriptorSets(Rdn::PipelineBindPoint::Graphics, pipeline->GetLayout(), 1, { m_TextureSet->GetHandle() });
 			cmd.PushConstants(Rdn::ShaderStage::Vertex | Rdn::ShaderStage::Fragment, pipeline->GetLayout(), &m_Constants, sizeof(m_Constants));
-			for (size_t mesh = 0; mesh < m_ModelRanges.size(); mesh++)
+			for (size_t mesh = 0; mesh < m_ModelViewRanges.size(); mesh++)
 			{
 				const DrawMesh& source = m_DrawMeshes[mesh];
-				const auto [first, total] = m_ModelRanges[mesh];
+				const auto [first, total] = m_ModelViewRanges[mesh];
 				const uint32_t skinned = mesh < m_ModelCharacterCounts.size() ? m_ModelCharacterCounts[mesh] : 0;
 				const uint32_t instances = characters ? skinned : total - skinned;
-				if (instances > 0 && ((source.Flags & MeshCrystal) != 0 && m_CrystalPipeline) == crystal && ((source.Flags & MeshIce) == 0 || !m_IceSheetPipeline))
-					cmd.DrawIndexed(source.IndexCount, instances, source.FirstIndex, 0, characters ? first + total - skinned : first);
+				if (instances == 0 || ((source.Flags & MeshCrystal) != 0 && m_CrystalPipeline) != crystal || ((source.Flags & MeshIce) != 0 && m_IceSheetPipeline))
+					continue;
+				if (characters)
+					cmd.DrawIndexed(source.IndexCount, instances, source.FirstIndex, 0, first + total - skinned);
+				else
+					DrawLods(cmd, mesh, first, ViewKey, LodLevels);
 			}
+		}
+	}
+
+	void WorldRenderer::DrawLods(Rdn::CommandBuffer& cmd, size_t mesh, uint32_t first, uint32_t key, uint32_t keys) const
+	{
+		const DrawMesh& source = m_DrawMeshes[mesh];
+		const LodCounts& counts = m_ModelLodCounts[mesh];
+		for (uint32_t k = key; k < key + keys; k++)
+		{
+			const uint32_t lod = (k - ShadowKey) % LodLevels;
+			if (const uint32_t instances = counts[k]; instances > 0)
+			{
+				const MeshLod range = lod == 0 ? MeshLod{ source.FirstIndex, source.IndexCount } : source.Lods[lod - 1];
+				cmd.DrawIndexed(range.IndexCount, instances, range.FirstIndex, 0, first);
+			}
+			first += counts[k];
 		}
 	}
 
@@ -1249,10 +1613,10 @@ namespace Game
 				cmd.BindPipeline(m_XrayMaskPipeline->GetHandle());
 				cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_XrayMaskPipeline->GetLayout(), 0, write);
 				cmd.PushConstants(Rdn::ShaderStage::Vertex | Rdn::ShaderStage::Fragment, m_XrayMaskPipeline->GetLayout(), &m_Constants, sizeof(m_Constants));
-				for (size_t mesh = 0; mesh < m_ModelRanges.size(); mesh++)
+				for (size_t mesh = 0; mesh < m_ModelViewRanges.size(); mesh++)
 				{
 					const DrawMesh& source = m_DrawMeshes[mesh];
-					const auto [first, total] = m_ModelRanges[mesh];
+					const auto [first, total] = m_ModelViewRanges[mesh];
 					const uint32_t skinned = mesh < m_ModelCharacterCounts.size() ? m_ModelCharacterCounts[mesh] : 0;
 					if (skinned > 0 && m_ModelHeroMeshes[mesh])
 						cmd.DrawIndexed(source.IndexCount, skinned, source.FirstIndex, 0, first + total - skinned);
@@ -1404,6 +1768,7 @@ namespace Game
 	void WorldRenderer::Render(Rdn::RenderGraph& graph, Rdn::RGImage target, Rdn::Extent2D display, uint32_t frameIndex, const std::array<float, 4>& clearColor)
 	{
 		FlushMeshes();
+		UpdateStreaming();
 		constexpr float MaxRenderExtent = 8192.0f;
 		const bool gi = HasGi();
 		const float guardBand = GetGuardBand();
@@ -1439,7 +1804,20 @@ namespace Game
 			std::memcpy(static_cast<uint8_t*>(m_InstanceBuffer->GetMappedPtr()) + m_InstanceBuffer->GetOffset(frameIndex), m_Packed.data(), count * sizeof(BoxInstance));
 		}
 
+		const uint32_t resolution = ShadowResolution[size_t(m_ShadowQuality)];
+		const ShadowView shadow = FitShadowView(camera, m_Lighting.SunDirection, m_FocusHeight, resolution, m_ShadowExtent);
+		const Frustum viewFrustum = MakeFrustum(camera.ViewProjection);
+		const Frustum shadowFrustum = MakeFrustum(shadow.ViewProjection);
+		const bool casting = m_ShadowQuality != ShadowQuality::Off;
+		const auto casts = [&](const ModelInstance& instance, const DrawMesh& source)
+		{
+			return casting && instance.Shading.x < ShadowSkipEmission && InFrustum(shadowFrustum, instance, source.Min, source.Max);
+		};
 		m_ModelRanges.resize(m_ModelDraws.size());
+		m_ModelViewRanges.resize(m_ModelDraws.size());
+		m_ModelCasterRanges.resize(m_ModelDraws.size());
+		m_ModelLodCounts.resize(m_ModelDraws.size());
+		const float pixelsPerUnit = std::abs(camera.Projection[1][1]) * 0.5f * float(extent.Height);
 		m_ModelCharacterCounts.assign(m_ModelDraws.size(), 0);
 		m_ModelHeroMeshes.assign(m_ModelDraws.size(), 0);
 		m_ModelShadowRanges.resize(m_ModelDraws.size());
@@ -1453,13 +1831,55 @@ namespace Game
 			const auto characters = std::stable_partition(draws.begin(), draws.end(), [](const ModelInstance& instance) { return instance.Info.x == NoPalette; });
 			m_ModelCharacterCounts[mesh] = uint32_t(draws.end() - characters);
 			m_ModelHeroMeshes[mesh] = std::any_of(characters, draws.end(), [](const ModelInstance& instance) { return (instance.Info.w & MeshHero) != 0; });
-			m_ModelRanges[mesh] = { uint32_t(m_PackedModels.size()), uint32_t(draws.size()) };
-			m_PackedModels.insert(m_PackedModels.end(), draws.begin(), draws.end());
+			const uint32_t first = uint32_t(m_PackedModels.size());
+			const uint32_t total = uint32_t(draws.size());
+			const DrawMesh& source = m_DrawMeshes[mesh];
+			const bool lods = m_Lods && source.LodCount > 0;
+			LodCounts& counts = m_ModelLodCounts[mesh];
+			counts.fill(0);
+			if (m_Culling || lods)
+			{
+				m_CullClasses.clear();
+				for (auto it = draws.begin(); it != characters; ++it)
+				{
+					const bool seen = !m_Culling || InFrustum(viewFrustum, *it, source.Min, source.Max);
+					const bool lit = m_Culling && casts(*it, source);
+					const uint32_t lod = lods && (seen || lit) ? PickLod(source, *it, camera.Eye, pixelsPerUnit) : 0;
+					m_CullClasses.push_back(uint8_t(seen ? ViewKey + lod : lit ? ShadowKey + lod : 0));
+				}
+				for (uint8_t key = 0; key < counts.size(); key++)
+					for (size_t i = 0; i < m_CullClasses.size(); i++)
+						if (m_CullClasses[i] == key)
+						{
+							m_PackedModels.push_back(draws[i]);
+							counts[key]++;
+						}
+				m_PackedModels.insert(m_PackedModels.end(), characters, draws.end());
+			}
+			else
+			{
+				m_PackedModels.insert(m_PackedModels.end(), draws.begin(), draws.end());
+				counts[ViewKey] = total - m_ModelCharacterCounts[mesh];
+			}
+			const uint32_t hidden = counts[0];
+			const uint32_t shadowOnly = std::accumulate(counts.begin() + ShadowKey, counts.begin() + ViewKey, 0u);
+			m_ModelRanges[mesh] = { first, total };
+			m_ModelViewRanges[mesh] = { first + hidden + shadowOnly, total - hidden - shadowOnly };
+			m_ModelCasterRanges[mesh] = { first + hidden, total - hidden };
 		}
 		for (size_t mesh = 0; mesh < m_ModelShadowDraws.size(); mesh++)
 		{
-			m_ModelShadowRanges[mesh] = { uint32_t(m_PackedModels.size()), uint32_t(m_ModelShadowDraws[mesh].size()) };
-			m_PackedModels.insert(m_PackedModels.end(), m_ModelShadowDraws[mesh].begin(), m_ModelShadowDraws[mesh].end());
+			const std::vector<ModelInstance>& draws = m_ModelShadowDraws[mesh];
+			const uint32_t first = uint32_t(m_PackedModels.size());
+			if (m_Culling)
+			{
+				for (const ModelInstance& instance : draws)
+					if (casts(instance, m_DrawMeshes[mesh]))
+						m_PackedModels.push_back(instance);
+			}
+			else
+				m_PackedModels.insert(m_PackedModels.end(), draws.begin(), draws.end());
+			m_ModelShadowRanges[mesh] = { first, uint32_t(m_PackedModels.size()) - first };
 		}
 		for (size_t mesh = 0; mesh < m_ModelDissolveDraws.size(); mesh++)
 		{
@@ -1475,6 +1895,31 @@ namespace Game
 		{
 			m_ModelUnderRanges[mesh] = { uint32_t(m_PackedModels.size()), uint32_t(m_ModelUnderDraws[mesh].size()) };
 			m_PackedModels.insert(m_PackedModels.end(), m_ModelUnderDraws[mesh].begin(), m_ModelUnderDraws[mesh].end());
+		}
+		if (!m_Streamed.empty())
+		{
+			const double now = StreamClock();
+			for (size_t mesh = 0; mesh < m_DrawMeshes.size(); mesh++)
+			{
+				const bool used = (mesh < m_ModelCasterRanges.size() && m_ModelCasterRanges[mesh].second > 0)
+					|| (mesh < m_ModelDissolveRanges.size() && m_ModelDissolveRanges[mesh].second > 0) || (mesh < m_ModelGlassRanges.size() && m_ModelGlassRanges[mesh].second > 0)
+					|| (mesh < m_ModelUnderRanges.size() && m_ModelUnderRanges[mesh].second > 0);
+				if (!used)
+					continue;
+				const DrawMesh& source = m_DrawMeshes[mesh];
+				if ((source.Flags & MeshSplat) != 0)
+				{
+					for (const uint32_t ids : { source.Material, source.Layer })
+					{
+						RequestMaterial(ids & 0xFFFFu, now);
+						RequestMaterial(ids >> 16, now);
+					}
+					continue;
+				}
+				RequestMaterial(source.Material, now);
+				if (source.Layer != 0)
+					RequestMaterial(source.Layer, now);
+			}
 		}
 		const uint32_t modelCount = m_ModelPipeline && m_ModelIndices ? uint32_t(m_PackedModels.size()) : 0;
 		if (m_Palettes.empty())
@@ -1567,9 +2012,9 @@ namespace Game
 						cmd.PushDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_IceSheetPipeline->GetLayout(), 0, iceWrite);
 						cmd.BindDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_IceSheetPipeline->GetLayout(), 1, { m_TextureSet->GetHandle() });
 						cmd.PushConstants(Rdn::ShaderStage::Vertex | Rdn::ShaderStage::Fragment, m_IceSheetPipeline->GetLayout(), &constants, sizeof(constants));
-						for (size_t mesh = 0; mesh < m_ModelRanges.size(); mesh++)
-							if (m_ModelRanges[mesh].second > 0 && (m_DrawMeshes[mesh].Flags & MeshIce) != 0)
-								cmd.DrawIndexed(m_DrawMeshes[mesh].IndexCount, m_ModelRanges[mesh].second, m_DrawMeshes[mesh].FirstIndex, 0, m_ModelRanges[mesh].first);
+						for (size_t mesh = 0; mesh < m_ModelViewRanges.size(); mesh++)
+							if (m_ModelViewRanges[mesh].second > 0 && (m_DrawMeshes[mesh].Flags & MeshIce) != 0)
+								cmd.DrawIndexed(m_DrawMeshes[mesh].IndexCount, m_ModelViewRanges[mesh].second, m_DrawMeshes[mesh].FirstIndex, 0, m_ModelViewRanges[mesh].first);
 					}
 					if (m_DissolvePipeline && std::any_of(m_ModelDissolveRanges.begin(), m_ModelDissolveRanges.end(), [](const auto& range) { return range.second > 0; }))
 					{
@@ -1601,8 +2046,6 @@ namespace Game
 			backDepth = image("World back depth", DepthFormat);
 			RenderBackFaces(graph, backDepth, count, modelCount, paletteCount, frameIndex);
 		}
-		const uint32_t resolution = ShadowResolution[size_t(m_ShadowQuality)];
-		const ShadowView shadow = FitShadowView(camera, m_Lighting.SunDirection, m_FocusHeight, resolution, m_ShadowExtent);
 		const Rdn::RGImage shadowMap = graph.CreateImage("Shadow map", Rdn::RGImageDesc{ .Size = { resolution, resolution, 1 }, .Format = ShadowFormat });
 		RenderShadows(graph, shadowMap, shadow, count, modelCount, paletteCount, frameIndex);
 		m_Particles->Upload(extent, frameIndex, camera);
@@ -1706,11 +2149,14 @@ namespace Game
 				cmd.BindDescriptorSets(Rdn::PipelineBindPoint::Graphics, m_ModelBackPipeline->GetLayout(), 1, { m_BackTextureSet->GetHandle() });
 				cmd.PushConstants(Rdn::ShaderStage::Vertex | Rdn::ShaderStage::Fragment, m_ModelBackPipeline->GetLayout(), &m_Constants, sizeof(m_Constants));
 				cmd.BindIndexBuffer(m_ModelIndices->GetHandle(), Rdn::IndexType::Uint32);
-				for (size_t mesh = 0; mesh < m_ModelRanges.size(); mesh++)
-					if (m_ModelRanges[mesh].second > 0 && (m_DrawMeshes[mesh].Flags & (MeshGround | MeshSplat)) == 0)
+				for (size_t mesh = 0; mesh < m_ModelViewRanges.size(); mesh++)
+					if (const auto [first, total] = m_ModelViewRanges[mesh]; total > 0 && (m_DrawMeshes[mesh].Flags & (MeshGround | MeshSplat)) == 0)
 					{
 						const DrawMesh& source = m_DrawMeshes[mesh];
-						cmd.DrawIndexed(source.IndexCount, m_ModelRanges[mesh].second, source.FirstIndex, 0, m_ModelRanges[mesh].first);
+						const uint32_t skinned = m_ModelCharacterCounts[mesh];
+						DrawLods(cmd, mesh, first, ViewKey, LodLevels);
+						if (skinned > 0)
+							cmd.DrawIndexed(source.IndexCount, skinned, source.FirstIndex, 0, first + total - skinned);
 					}
 			});
 	}
@@ -1752,7 +2198,7 @@ namespace Game
 				bool alphaTested = false;
 				const auto draw = [&](bool alpha)
 				{
-					for (const auto* ranges : { &m_ModelRanges, &m_ModelShadowRanges })
+					for (const auto* ranges : { &m_ModelCasterRanges, &m_ModelShadowRanges })
 						for (size_t mesh = 0; mesh < ranges->size(); mesh++)
 						{
 							const auto [first, instances] = (*ranges)[mesh];
@@ -1760,8 +2206,17 @@ namespace Game
 							if ((source.Flags & MeshGround) != 0)
 								continue;
 							alphaTested |= instances > 0 && source.AlphaTested;
-							if (instances > 0 && source.AlphaTested == alpha)
+							if (instances == 0 || source.AlphaTested != alpha)
+								continue;
+							if (ranges == &m_ModelShadowRanges)
+							{
 								cmd.DrawIndexed(source.IndexCount, instances, source.FirstIndex, 0, first);
+								continue;
+							}
+							const uint32_t skinned = m_ModelCharacterCounts[mesh];
+							DrawLods(cmd, mesh, first, ShadowKey, 2 * LodLevels);
+							if (skinned > 0)
+								cmd.DrawIndexed(source.IndexCount, skinned, source.FirstIndex, 0, first + instances - skinned);
 						}
 				};
 				draw(false);

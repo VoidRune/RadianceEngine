@@ -23,7 +23,7 @@
 
 namespace Game
 {
-	constexpr uint32_t ProtocolVersion = 163;
+	constexpr uint32_t ProtocolVersion = 169;
 	constexpr uint16_t DefaultPort = 27020;
 	constexpr uint32_t InputRedundancy = 4;
 	static_assert(uint8_t(AbilityId::Count) < EmoteFlag);
@@ -350,12 +350,12 @@ namespace Game
 
 	inline uint8_t PackLead(float lead)
 	{
-		return uint8_t(std::lround(std::clamp(lead / LeadStep, 0.0f, 255.0f)));
+		return uint8_t(int8_t(std::lround(std::clamp(lead / LeadStep, -128.0f, 127.0f))));
 	}
 
 	inline float UnpackLead(uint8_t packed)
 	{
-		return float(packed) * LeadStep;
+		return float(int8_t(packed)) * LeadStep;
 	}
 
 	inline uint8_t PackGuard(float left, float durability)

@@ -410,7 +410,7 @@ namespace Game
 		const float pixel = 2.0f / (std::max(std::abs(camera.Projection[1][1]), 1e-3f) * float(std::max(extent.Height, 1u)));
 		frame.Look = glm::vec4(NormalLift, RootOcclusion, pixel * MinPixels, ScreenWiden);
 		frame.Decay = glm::vec4(1.0f / RegrowSeconds, 1.0f / CoolSeconds, 1.0f / ThawSeconds, 1.0f / SpringSeconds);
-		frame.Paving = glm::vec4(m_Paving.Scale, m_Paving.Joint, m_Paving.Image ? 1.0f : 0.0f, 0.0f);
+		frame.Paving = glm::vec4(m_Paving.Scale, m_Paving.Joint, m_Paving.Image ? 1.0f : 0.0f, m_Paving.LodBias);
 		for (size_t i = 0; i < m_Pushers.size(); i++)
 			frame.Pushers[i] = m_Pushers[i].PositionRadius;
 		for (size_t i = 0; i < m_Stamps.size(); i++)

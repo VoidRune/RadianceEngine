@@ -97,6 +97,8 @@ namespace Game
 		Entity SpawnProjectileCopy(const Projectile& projectile, Vec2 position, uint32_t owner, float scale = 1.0f, uint16_t tag = 0);
 		Entity SpawnEffect(const AbilityDef& ability, const AbilityContext& context, Vec2 position, uint16_t tag);
 		Entity SpawnEffect(AbilityId ability, Vec2 position, float facing, uint32_t owner, uint16_t tag, float scale, uint8_t charge = 0);
+		uint32_t SpellPerks(AbilityId id, const AbilityContext& context) const;
+		uint8_t StrikePerks(AbilityId id, const AbilityContext& context) const;
 		Entity SpawnPendingStrike(const AbilityDef& ability, Vec2 position, int32_t damage, const AbilityContext& context);
 		Entity SpawnCardStrike(AbilityId visual, Vec2 position, float facing, float delay, float radius, float push, uint8_t perks, bool visible, const AbilityContext& context);
 		void SpawnLinger(Vec2 position, float delay, float radius, int32_t damage, Element element, uint32_t owner, Entity source, Team side, uint32_t runes, uint8_t depth, float share = LingerShare);
@@ -104,16 +106,17 @@ namespace Game
 		void NoteSpellHit(uint32_t attacker, uint8_t ability) { m_Match.NoteSpellHit(*this, attacker, ability); }
 		void AddCrust(Vec2 center, float radius) { m_Match.AddCrust(m_Level, center, radius); }
 		void RecordDamage(uint32_t victim, uint32_t attacker, int32_t amount, uint8_t ability) { m_Match.RecordDamage(victim, attacker, amount, ability); }
-		int32_t ShapeBrawlDamage(PlayerState& state, uint32_t victim, uint32_t attacker, uint8_t ability, bool unmitigated, bool chilled, int32_t amount)
+		int32_t ShapeBrawlDamage(PlayerState& state, uint32_t victim, uint32_t attacker, uint8_t ability, bool unmitigated, bool chilled, int32_t amount, int32_t& absorbed)
 		{
 			if (amount > 0 && (m_Chrono.Perks & ChronoShatter) && attacker == m_Chrono.Caster && m_Chrono.Frozen(victim))
 				amount = int32_t(std::lround(float(amount) * ChronoShatterDamage));
-			return m_Match.ShapeDamage(state, victim, attacker, ability, unmitigated, chilled, amount);
+			return m_Match.ShapeDamage(state, victim, attacker, ability, unmitigated, chilled, amount, absorbed);
 		}
 		void AfterBrawlDamage(Entity target, uint32_t victim, uint32_t attacker, uint8_t ability, int32_t dealt) { m_Match.AfterDamage(*this, target, victim, attacker, ability, dealt); }
 		void NoteBlow(uint32_t victim, uint32_t attacker, uint8_t ability, uint32_t returned) { m_Match.NoteBlow(victim, attacker, ability, returned); }
 		void NoteFling(uint32_t victim, uint32_t attacker, uint8_t ability) { m_Match.NoteFling(*this, victim, attacker, ability); }
 		CardMask GetCards(uint32_t playerId) const { return IsShardfall() ? m_Run.GetCards(playerId) : m_Match.GetCards(playerId); }
+		Vec2 GetCursor(uint32_t playerId) const { return playerId < MaxPlayers ? m_Cursors[playerId] : Vec2{}; }
 		Entity SpawnAshling(const Ashling& ashling, Vec2 position, float facing, int32_t health, float size);
 		Entity SpawnLoot(LootKind kind, Vec2 position);
 		bool ApplyLoot(Entity player, const Loot& loot);
@@ -235,11 +238,15 @@ namespace Game
 		Random& GetRandom() { return m_Random; }
 		uint32_t GetTick() const { return m_Tick; }
 		const ChronoStatus& GetChrono() const { return m_Chrono; }
+		float HorizonScale(Vec2 point, uint32_t subject) const;
 		bool IsChronoResting() const { return m_ChronoRest > 0.0f; }		bool StartChrono(Entity caster, uint32_t playerId);
 
 	private:
 		uint32_t AllocateNetId() { return m_NextNetId++; }
-		void CollectBodies(Vec2 around, std::vector<BodyCircle>& bodies);
+		void CollectBodies(Vec2 around, std::vector<BodyCircle>& bodies, uint32_t mover = NoPlayer);
+		void CollectFences(std::vector<BodyCircle>& walls, uint32_t mover);
+		void ApplyCardActions(Entity player, PlayerController& controller, Vec2 position, const PlayerActions& actions);
+		void RefreshHorizons();
 		void UpdateHub(float dt);
 		void UpdateDummies(float dt);
 		void UpdateBalloon(float dt);
@@ -296,6 +303,7 @@ namespace Game
 		};
 		std::vector<BloomSeed> m_Blooms;
 		std::array<Vec2, MaxPlayers> m_Cursors{};
+		std::array<bool, MaxPlayers> m_Warded{};
 		struct DelayedCast
 		{
 			Entity Caster;
@@ -322,6 +330,13 @@ namespace Game
 		uint32_t m_LiveShots = 0;
 		ChronoStatus m_Chrono;
 		float m_ChronoRest = 0.0f;
+		struct HorizonField
+		{
+			Vec2 Center;
+			float Radius = 0.0f;
+			uint32_t Holder = NoPlayer;
+		};
+		std::vector<HorizonField> m_Horizons;
 		uint32_t m_Tick = 0;
 		uint32_t m_NextNetId = 1;
 	};

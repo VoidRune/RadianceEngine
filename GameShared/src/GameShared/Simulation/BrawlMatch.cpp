@@ -256,6 +256,9 @@ namespace Game
 			brawler.IgniteLeft = 0.0f;
 			brawler.IgniteBank = 0.0f;
 			brawler.IgniteBy = NoPlayer;
+			brawler.BleedLeft = 0.0f;
+			brawler.BleedBank = 0.0f;
+			brawler.BleedBy = NoPlayer;
 			brawler.MarkTime = 0.0f;
 			brawler.MarkedBy = NoPlayer;
 			brawler.HurtAge = 0.0f;
@@ -323,6 +326,8 @@ namespace Game
 			brawler.Afterburn = 0.0f;
 			brawler.IgniteLeft = 0.0f;
 			brawler.IgniteBank = 0.0f;
+			brawler.BleedLeft = 0.0f;
+			brawler.BleedBank = 0.0f;
 			brawler.MarkTime = 0.0f;
 		}
 		world.Emit({ WorldEventType::RoundEnded, winner, m_Brawl.Round });
@@ -642,7 +647,7 @@ namespace Game
 		std::vector<CardId> aspects;
 		for (const CardDef& card : Cards)
 		{
-			if (!CardFitsLoadout(loadout, card.Id))
+			if (!CardFitsLoadout(loadout, card.Id) || ((card.Modes & TeamsOnly) != 0 && !IsTeamBrawl()))
 				continue;
 			if (card.Kind == CardKind::Aspect)
 				aspects.push_back(card.Id);
@@ -942,7 +947,7 @@ namespace Game
 		return CardCastScale(m_Brawlers[playerId].Loadout.Cards, healthFraction, manaBefore, maxMana, overloaded, weave);
 	}
 
-	int32_t MatchDirector::ShapeDamage(PlayerState& state, uint32_t victim, uint32_t attacker, uint8_t ability, bool unmitigated, bool chilled, int32_t amount)
+	int32_t MatchDirector::ShapeDamage(PlayerState& state, uint32_t victim, uint32_t attacker, uint8_t ability, bool unmitigated, bool chilled, int32_t amount, int32_t& absorbed)
 	{
 		if (!IsBrawl() || victim >= MaxPlayers || amount <= 0)
 			return amount;
@@ -972,10 +977,14 @@ namespace Game
 		int32_t result = std::max(1, int32_t(std::lround(scaled)));
 		if (HasCard(target.Loadout.Cards, CardId::MindOverMatter))
 		{
-			state.ManaStall = MindOverMatterStall;
 			const int32_t share = int32_t(std::lround(float(result) * MindOverMatterShare));
-			const int32_t absorbed = std::min(share, int32_t(std::floor(state.Mana / MindOverMatterRatio)));
+			absorbed = std::max(std::min({ share, int32_t(std::floor(state.Mana / MindOverMatterRatio)), int32_t((MindOverMatterCap - state.Resolve) / MindOverMatterRatio) }), 0);
 			state.Mana = std::max(state.Mana - float(absorbed) * MindOverMatterRatio, 0.0f);
+			if (absorbed > 0)
+			{
+				state.Resolve = std::min(state.Resolve + float(absorbed) * MindOverMatterRatio, MindOverMatterCap);
+				state.ResolveHold = MindOverMatterHold;
+			}
 			result -= absorbed;
 		}
 		if (target.BloodShield > 0)
@@ -1049,9 +1058,13 @@ namespace Game
 			if (controller && health && controller->State.Alive && heal > 0)
 				health->Current = std::min(health->Max, health->Current + heal);
 		}
-		if (attacker < MaxPlayers && attacker != victim && dealt > 0 && source != AbilityId::Ignite && source != AbilityId::Count)
+		if (attacker < MaxPlayers && attacker != victim && dealt > 0 && source != AbilityId::Ignite && source != AbilityId::Count && AbilityId(ability) != AbilityId::BladeBleed)
 		{
 			const CardMask cards = m_Brawlers[attacker].Loadout.Cards;
+			if (AbilityId(ability) == AbilityId::EmberFlare && HasCard(cards, CardId::Wildfire))
+				Ignite(victim, attacker, WildfireDamage, WildfireSeconds);
+			if (AbilityId(ability) == AbilityId::ObsidianBlades && HasCard(cards, CardId::BleedingEdge))
+				Bleed(victim, attacker, BleedDamage, BleedSeconds);
 			const Entity caster = world.FindPlayer(attacker);
 			PlayerController* controller = entities.TryGet<PlayerController>(caster);
 			Health* health = entities.TryGet<Health>(caster);
@@ -1083,8 +1096,6 @@ namespace Game
 		PlayerController* hurt = entities.TryGet<PlayerController>(target);
 		if (!hurt)
 			return;
-		if (HasCard(brawler.Loadout.Cards, CardId::ManaSingularity))
-			hurt->State.Mana = std::max(hurt->State.Mana - float(dealt) * ManaSingularityDrain, 0.0f);
 		if (HasCard(brawler.Loadout.Cards, CardId::BloodPact) && hurt->State.Alive)
 			hurt->State.Mana = std::min(hurt->Traits.MaxMana, hurt->State.Mana + float(dealt) * BloodPactMana);
 	}
@@ -1099,6 +1110,16 @@ namespace Game
 		brawler.IgniteBy = attacker;
 	}
 
+	void MatchDirector::Bleed(uint32_t victim, uint32_t attacker, float damage, float seconds)
+	{
+		if (victim >= MaxPlayers || attacker == victim)
+			return;
+		Brawler& brawler = m_Brawlers[victim];
+		brawler.BleedRate = (brawler.BleedLeft > 0.0f ? brawler.BleedRate : 0.0f) + damage / std::max(seconds, 0.1f);
+		brawler.BleedLeft += damage;
+		brawler.BleedBy = attacker;
+	}
+
 	void MatchDirector::NoteDeath(uint32_t victim)
 	{
 		if (!IsBrawl() || victim >= MaxPlayers || m_Brawl.Phase != BrawlPhase::Fight)
@@ -1107,6 +1128,9 @@ namespace Game
 		brawler.IgniteLeft = 0.0f;
 		brawler.IgniteBank = 0.0f;
 		brawler.IgniteBy = NoPlayer;
+		brawler.BleedLeft = 0.0f;
+		brawler.BleedBank = 0.0f;
+		brawler.BleedBy = NoPlayer;
 		brawler.MarkTime = 0.0f;
 		brawler.MarkedBy = NoPlayer;
 		brawler.WardUp = false;
@@ -1121,6 +1145,9 @@ namespace Game
 		for (Brawler& brawler : m_Brawlers)
 		{
 			brawler.MarkTime = std::max(brawler.MarkTime - dt, 0.0f);
+			const float bleed = std::min(brawler.BleedLeft, brawler.BleedRate * dt);
+			brawler.BleedLeft -= bleed;
+			brawler.BleedBank += bleed;
 			if (brawler.IgniteLeft <= 0.0f)
 				continue;
 			const float burn = std::min(brawler.IgniteLeft, brawler.IgniteRate * dt);
@@ -1136,6 +1163,7 @@ namespace Game
 				Entity Handle;
 				uint32_t By = NoPlayer;
 				int32_t Damage = 0;
+				bool Bleeds = false;
 			};
 			std::vector<Tick> ticks;
 			entities.Each<PlayerController>([&](Entity entity, PlayerController& controller)
@@ -1143,6 +1171,11 @@ namespace Game
 				if (controller.PlayerId >= MaxPlayers || !controller.State.Alive)
 					return;
 				Brawler& brawler = m_Brawlers[controller.PlayerId];
+				if (const int32_t cut = int32_t(brawler.BleedBank); cut > 0)
+				{
+					brawler.BleedBank -= float(cut);
+					ticks.push_back({ entity, brawler.BleedBy, cut, true });
+				}
 				const int32_t damage = int32_t(brawler.IgniteBank);
 				if (damage <= 0)
 					return;
@@ -1150,7 +1183,7 @@ namespace Game
 				ticks.push_back({ entity, brawler.IgniteBy, damage });
 			});
 			for (const Tick& tick : ticks)
-				ApplyDamage(world, tick.Handle, { .Amount = tick.Damage, .Attacker = tick.By, .Damages = Element::Fire, .Ability = uint8_t(AbilityId::Ignite) });
+				ApplyDamage(world, tick.Handle, { .Amount = tick.Damage, .Attacker = tick.By, .Damages = tick.Bleeds ? Element::Physical : Element::Fire, .Ability = uint8_t(tick.Bleeds ? AbilityId::BladeBleed : AbilityId::Ignite) });
 		}
 		entities.Each<PlayerController>([&](Entity entity, PlayerController& controller)
 		{

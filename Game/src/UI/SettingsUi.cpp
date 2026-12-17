@@ -22,12 +22,14 @@ namespace Game
 		constexpr const char* GiOptions[] = { "Off", "Low", "Medium", "High" };
 		constexpr const char* AntiAliasingOptions[] = { "Off", "SMAA", "SSAA 1.5x", "SSAA 2x" };
 		constexpr const char* GrassOptions[] = { "Off", "Low", "High" };
+		constexpr const char* TextureOptions[] = { "Low", "Medium", "High", "Ultra" };
 		constexpr const char* DisplayModeOptions[] = { "Windowed", "Borderless", "Fullscreen" };
 		constexpr const char* UiScaleOptions[] = { "80%", "90%", "100%", "110%", "120%" };
 		constexpr uint32_t UiScaleValues[] = { 80, 90, 100, 110, 120 };
 		constexpr const char* TabNames[] = { "Display", "Graphics", "Sound", "Controls" };
 		static_assert(std::size(ShadowOptions) == size_t(ShadowQuality::Count) && std::size(GiOptions) == size_t(GiQuality::Count) && std::size(AntiAliasingOptions) == size_t(AntiAliasing::Count));
 		static_assert(std::size(GrassOptions) == size_t(GrassQuality::Count) && std::size(UiScaleOptions) == std::size(UiScaleValues));
+		static_assert(std::size(TextureOptions) == size_t(TextureQuality::Count));
 		constexpr float LabelWidth = 170.0f;
 		constexpr float BlackHidden = 0.012f;
 		constexpr float BlackBarely = 0.035f;
@@ -281,6 +283,20 @@ namespace Game
 				settings.Grass = GrassQuality(grass);
 				visuals = true;
 			}
+			int textures = int(settings.Textures);
+			UiRect textureRow = rows.Row("Textures");
+			if (const uint64_t bytes = app.GetTextureBytes(settings.Textures); bytes > 0)
+			{
+				const std::string memory = bytes >= (1ull << 30) ? std::format("{:.1f} GB", double(bytes) / double(1ull << 30)) : std::format("{} MB", bytes >> 20);
+				draw.TextAligned(UiRect{ textureRow.X - 100.0f, textureRow.Y, 88.0f, textureRow.H }, memory, Theme::Body(13.5f, Theme::Faint), { 1.0f, 0.5f });
+			}
+			if (ui.Choice(Ui::MakeId("settings.textures"), textureRow.CutLeft(230.0f), textures, TextureOptions))
+			{
+				settings.Textures = TextureQuality(textures);
+				visuals = true;
+			}
+			if (settings.Textures != app.GetLoadedTextures())
+				draw.TextAligned(textureRow.Shrink(12.0f, 0.0f), "After a restart", Theme::Body(13.5f, Theme::Warning), { 0.0f, 0.5f });
 			int aa = int(settings.Aa);
 			UiRect aaRow = rows.Row("Anti-aliasing");
 			costHint(aaRow, cost.Aa);

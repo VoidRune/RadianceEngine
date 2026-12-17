@@ -31,7 +31,7 @@ namespace Game
 
 	LaunchOptions ParseLaunchOptions(int argc, char** argv)
 	{
-		constexpr std::string_view usage = "usage: Game [--host [port]] [--join address[:port]] [--name name] [--new-character] [--no-save] [--data-dir folder] [--export-props] [--shardfall] [--run-minute 0..12] [--run-level 1..30] [--spawns 0..300] [--shards 25..500] [--only quartz|jade|sapphire|ruby|amethyst|prismatic|duelist|archer|mage|brute|moth|wisp|obelisk] [--tutorial [1..6]] [--master veyra] [--master-layer 0..6] [--arena hollow|quarry|terrace|shore|gorge|blackice] [--endless] [--run-seed n] [--affix hasted|warded|splitting|volatile|vampiric|reflective|random] [--immortal] [--runes] [--path-points 0..10] [--brawl [rounds]] [--brawl-map caldera|lake|ruins|peak|random] [--bots 0..11] [--bot-skill easy|normal|hard] [--teams 2..4] [--health 25..500] [--mana 25..500] [--damage 25..300] [--cast-speed 50..300] [--cooldown-speed 50..300] [--move-speed 50..200] [--mana-regen 0..300] [--knockback 25..300] [--random-spells] [--no-apex] [--apex-draft] [--no-crumble] [--no-winner-card] [--spectate] [--volume 0..1] [--music-volume 0..1] [--effects-volume 0..1] [--mute] [--lag ms] [--loss percent] [--no-validation] [--no-shader-cache] [--splash] [--no-splash] [--capture-audio file.wav] [--log-audio] [--debug-view lit|albedo|normal|roughness|metallic|occlusion|emission|sun|ambient|shadow|irradiance|gisource|translucency] [--tonemap softclip|neutral|agx|aces|linear] [--shadows off|low|high] [--grass off|low|high] [--gi off|low|medium|high] [--vsync on|off] [--latency off|auto|1|2] [--frame-cap 30..240] [--render-scale 50..100] [--aa off|smaa|ssaa1.5|ssaa2] [--screen-shake 0..100] [--performance] [--exposure x] [--no-grading] [--lighting-test] [--profile-gpu] [--menu-page 0..4] [--menu-hover 0..3] [--menu-palette gold|ruby|emerald|sapphire] [--menu-event shape|even|cube|tesseract|snowflake|galaxy|phyllotaxis|icosahedron|knot|orbits|spirograph|topo|pyramids|mountains|vortex|mandelbulb|spire|lattice|frame|armillary|helix|twist|gate|hypercube|trefoil|flake] [--leviathan] [--no-distortion] [--no-trails] [--no-sun] [--no-translucency] [--no-point-lights] [--no-refraction] [--distortion-stage all|shockwaves] [--grass-stage] [--fire-stage [blast|comet|spike|linger|spear|orb|ice]] [--emote wave|salute|laugh|shrug|victory|sit] [--sword-stage] [--basic ember|sword|ice|dark] [--basic-stage] [--rift-stage [path|brawl]] [--shade-stage [unseen]] [--gate-stage] [--open-panel offers|grimoire] [--ashling-stage [far|pose]] [--chrono-stage [card]] [--stage-time seconds] [--shot-camera ex,ey,ez,fx,fy,fz] [--shot-relative] [--art-stage] [--no-steam]";
+		constexpr std::string_view usage = "usage: Game [--host [port]] [--join address[:port]] [--name name] [--new-character] [--no-save] [--data-dir folder] [--export-props] [--shardfall] [--run-minute 0..12] [--run-level 1..30] [--spawns 0..300] [--shards 25..500] [--only quartz|jade|sapphire|ruby|amethyst|prismatic|duelist|archer|mage|brute|moth|wisp|obelisk] [--tutorial [1..6]] [--master veyra] [--master-layer 0..6] [--arena hollow|quarry|terrace|shore|gorge|blackice] [--endless] [--run-seed n] [--affix hasted|warded|splitting|volatile|vampiric|reflective|random] [--immortal] [--runes] [--path-points 0..10] [--brawl [rounds]] [--brawl-map caldera|lake|ruins|peak|random] [--bots 0..11] [--bot-skill easy|normal|hard] [--teams 2..4] [--health 25..500] [--mana 25..500] [--damage 25..300] [--cast-speed 50..300] [--cooldown-speed 50..300] [--move-speed 50..200] [--mana-regen 0..300] [--knockback 25..300] [--random-spells] [--no-apex] [--apex-draft] [--no-crumble] [--no-winner-card] [--spectate] [--volume 0..1] [--music-volume 0..1] [--effects-volume 0..1] [--mute] [--lag ms] [--loss percent] [--no-validation] [--no-shader-cache] [--splash] [--no-splash] [--capture-audio file.wav] [--log-audio] [--debug-view lit|albedo|normal|roughness|metallic|occlusion|emission|sun|ambient|shadow|irradiance|gisource|translucency] [--tonemap softclip|neutral|agx|aces|linear] [--shadows off|low|high] [--grass off|low|high] [--textures low|medium|high|ultra] [--texture-budget MB] [--gi off|low|medium|high] [--vsync on|off] [--latency off|auto|1|2] [--frame-cap 30..240] [--render-scale 50..100] [--aa off|smaa|ssaa1.5|ssaa2] [--screen-shake 0..100] [--performance] [--exposure x] [--no-grading] [--lighting-test] [--profile-gpu] [--menu-page 0..4] [--menu-hover 0..3] [--menu-palette gold|ruby|emerald|sapphire] [--menu-event shape|even|cube|tesseract|snowflake|galaxy|phyllotaxis|icosahedron|knot|orbits|spirograph|topo|pyramids|mountains|vortex|mandelbulb|spire|lattice|frame|armillary|helix|twist|gate|hypercube|trefoil|flake] [--leviathan] [--no-distortion] [--no-trails] [--no-sun] [--no-translucency] [--no-point-lights] [--no-culling] [--no-lods] [--no-refraction] [--distortion-stage all|shockwaves] [--grass-stage] [--fire-stage [blast|comet|spike|linger|spear|orb|ice]] [--emote wave|salute|laugh|shrug|victory|sit] [--sword-stage] [--basic ember|sword|ice|dark] [--basic-stage] [--rift-stage [path|brawl]] [--shade-stage [unseen]] [--gate-stage] [--open-panel offers|grimoire] [--ashling-stage [far|pose]] [--chrono-stage [card]] [--stage-time seconds] [--shot-camera ex,ey,ez,fx,fy,fz] [--shot-relative] [--art-stage] [--no-steam]";
 		LaunchOptions options;
 		for (int i = 1; i < argc; i++)
 		{
@@ -226,7 +226,7 @@ namespace Game
 			else if (argument == "--master-layer" && hasValue)
 			{
 				uint32_t layer = 0;
-				valid = ParseNumber(value, layer) && layer < MapLayers;
+				valid = ParseNumber(value, layer) && layer < MaxMapLayers;
 				if (valid)
 					options.Run.StartMinute = uint8_t(layer);
 				i++;
@@ -369,6 +369,12 @@ namespace Game
 				options.MenuPolish = value != "off";
 				i++;
 			}
+			else if (argument == "--menu-lite" && hasValue)
+			{
+				valid = value == "on" || value == "off";
+				options.MenuLite = value != "off";
+				i++;
+			}
 			else if (argument == "--menu-grains" && hasValue)
 			{
 				valid = ParseNumber(value, options.MenuGrains) && options.MenuGrains >= 256 && options.MenuGrains <= 1024;
@@ -422,6 +428,14 @@ namespace Game
 					options.Grass = uint8_t(it - std::begin(GrassQualityNames));
 				i++;
 			}
+			else if (argument == "--textures" && hasValue)
+			{
+				const auto it = std::find_if(std::begin(TextureQualityNames), std::end(TextureQualityNames), [&](const char* name) { return SameText(name, value); });
+				valid = it != std::end(TextureQualityNames);
+				if (valid)
+					options.Textures = uint8_t(it - std::begin(TextureQualityNames));
+				i++;
+			}
 			else if (argument == "--gi" && hasValue)
 			{
 				const auto it = std::find_if(std::begin(GiQualityNames), std::end(GiQualityNames), [&](const char* name) { return SameText(name, value); });
@@ -444,6 +458,14 @@ namespace Game
 				valid = it != std::end(latencyNames);
 				if (valid)
 					options.Latency = uint8_t(it - std::begin(latencyNames));
+				i++;
+			}
+			else if (argument == "--texture-budget" && hasValue)
+			{
+				uint32_t megabytes = 0;
+				valid = ParseNumber(value, megabytes) && megabytes >= 64 && megabytes <= 65536;
+				if (valid)
+					options.TextureBudget = uint64_t(megabytes) << 20;
 				i++;
 			}
 			else if (argument == "--frame-cap" && hasValue)
@@ -502,6 +524,10 @@ namespace Game
 				options.Translucency = false;
 			else if (argument == "--no-point-lights")
 				options.PointLights = false;
+			else if (argument == "--no-lods")
+				options.Lods = false;
+			else if (argument == "--no-culling")
+				options.Culling = false;
 			else if (argument == "--no-refraction")
 				options.Refraction = false;
 			else if (argument == "--distortion-stage" && hasValue)
@@ -560,6 +586,8 @@ namespace Game
 					i++;
 				}
 			}
+			else if (argument == "--apex-stage")
+				options.ApexStage = true;
 			else if (argument == "--ashling-stage")
 			{
 				options.AshlingStage = 1;

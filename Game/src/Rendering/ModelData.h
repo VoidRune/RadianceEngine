@@ -36,6 +36,18 @@ namespace Game
 		Count,
 	};
 
+	enum class TextureQuality : uint8_t
+	{
+		Low,
+		Medium,
+		High,
+		Ultra,
+		Count,
+	};
+
+	inline constexpr const char* TextureQualityNames[] = { "low", "medium", "high", "ultra" };
+	inline constexpr uint32_t TextureQualitySizes[] = { 512, 1024, 2048, 16384 };
+
 	struct ModelTexture
 	{
 		std::string Name;
@@ -45,7 +57,24 @@ namespace Game
 		TextureFormat Format = TextureFormat::Rgba8;
 		bool Nearest = false;
 		bool Repeat = false;
+		uint32_t TailMip = 0;
+		uint64_t HeadOffset = 0;
+		uint64_t HeadSize = 0;
+		std::string Source;
 		std::vector<uint8_t> Pixels;
+
+		bool Streamed() const { return !Source.empty(); }
+	};
+
+	inline constexpr uint32_t TextureTailSize = 128;
+
+	inline constexpr uint32_t MaxMeshLods = 3;
+
+	struct MeshLod
+	{
+		uint32_t FirstIndex = 0;
+		uint32_t IndexCount = 0;
+		float Error = 0.0f;
 	};
 
 	struct ModelMesh
@@ -53,6 +82,8 @@ namespace Game
 		std::string Name;
 		uint32_t FirstIndex = 0;
 		uint32_t IndexCount = 0;
+		std::array<MeshLod, MaxMeshLods> Lods{};
+		uint32_t LodCount = 0;
 		uint32_t Texture = NoTexture;
 		uint32_t Surface = NoTexture;
 		uint32_t Normal = NoTexture;
@@ -139,7 +170,8 @@ namespace Game
 
 	uint64_t TextureByteSize(TextureFormat format, uint32_t width, uint32_t height, uint32_t mips);
 	bool SaveModelLibrary(const char* path, const ModelLibraryData& data, int compressionLevel);
-	bool LoadModelLibrary(const char* path, ModelLibraryData& data);
+	bool LoadModelLibrary(const char* path, ModelLibraryData& data, bool streamHeads = false);
+	bool ReadTextureHead(const ModelTexture& texture, std::vector<uint8_t>& head);
 	bool ReadModelLibraryHash(const char* path, uint64_t& hash);
 	void AppendModelLibrary(ModelLibraryData& target, ModelLibraryData&& pack);
 }

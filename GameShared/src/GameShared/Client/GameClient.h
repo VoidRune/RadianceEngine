@@ -194,6 +194,7 @@ namespace Game
 		void PredictTick(PlayerInput input);
 		void CollectBodies(uint32_t ticksAhead, std::vector<BodyCircle>& bodies) const;
 		void AddRivalBodies(const PlayerState& state, std::vector<BodyCircle>& bodies) const;
+		float HorizonScale(Vec2 point) const;
 		void CollectWalls(std::vector<BodyCircle>& walls) const;
 		ArenaState ArenaFor(uint32_t ticksAhead) const;
 		void PredictAbility(const SkillTraits& skill, uint32_t slot, uint16_t tag, const PlayerActions& actions, const PlayerTraits& traits);

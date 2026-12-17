@@ -111,6 +111,7 @@ namespace Game
 		if (m_Chrono.Active() && m_Settings.Mode == GameMode::Brawl && m_Match.GetBrawl().Phase != BrawlPhase::Fight)
 			m_Chrono = {};
 		const float flow = dt * m_Chrono.WorldScale();
+		RefreshHorizons();
 		MarkTargetsMoved();
 		UpdateNavigation(dt);
 		UpdateRespawns(*this, flow);
@@ -149,6 +150,7 @@ namespace Game
 		if (const ArenaState arena = GetArena(); arena.Field)
 			SinkFallenProps(m_Level, *arena.Field, arena.Clock);
 		FlushDestroyed();
+		RefreshHorizons();
 		if (IsShardfall())
 			if (const std::optional<ArenaChange> arena = m_Run.TakeArenaChange())
 				ChangeArena(arena->Map, arena->Seed);
@@ -200,11 +202,11 @@ namespace Game
 		PlayerController* controller = m_Entities.TryGet<PlayerController>(player);
 		if (!transform || !controller || IsPaused())
 			return {};
-		const float chrono = m_Chrono.ScaleFor(controller->PlayerId);
+		const float chrono = m_Chrono.ScaleFor(controller->PlayerId) * HorizonScale(transform->Position, controller->PlayerId);
 		if (chrono <= 0.0f)
 			return {};
 		const PlayerTraits& traits = controller->Traits;
-		CollectBodies(transform->Position, m_Bodies);
+		CollectBodies(transform->Position, m_Bodies, controller->PlayerId);
 		if (InSwordCombo(controller->State, traits))
 			m_Entities.Each<PlayerController>([&](Entity other, PlayerController& rival)
 			{
@@ -241,6 +243,7 @@ namespace Game
 			m_Match.NoteCast(controller->PlayerId);
 		if (actions.Command != 0)
 			CommandAshlings(*this, controller->PlayerId, actions.CommandPoint);
+		ApplyCardActions(player, *controller, transform->Position, actions);
 		const bool erupts = actions.Recast != 0 && actions.RecastAbility == AbilityId::GlacialNova;
 		const bool barrage = actions.Barraged != 0;
 		if (actions.Released == 0 && actions.FollowUps == 0 && !erupts && !barrage)
@@ -281,7 +284,7 @@ namespace Game
 			eruption.PvpScale = skill.PvpScale;
 			if (IsShardfall())
 				eruption.Runes = SlotRunes(m_Run.GetLoadout(controller->PlayerId), slot);
-			EruptFrostNova(*this, actions.RecastPoint, eruption);
+			EruptFrostNova(*this, actions.RecastPoint, eruption, IsNovaBrittle(actions.RecastAge));
 		}
 		for (uint32_t slot = 0; slot < AbilitySlots && barrage; slot++)
 		{
@@ -317,6 +320,8 @@ namespace Game
 				continue;
 			}
 			context.DamageScale = skill.DamageScale * CastScale(controller->PlayerId, healthFraction, actions.ManaBefore, traits.MaxMana, (actions.Overloaded & (1u << slot)) != 0, float(actions.Weave));
+			if (!followUp && (actions.Resolved & (1u << slot)))
+				context.DamageScale *= 1.0f + MindOverMatterDamage * actions.Resolve;
 			context.AreaScale = traits.AreaScale * skill.AreaScale;
 			context.PushScale = skill.PushScale;
 			context.ExtraProjectiles = uint8_t(traits.ExtraProjectiles + skill.ExtraProjectiles);
@@ -327,6 +332,11 @@ namespace Game
 			context.PvpScale = skill.PvpScale;
 			context.RangeScale = skill.RangeScale;
 			context.Charge = IsCharged(skill) ? actions.Charge : 0.0f;
+			context.Overheat = skill.Ability == AbilityId::PurpleFireball ? actions.Overheat : 0.0f;
+			if ((actions.Ambushed & (1u << slot)) != 0)
+				context.DamageScale *= AmbushScale;
+			if (cast == AbilityId::EmberFlare && HasCard(context.Cards, CardId::RapidFire))
+				context.PushScale *= RapidFirePush;
 			const bool guard = ability.Kind == AbilityKind::Shield;
 			context.CritChance = traits.CritChance;
 			ArcanaSurge surge = ArcanaSurge::None;
@@ -375,6 +385,30 @@ namespace Game
 		perks |= HasCard(cards, CardId::Shatterpoint) ? uint8_t(ChronoShatter) : uint8_t(0);
 		m_Chrono = { 0.0f, playerId, perks };
 		return true;
+	}
+
+	void World::RefreshHorizons()
+	{
+		m_Horizons.clear();
+		if (!IsPvp() || !m_Match.IsFighting())
+			return;
+		m_Entities.Each<PlayerController>([&](Entity player, PlayerController& controller)
+		{
+			const Transform* place = m_Entities.TryGet<Transform>(player);
+			if (place && controller.State.Alive && !controller.State.IsFalling() && HasCard(controller.Traits.Cards, CardId::EventHorizon))
+				m_Horizons.push_back({ place->Position, UnpackHorizon(PackHorizon(controller.State.Mana)), controller.PlayerId });
+		});
+	}
+
+	float World::HorizonScale(Vec2 point, uint32_t subject) const
+	{
+		float scale = 1.0f;
+		if (subject == NoPlayer)
+			return scale;
+		for (const HorizonField& field : m_Horizons)
+			if (AreRivals(field.Holder, subject))
+				scale = std::min(scale, HorizonTimeScale(Length(point - field.Center), field.Radius));
+		return scale;
 	}
 
 	void World::CastCopies(AbilityId id, const AbilityContext& context)
@@ -529,7 +563,7 @@ namespace Game
 		}
 	}
 
-	void World::CollectBodies(Vec2 around, std::vector<BodyCircle>& bodies)
+	void World::CollectBodies(Vec2 around, std::vector<BodyCircle>& bodies, uint32_t mover)
 	{
 		bodies.clear();
 		m_Entities.Each<Enemy>([&](Entity entity, Enemy& enemy)
@@ -545,9 +579,91 @@ namespace Game
 		});
 		std::vector<BodyCircle> walls;
 		CollectWalls(walls);
+		if (mover != NoPlayer)
+			CollectFences(walls, mover);
 		for (const BodyCircle& wall : walls)
 			if (LengthSquared(NearestOnBody(wall, around) - around) < BodyCollectRange * BodyCollectRange)
 				bodies.push_back(wall);
+	}
+
+	void World::CollectFences(std::vector<BodyCircle>& walls, uint32_t mover)
+	{
+		const float prison = GetAbility(AbilityId::GlacialEruption).Reach;
+		m_Entities.Each<Effect>([&](Entity entity, Effect&)
+		{
+			const Replicated* replicated = m_Entities.TryGet<Replicated>(entity);
+			const Transform* transform = m_Entities.TryGet<Transform>(entity);
+			if (!replicated || !transform || replicated->Owner == mover || !AreRivals(replicated->Owner, mover))
+				return;
+			if (replicated->Variant == uint8_t(AbilityId::IcePrison))
+				PrisonRing(transform->Position, prison * float(replicated->Scale) / 16.0f, walls);
+			else if (const RiftWave* wave = m_Entities.TryGet<RiftWave>(entity); wave && HasCard(GetCards(replicated->Owner), CardId::GlacialWall))
+				RiftWall(wave->Shape, replicated->Charge, wave->Front, walls);
+		});
+	}
+
+	void World::ApplyCardActions(Entity player, PlayerController& controller, Vec2 position, const PlayerActions& actions)
+	{
+		const uint32_t id = controller.PlayerId;
+		const CardMask cards = GetCards(id);
+		const PlayerTraits& traits = controller.Traits;
+		const auto cast = [&](AbilityId spell, AbilityId ability, Vec2 origin, Vec2 direction)
+		{
+			AbilityContext context;
+			context.Origin = origin;
+			context.Direction = direction;
+			context.Target = origin;
+			context.Owner = id;
+			context.Source = player;
+			context.Cards = cards;
+			context.Departure = origin;
+			for (uint32_t slot = 0; slot < AbilitySlots; slot++)
+				if (traits.Skills[slot].Ability == spell)
+				{
+					context.DamageScale = traits.Skills[slot].DamageScale;
+					context.PushScale = traits.Skills[slot].PushScale;
+					context.PvpScale = traits.Skills[slot].PvpScale;
+				}
+			ExecuteAbility(*this, ability, context);
+		};
+		if (actions.Reformed && HasCard(cards, CardId::UmbralBurst))
+			cast(AbilityId::Warp, AbilityId::WarpWake, position, actions.Direction);
+		if (actions.Recalled)
+		{
+			SpawnEffect(AbilityId::Warp, actions.RecallFrom, AngleOf(position - actions.RecallFrom), id, 0, 1.0f);
+			SpawnEffect(AbilityId::Warp, position, AngleOf(actions.RecallFrom - position), id, 0, 1.0f);
+		}
+		if (actions.Bashed)
+			cast(AbilityId::HexShield, AbilityId::HexBash, position, actions.Direction);
+		if (actions.Recast != 0 && actions.RecastAbility == AbilityId::PurpleFireball)
+			DetonateFireballs(*this, id);
+		if (actions.Recast != 0 && actions.RecastAbility == AbilityId::ObsidianBlades)
+			RecallBlades(*this, id);
+		for (uint32_t slot = 0; slot < AbilitySlots; slot++)
+			if (actions.HasReleased(slot) && traits.Skills[slot].Ability == AbilityId::DiamondWard && HasCard(cards, CardId::SharedFacets))
+				m_Entities.Each<PlayerController>([&](Entity other, PlayerController& mate)
+				{
+					const Transform* place = m_Entities.TryGet<Transform>(other);
+					if (other == player || !place || !mate.State.Alive || AreRivals(id, mate.PlayerId) || LengthSquared(place->Position - position) > SharedFacetsReach * SharedFacetsReach)
+						return;
+					mate.State.Ward = GetAbility(AbilityId::DiamondWard).Ward;
+					mate.State.WardLeft = WardDurability(traits) * SharedFacetsShare;
+					mate.State.WardShatter = 0.0f;
+				});
+		if (controller.State.IsShaded() && HasCard(cards, CardId::Nightfall))
+			m_Entities.Each<PlayerController>([&](Entity other, PlayerController& rival)
+			{
+				const Transform* place = m_Entities.TryGet<Transform>(other);
+				const float reach = NightfallReach + PlayerRadius;
+				if (other != player && place && rival.State.Alive && AreRivals(id, rival.PlayerId) && LengthSquared(place->Position - position) <= reach * reach)
+					rival.State.Hush = std::max(rival.State.Hush, NightfallSeconds);
+			});
+		if (id >= MaxPlayers)
+			return;
+		const bool warded = IsWarded(controller.State);
+		if (m_Warded[id] && !warded && HasCard(cards, CardId::Shatterburst))
+			cast(AbilityId::DiamondWard, AbilityId::WardBurst, position, actions.Direction);
+		m_Warded[id] = warded;
 	}
 
 	void World::CollectWalls(std::vector<BodyCircle>& walls)
@@ -1016,8 +1132,7 @@ namespace Game
 			if (dummy.Fall > 0.0f)
 			{
 				dummy.Fall += dt;
-				const Vec2 drifted = transform->Position + dummy.Push * dt;
-				transform->Position = { std::clamp(drifted.x, 0.5f, float(m_Level.Map.GetWidth()) - 0.5f), std::clamp(drifted.y, 0.5f, float(m_Level.Map.GetHeight()) - 0.5f) };
+				transform->Position = FallDrift(m_Level, transform->Position, dummy.Push, dt);
 				dummy.Push *= std::exp(-DummyFallDrag * dt);
 				if (dummy.Fall >= DummyFallSeconds)
 					dunks.push_back({ entity, dummy.Spot, dummy.LastAttacker, dummy.Kind == DummyKind::Golden, true });
@@ -1200,7 +1315,7 @@ namespace Game
 
 	Entity World::SpawnProjectile(const AbilityDef& ability, const ProjectilePattern& pattern, Vec2 position, Vec2 direction, int32_t damage, const AbilityContext& context)
 	{
-		uint8_t perks = 0;
+		uint32_t perks = SpellPerks(ability.Id, context);
 		if (CreditOf(ability.Id) == AbilityId::EmberBolt && HasCard(context.Cards, CardId::SplittingEmber))
 			perks |= PerkSplit;
 		if (ability.Id == AbilityId::ArcLightning && HasCard(context.Cards, CardId::Pinball))
@@ -1231,28 +1346,37 @@ namespace Game
 		const float push = shot.Push * boost;
 		if (boost != 1.0f)
 			damage = ScaleDamage(damage, boost);
-		const float lifetime = (pattern.Speed > 0.0f ? ChargedRange(ability, context.Charge) / pattern.Speed : 0.0f) * context.RangeScale;
+		const bool ball = (perks & PerkBall) != 0;
+		const float heat = ability.Id == AbilityId::PurpleFireball ? std::clamp(context.Overheat, 0.0f, 1.0f) : 0.0f;
+		if (heat > 0.0f)
+		{
+			damage = ScaleDamage(damage, 1.0f + (OverheatDamage - 1.0f) * heat);
+			shot.Blast *= 1.0f + (OverheatBlast - 1.0f) * heat;
+			shot.Size *= 1.0f + (OverheatBlast - 1.0f) * heat;
+		}
+		const float speed = ball ? BallSpeed : ability.Id == AbilityId::DarkBolt && HasCard(context.Cards, CardId::LingeringVoid) ? pattern.Speed * LingeringVoidSpeed : pattern.Speed;
+		const float lifetime = (speed > 0.0f ? ChargedRange(ability, context.Charge) / speed : 0.0f) * context.RangeScale;
 		const uint8_t power = charged ? uint8_t(std::lround(std::clamp(context.Charge, 0.0f, 1.0f) * 255.0f)) : uint8_t(0);
 		const Entity entity = m_Entities.Create();
 		m_Entities.Add<Transform>(entity, position, AngleOf(direction));
-		m_Entities.Add<Replicated>(entity, Replicated{ .NetId = AllocateNetId(), .Kind = EntityKind::Projectile, .Owner = context.Owner, .Tag = context.Tag, .Variant = uint8_t(ability.Id), .Scale = ScaleByte(shot.Size), .Charge = power });
+		m_Entities.Add<Replicated>(entity, Replicated{ .NetId = AllocateNetId(), .Kind = EntityKind::Projectile, .Owner = context.Owner, .Tag = context.Tag, .Variant = uint8_t(ability.Id), .Scale = ScaleByte(ball ? BallSize : shot.Size), .Charge = ball ? uint8_t(BallMark) : power });
 		m_Entities.Add<Projectile>(entity, Projectile{
-			.Velocity = direction * pattern.Speed,
+			.Velocity = direction * speed,
 			.Lifetime = lifetime,
 			.Span = lifetime,
 			.Radius = shot.Radius,
 			.Damage = charged || seeking ? ScaleDamage(damage, shot.DamageScale * (seeking ? SeekerDamage : 1.0f)) : damage,
 			.Side = context.Side,
 			.Pierce = uint8_t(pattern.Pierce + CardPierce(ability.Id, context.Cards)),
-			.Chain = uint8_t(ability.Chain + (overcharged ? 1 : 0) + context.ExtraChain),
+			.Chain = ball ? uint8_t(0) : uint8_t(ability.Chain + (overcharged ? 1 : 0) + context.ExtraChain),
 			.Rewind = context.Rewind,
 			.CritChance = context.CritChance,
 			.CritMultiplier = context.CritMultiplier,
 			.LifeSteal = context.LifeSteal,
 			.ImpactRadius = shot.Blast * context.AreaScale,
-			.Field = ability.Id == AbilityId::DarkBolt ? GetAbility(AbilityId::DarkField).ImpactRadius * context.AreaScale : 0.0f,
-			.FieldTimer = DarkFieldFirst,
-			.FieldDamage = ability.Id == AbilityId::DarkBolt ? std::max(1, ScaleDamage(damage, float(GetAbility(AbilityId::DarkField).BrawlDamage) / float(ability.BrawlDamage * std::max<uint32_t>(pattern.Count, 1u)))) : 0,
+			.Field = ball ? BallField * context.AreaScale : ability.Id == AbilityId::DarkBolt ? GetAbility(AbilityId::DarkField).ImpactRadius * context.AreaScale : 0.0f,
+			.FieldTimer = ball ? BallStep * 0.5f : DarkFieldFirst,
+			.FieldDamage = ball ? std::max(1, ScaleDamage(damage, BallZapDamage / float(std::max(ability.BrawlDamage, 1)))) : ability.Id == AbilityId::DarkBolt ? std::max(1, ScaleDamage(damage, float(GetAbility(AbilityId::DarkField).BrawlDamage) / float(ability.BrawlDamage * std::max<uint32_t>(pattern.Count, 1u)))) : 0,
 			.Chill = shot.Chill + (frozen ? BlackIceChill : 0.0f),
 			.Stun = frozen ? BlackIceFreeze / PvpStunScale : ability.Stun,
 			.PvpScale = context.PvpScale,
@@ -1303,13 +1427,55 @@ namespace Game
 		return entity;
 	}
 
+	uint32_t World::SpellPerks(AbilityId id, const AbilityContext& context) const
+	{
+		const CardMask cards = context.Cards;
+		uint32_t perks = 0;
+		const auto add = [&](AbilityId spell, CardId card, uint32_t perk)
+		{
+			if (id == spell && HasCard(cards, card))
+				perks |= perk;
+		};
+		add(AbilityId::ArcLightning, CardId::FinalJolt, PerkJolt);
+		add(AbilityId::ArcLightning, CardId::GroundedArc, PerkGrounded);
+		add(AbilityId::ArcLightning, CardId::BallLightning, PerkBall);
+		add(AbilityId::FrostSpear, CardId::Impaler, PerkImpale);
+		add(AbilityId::ObsidianBlades, CardId::BladeRecall, PerkRecall);
+		add(AbilityId::PurpleFireball, CardId::VioletTrail, PerkTrail);
+		add(AbilityId::DarkBolt, CardId::GraviticCore, PerkGravitic);
+		add(AbilityId::DarkBolt, CardId::VoidSiphon, PerkSiphon);
+		add(AbilityId::DarkBolt, CardId::Collapse, PerkCollapse);
+		if (id == AbilityId::PurpleFireball && HasCard(cards, CardId::ClusterCharge) && context.Charge >= 0.999f)
+			perks |= PerkCluster;
+		return perks;
+	}
+
+	uint8_t World::StrikePerks(AbilityId id, const AbilityContext& context) const
+	{
+		const CardMask cards = context.Cards;
+		uint8_t perks = 0;
+		const auto add = [&](AbilityId spell, CardId card, uint8_t perk)
+		{
+			if (id == spell && HasCard(cards, card))
+				perks |= perk;
+		};
+		add(AbilityId::StormStrike, CardId::StaticCharge, PerkStatic);
+		add(AbilityId::StormStrike, CardId::QuickStrike, PerkNoJump);
+		add(AbilityId::StormStrike, CardId::RideTheBolt, PerkRide);
+		add(AbilityId::Comet, CardId::SteeredDescent, PerkSteer);
+		add(AbilityId::GravityWell, CardId::WanderingEye, PerkSteer);
+		add(AbilityId::GravityWell, CardId::SilencingGaze, PerkHush);
+		return perks;
+	}
+
 	Entity World::SpawnPendingStrike(const AbilityDef& ability, Vec2 position, int32_t damage, const AbilityContext& context)
 	{
+		const float landing = ability.ImpactDelay * StrikePace(ability.Id, context.Cards);
 		const Entity entity = m_Entities.Create();
 		m_Entities.Add<Transform>(entity, position, AngleOf(context.Direction));
 		m_Entities.Add<Replicated>(entity, Replicated{ .NetId = AllocateNetId(), .Kind = EntityKind::Effect, .Owner = context.Owner, .Tag = context.Tag, .Variant = uint8_t(ability.Id), .Scale = ScaleByte(context.AreaScale) });
 		m_Entities.Add<PendingStrike>(entity, PendingStrike{
-			.Remaining = ability.ImpactDelay,
+			.Remaining = landing,
 			.Radius = ability.ImpactRadius * context.AreaScale,
 			.Shape = ability.Shape,
 			.Length = ability.Reach * context.AreaScale,
@@ -1329,9 +1495,11 @@ namespace Game
 			.PvpScale = context.PvpScale,
 			.Push = ability.Push * context.PushScale,
 			.Ability = uint8_t(ability.Id),
-			.Perks = uint8_t(ability.Id == AbilityId::StormStrike && HasCard(context.Cards, CardId::StaticCharge) ? PerkStatic : 0),
+			.Perks = StrikePerks(ability.Id, context),
+			.Lead = landing - ability.ImpactDelay,
 			.Runes = context.Runes,
 			.Depth = context.Depth,
+			.Anchor = position,
 		});
 		return entity;
 	}
@@ -1360,7 +1528,7 @@ namespace Game
 			.Push = push,
 			.Ability = uint8_t(visual),
 			.Perks = perks,
-			.Lead = visible ? std::max(delay - ability.ImpactDelay, 0.0f) : 0.0f,
+			.Lead = visible ? delay - ability.ImpactDelay : 0.0f,
 			.Runes = context.Runes & TriggerRunes,
 			.Depth = context.Depth,
 		});

@@ -407,7 +407,12 @@ void main()
 	{
 		display = mix(display, vec3(dot(display, vec3(0.2126, 0.7152, 0.0722))), pc.Danger.y);
 		float edge = smoothstep(0.3, 1.0, length(inUv - 0.5) * 1.41421);
-		display = mix(display, DangerEdge, edge * pc.Danger.x);
+		display = mix(display, DangerEdge, edge * max(pc.Danger.x, 0.0));
+	}
+	if (pc.Danger.x < 0.0)
+	{
+		float dark = smoothstep(0.1, 0.32, length((inUv - 0.5) * vec2(1.78, 1.0)));
+		display *= 1.0 - dark * 0.94 * -pc.Danger.x;
 	}
 	if (pc.Danger.z > 0.0)
 		display = ApplyShade(display, inUv, pc.Danger.z, pc.Danger.w);

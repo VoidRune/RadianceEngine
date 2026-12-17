@@ -86,7 +86,7 @@ namespace Game
 		bool BreakCrystalWard(World& world, Entity target, uint32_t victim);
 		void NoteSpellHit(World& world, uint32_t attacker, uint8_t ability);
 		float CastDamageScale(uint32_t playerId, float healthFraction, float manaBefore, float maxMana, bool overloaded, float weave) const;
-		int32_t ShapeDamage(PlayerState& state, uint32_t victim, uint32_t attacker, uint8_t ability, bool unmitigated, bool chilled, int32_t amount);
+		int32_t ShapeDamage(PlayerState& state, uint32_t victim, uint32_t attacker, uint8_t ability, bool unmitigated, bool chilled, int32_t amount, int32_t& absorbed);
 		void AfterDamage(World& world, Entity target, uint32_t victim, uint32_t attacker, uint8_t ability, int32_t dealt);
 		void NoteDeath(uint32_t victim);
 		void NoteCast(uint32_t playerId);
@@ -146,6 +146,10 @@ namespace Game
 			float IgniteRate = 0.0f;
 			float IgniteBank = 0.0f;
 			uint32_t IgniteBy = NoPlayer;
+			float BleedLeft = 0.0f;
+			float BleedRate = 0.0f;
+			float BleedBank = 0.0f;
+			uint32_t BleedBy = NoPlayer;
 			float MarkTime = 0.0f;
 			uint32_t MarkedBy = NoPlayer;
 			int32_t ScaldedBy = -1;
@@ -177,6 +181,7 @@ namespace Game
 		void UpdateForge(World& world, float dt);
 		void UpdateCards(World& world, float dt);
 		void Ignite(uint32_t victim, uint32_t attacker, float damage, float seconds);
+		void Bleed(uint32_t victim, uint32_t attacker, float damage, float seconds);
 		void OfferCards(World& world, uint32_t playerId);
 		void OnBrawlerKilled(World& world, Entity player, uint32_t victim, uint32_t killer);
 		void AwardAssists(uint32_t victim, uint32_t killer);

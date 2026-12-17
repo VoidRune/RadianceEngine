@@ -45,6 +45,7 @@ namespace Game
 	struct RiftLook
 	{
 		RiftShape Shape;
+		float Stand = RiftStand;
 		uint8_t Rows = 0;
 		uint8_t Risen = 0;
 		float Age = 0.0f;
